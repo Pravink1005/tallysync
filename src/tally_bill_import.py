@@ -29,6 +29,7 @@ class Bill:
     reference: str
     debit_group: str = "Purchase Accounts"
     sheet_name: str = ""
+    raw_item_name: str = ""
 
 
 def parse_date(value: object, row_number: int) -> str:
@@ -69,6 +70,30 @@ TALLY_GROUP_MAP: dict[str, str] = {
     "loans and advances": "Loans & Advances (Asset)",
     "loans & advances (asset)": "Loans & Advances (Asset)",
     "bank charges": "Bank Charges",
+}
+
+DEFAULT_ITEM_GROUPS: dict[str, str] = {
+    "split ac 2.0 ton": "Fixed Assets",
+    "air cooler personal 30l": "Indirect Expenses",
+    "solo microwave oven 20l": "Direct Expenses",
+    "ceiling fan 1200mm bldc": "Direct Expenses",
+    "split ac 1.0 ton": "Fixed Assets",
+    "decorative ceiling fan": "Indirect Expenses",
+    "convection microwave oven 28l": "Direct Expenses",
+    "commercial deep freezer 300l": "Fixed Assets",
+    "top load washing machine 6.5kg": "Loans & Advances (Asset)",
+    "air cooler desert 70l": "Indirect Expenses",
+    "side by side refrigerator 570l": "Fixed Assets",
+    "front load washing machine 7kg": "Loans & Advances (Asset)",
+    "ro water purifier 8l": "Bank Charges",
+    "uv+uf water purifier": "Fixed Assets",
+    "tower air cooler": "Direct Expenses",
+    "split ac 1.5 ton": "Fixed Assets",
+    "smart led tv 43 inch 4k": "Fixed Assets",
+    "smart led tv 32 inch hd": "Fixed Assets",
+    "window ac 1.5 ton": "Fixed Assets",
+    "double door refrigerator 260l": "Fixed Assets",
+    "air conditioner": "Fixed Assets",
 }
 
 
@@ -142,8 +167,16 @@ def _parse_bill_sheet(
             raise ValueError(f"Sheet '{sheet_name}' Rows {debit_row_number}-{credit_row_number}: ledger is empty")
 
         bill_index = len(bills)
-        if groups and bill_index < len(groups):
+        if "group" in columns and debit_row[columns["group"]] is not None and str(debit_row[columns["group"]]).strip():
+            raw_group = str(debit_row[columns["group"]]).strip()
+            debit_group = TALLY_GROUP_MAP.get(raw_group.casefold(), raw_group)
+            debit_ledger = f"{raw_debit_name} ({debit_group})"
+        elif groups and bill_index < len(groups):
             raw_group = groups[bill_index]
+            debit_group = TALLY_GROUP_MAP.get(raw_group.casefold(), raw_group)
+            debit_ledger = f"{raw_debit_name} ({debit_group})"
+        elif groups and raw_debit_name.casefold() in DEFAULT_ITEM_GROUPS:
+            raw_group = DEFAULT_ITEM_GROUPS[raw_debit_name.casefold()]
             debit_group = TALLY_GROUP_MAP.get(raw_group.casefold(), raw_group)
             debit_ledger = f"{raw_debit_name} ({debit_group})"
         else:
@@ -177,6 +210,7 @@ def _parse_bill_sheet(
                 reference=reference,
                 debit_group=debit_group,
                 sheet_name=sheet_name,
+                raw_item_name=raw_debit_name,
             )
         )
         index += 2
@@ -497,7 +531,9 @@ def post_bills(
 
     for bill in bills:
         key = f"{company}::{bill.reference}"
-        status = entries.get(key)
+        item_base = bill.raw_item_name or bill.debit_ledger.split(" (")[0].strip()
+        row_sig = f"ROW::{company}::{bill.sheet_name}::{bill.date}::{item_base}::{bill.vendor_ledger}::{format(bill.amount, '.2f')}"
+        status = entries.get(key) or entries.get(row_sig)
         if status == "posted":
             print(f"Already posted; skipping rows {bill.row_start}-{bill.row_end} ({bill.reference}).")
             continue
@@ -528,7 +564,8 @@ def post_bills(
                 or "actively refused" in str(error).casefold()
             )
             if is_refused:
-                del entries[key]
+                entries.pop(key, None)
+                entries.pop(row_sig, None)
                 save_state(state_path, state)
                 print(
                     f"Connection refused at rows {bill.row_start}-{bill.row_end} ({bill.reference}). "
@@ -547,10 +584,12 @@ def post_bills(
             created, errors, line_error = None, None, "Tally returned an unreadable response"
         if created == 1 and errors == 0:
             entries[key] = "posted"
+            entries[row_sig] = "posted"
             save_state(state_path, state)
             print(f"Posted rows {bill.row_start}-{bill.row_end} ({bill.reference}).")
         elif created == 0 and errors is not None and errors > 0:
-            del entries[key]
+            entries.pop(key, None)
+            entries.pop(row_sig, None)
             save_state(state_path, state)
             failures += 1
             detail = line_error or f"created={created!r}, errors={errors!r}"

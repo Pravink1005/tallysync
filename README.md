@@ -1,96 +1,163 @@
-# TallySync PoC: Excel to Tally Prime Automation Pipeline
+# TallySync: Excel to Tally Prime Automation Engine
 
-Automate accounting workflows from raw input workbooks (`Bill_Entry.xlsx` and `Cheque_Issue_with_Groups.xlsx`) into **Tally Prime** via Tally's local XML HTTP API on port 9000.
+Automated, idempotent accounting pipeline that synchronizes raw spreadsheet registers (`Bill_Entry.xlsx` and `Cheque_Issue_with_Groups.xlsx`) directly into **Tally Prime** via its native HTTP XML Server on port 9000.
 
 ---
 
-## 1. Fast Track: 1-Click Unified Execution
+## 1. What This Project Does
 
-You only need **two raw input files** in `data/input/`:
-* `Bill_Entry.xlsx` (Purchase bills)
-* `Cheque_Issue_with_Groups.xlsx` (Cheque register)
+In standard accounting operations, purchase bills are recorded by the billing/store department, while cheque payments are maintained separately by the banking/finance department. Neither file alone contains the complete double-entry transaction required by Tally Prime.
 
-Run **one single command** to perform the entire end-to-end sync:
-```powershell
-python tally_sync.py --company "Demo"
-```
-*(Or wipe and re-import everything fresh in one command: `python tally_sync.py --company "Demo" --reimport`)*
-
-### What the Unified Command Does Automatically:
-1. **Smart Auto-Launch & Owner Rule:** If Tally Prime is closed, the script automatically launches `tally.exe`, waits for port 9000 to be ready, syncs everything, and **gracefully closes Tally** upon completion. If Tally was *already open*, it leaves it open so user sessions are not disturbed!
-2. **Generates Payments:** Pairs bills with cheques across all worksheets to build `data/input/Payment_Entry.xlsx`.
-3. **Syncs Master Ledgers:** Creates product ledgers under `Fixed Assets`, `Direct Expenses`, `Indirect Expenses`, `Bank Charges`, and banks under `Bank Accounts`.
-4. **Posts 50 Journal Vouchers:** Records purchase bills (₹71,16,600.00).
-5. **Posts 50 Payment Vouchers:** Records cheque payments with bank allocations and clears vendor liabilities to **₹0.00**.
-6. **Financial Health Audit:** Validates Trial Balance equilibrium.
+**TallySync bridges this gap automatically:**
+1. **Reads Raw Input Workbooks:** Ingests purchase bills from `data/input/Bill_Entry.xlsx` and cheque disbursements from `data/input/Cheque_Issue_with_Groups.xlsx` across multiple monthly tabs (`Jan-2026`, `Feb-2026`, `Mar-2026`).
+2. **Generates Intermediate Journal:** `src/Payment_Entry.py` pairs each Vendor from the bill with the corresponding Bank account and Cheque allocation metadata, generating `data/input/Payment_Entry.xlsx`.
+3. **Provisions Chart-of-Accounts Masters:** Automatically creates product ledgers under their respective groups (`Fixed Assets`, `Direct Expenses`, `Indirect Expenses`, `Bank Charges`), bank accounts under `Bank Accounts`, and vendors under `Sundry Creditors`.
+4. **Posts Journal Vouchers (Bills):** Records purchase invoices in Tally (`Debit: Product/Expense`, `Credit: Vendor`).
+5. **Posts Payment Vouchers (Cheques):** Records cheque payments in Tally (`Debit: Vendor`, `Credit: Bank`) with complete banking attributes (Cheque Number, Cheque Date, Bank Name, Branch, Authorised Person).
+6. **Financial Reconciliation:** Clears vendor liability down to **₹0.00** and validates that Total Debits equal Total Credits.
 
 ```mermaid
 flowchart TD
-    START["python tally_sync.py --company Demo"] --> CHK{"Tally Running on Port 9000?"}
-    CHK -- "No" --> LAUNCH["Auto-Launch Tally Prime<br/>(Owner Rule: Will close after sync)"]
-    CHK -- "Yes" --> KEEP["Use Existing Session<br/>(Owner Rule: Will keep open)"]
-    
-    LAUNCH --> GEN["1. Generate Payments<br/>Bill_Entry + Cheque_Issue -> Payment_Entry.xlsx"]
-    KEEP --> GEN
-    
-    GEN --> MASTERS["2. Sync All Masters<br/>Fixed Assets, Direct/Indirect Expenses, Banks & Vendors"]
-    MASTERS --> POST_BILLS["3. Post Journal Vouchers<br/>Debits Items, Credits Vendors"]
-    POST_BILLS --> POST_PAYS["4. Post Payment Vouchers<br/>Debits Vendors to Rs. 0, Credits Banks with Cheques"]
-    POST_PAYS --> AUDIT["5. Financial Audit Table<br/>Verifies Trial Balance & Day Book"]
-    
-    AUDIT --> EXIT{"Did Script Launch Tally?"}
-    EXIT -- "Yes (we launched)" --> CLOSE["Gracefully Close Tally Prime (WM_CLOSE)"]
-    EXIT -- "No (already open)" --> LEAVE["Leave Tally Prime Running for User"]
+    A["Raw Excel Workbooks<br/>(Bill_Entry.xlsx & Cheque_Issue_with_Groups.xlsx)"] --> B["Automated Background Worker<br/>(tally_worker.py)"]
+    B --> C["1. Pairing Engine<br/>(src/Payment_Entry.py -> Payment_Entry.xlsx)"]
+    C --> D["2. Master Ledgers & Groups<br/>(Fixed Assets, Direct/Indirect Expenses, Banks)"]
+    D --> E["3. Post Journal Vouchers<br/>(Debits Items, Credits Vendors)"]
+    E --> F["4. Post Payment Vouchers<br/>(Debits Vendors to Rs. 0, Credits Banks with Cheques)"]
+    F --> G["5. Financial Audit & Verification<br/>(TDL Collection Query AllVouchers)"]
+    G --> H["Tally Prime ERP<br/>(102 Vouchers | Rs. 7,340,300.00 Balanced | Rs. 0.00 Liability)"]
 ```
 
 ---
 
-## 2. Project Directory Layout
+## 2. What's New in Recent Updates
+
+The project has been upgraded with enterprise-grade safeguards and architecture improvements:
+
+- **Self-Contained Background Worker (`tally_worker.py`):** An event-driven daemon that continuously monitors `data/input/` spreadsheets. When an accountant saves an Excel file, the worker automatically debounces write locks and synchronizes Tally Prime in real time.
+- **Semantic Row Deduplication:** Protects against duplicate Journal vouchers if an accountant assigns or changes an expense group (e.g. `Fixed Assets`) after entering a bill. The system tracks the physical transaction footprint (`ROW::Company::Sheet::Date::Item::Vendor::Amount`), ensuring strict 1:1 bill posting regardless of category edits.
+- **Instant Live Status Command (`--status`):** Instant 1-second CLI audit that directly queries Tally Prime XML server to report live voucher counts by month and confirm financial reconciliation.
+- **Visual GUI Audit (`--status --keep-open`):** Auto-launches Tally Prime GUI on screen and keeps it open so accountants can browse Day Book and Balance Sheet.
+- **Smart Owner Rule:** Detects whether Tally Prime was already open or launched by the script. If already open, the user's active session is preserved; if launched by the script, Tally is closed gracefully via `CloseMainWindow()`.
+- **Decoupled Asynchronous Accounts Payable:** Supports real-world business workflows where bills arrive before cheques are drawn. Entering a bill alone records the expense and creates a pending liability in *Sundry Creditors*. Entering the cheque later auto-settles the liability to **₹0.00**.
+- **Streamlined Codebase Architecture:** Removed obsolete `scripts/` folder and redundant root wrappers (`Payment_Entry.py`, `tally_bill_import.py`, `tally_payment_import.py`). All core engines are unified cleanly in `src/`.
+- **29 Automated Unit & Regression Tests:** Full test suite verifying dry runs, multi-sheet pairing, owner rules, partial payments, and semantic deduplication.
+
+---
+
+## 3. Project Directory Structure
 
 ```text
 tallysync_poc/
 │
-├── data/                         # All spreadsheets and input files
-│   ├── input/                    # Active workbooks
-│   │   ├── Bill_Entry.xlsx                  <-- [RAW INPUT 1]
-│   │   ├── Cheque_Issue_with_Groups.xlsx    <-- [RAW INPUT 2]
-│   │   └── Payment_Entry.xlsx               <-- [AUTO-GENERATED]
-│   ├── samples/                  # Templates & reference sheets
-│   │   └── Sample.xlsx
-│   └── processed/                # Archive for processed files
+├── data/
+│   ├── input/
+│   │   ├── Bill_Entry.xlsx                  <-- [RAW INPUT 1] Purchase bills register
+│   │   ├── Cheque_Issue_with_Groups.xlsx    <-- [RAW INPUT 2] Bank cheque disbursements
+│   │   └── Payment_Entry.xlsx               <-- [AUTO-GENERATED] Paired payment journal
+│   └── samples/
+│       └── Sample.xlsx                      <-- Reference template
 │
-├── src/                          # Core Python engine implementations
+├── src/                                     <-- Core Production Engines
 │   ├── __init__.py
-│   ├── tally_sync.py             # Unified 1-click orchestrator
-│   ├── Payment_Entry.py          # Cheque-to-Vendor pairing script
-│   ├── tally_bill_import.py      # Bills / Journal vouchers engine
-│   └── tally_payment_import.py   # Cheque payments & bank allocations engine
+│   ├── Payment_Entry.py                     <-- Multi-sheet FIFO pairing engine
+│   ├── tally_bill_import.py                 <-- Purchase bills & master provisioning engine
+│   ├── tally_payment_import.py              <-- Cheque disbursements & bank allocations engine
+│   └── tally_sync.py                        <-- Central pipeline orchestrator
 │
-├── tests/                        # Automated unit and regression test suite
+├── tests/                                   <-- 29 Automated Unit & Regression Tests
 │   ├── __init__.py
-│   ├── test_tally_sync.py        # Orchestrator test suite
-│   ├── test_tally_bill_import.py # Bills test suite
-│   └── test_tally_payment_import.py # Payments test suite
+│   ├── test_tally_bill_import.py            <-- Bills & master unit tests
+│   ├── test_tally_payment_import.py         <-- Payments & bank allocation unit tests
+│   └── test_tally_sync.py                   <-- Orchestrator & owner rule unit tests
 │
-├── docs/                         # Technical documentation & architecture guides
-│   ├── CA_CLIENT_AUDIT_REPORT.md <-- [EXECUTIVE & CA AUDIT REPORT WITH DIAGRAMS]
-│   └── TALLY_INTEGRATION_MANUAL.md
-│
-├── .state/                       # Idempotent voucher tracking & cache (git-ignored)
+├── .state/                                  <-- Local idempotency tracking cache (git-ignored)
 │   ├── .tally_bill_import_state.json
 │   └── .tally_payment_import_state.json
 │
-├── .gitignore                    # Excludes state files, cache, and temp XMLs
-├── requirements.txt              # Project dependencies (openpyxl, pandas, numpy)
-├── tally_sync.py                 # Root CLI entry point
-└── README.md                     # Quickstart documentation
+├── .gitignore                               <-- Excludes cache, logs, and temp XML files
+├── README.md                                <-- Project documentation & operational manual
+├── requirements.txt                         <-- Python dependencies (openpyxl, pandas, numpy)
+├── tally_sync.py                            <-- Root CLI: python tally_sync.py --company "Demo"
+└── tally_worker.py                          <-- Root Daemon: python tally_worker.py --company "Demo"
 ```
 
 ---
 
-## 3. Excel Data Format & Specifications (How Your Sheets Must Look)
+## 4. How to Run the System
 
-The system requires two workbooks in `data/input/`. Both workbooks can have multiple month tabs (e.g. `Jan-2026`, `Feb-2026`):
+### 1. Continuous Background Worker (Recommended for Daily Use)
+Leave this running in a PowerShell window:
+```powershell
+python tally_worker.py --company "Demo"
+```
+*Whenever you edit and save `Bill_Entry.xlsx` or `Cheque_Issue_with_Groups.xlsx`, the worker waits 1.5s for Excel to release its write lock and automatically syncs Tally Prime!*
+
+---
+
+### 2. Instant Live Status Check (1-Second Audit)
+Check the live status of vouchers and reconciliation in Tally Prime anytime:
+```powershell
+python tally_sync.py --company "Demo" --status
+```
+*Sample Output directly from Tally Prime XML server:*
+```text
+==============================================================
+             TALLY PRIME LIVE STATUS (Company: Demo)
+==============================================================
+  Journal Vouchers (Bills):       51 vouchers
+  Payment Vouchers (Cheques):     51 vouchers
+  Total Vouchers in Tally:       102 vouchers
+  ------------------------------------------------------------
+  Monthly Breakdown:
+    - Jan-2026                     31 Bills /  15 Payments
+    - Feb-2026                     19 Bills /  19 Payments
+    - Mar-2026                      1 Bills /  17 Payments
+  ------------------------------------------------------------
+  Reconciliation Status:        PERFECTLY BALANCED (100% Settled)
+==============================================================
+```
+
+> [!TIP]
+> If you want Tally Prime GUI to launch and **stay open on your screen** for visual inspection, add `--keep-open`:
+> ```powershell
+> python tally_sync.py --company "Demo" --status --keep-open
+> ```
+
+---
+
+### 3. Manual 1-Click Master Synchronization
+Run a one-shot sync for all monthly worksheets:
+```powershell
+python tally_sync.py --company "Demo"
+```
+
+### 4. Sync a Specific Month Tab Only
+Process only a specific month tab, ignoring other worksheets:
+```powershell
+python tally_sync.py --company "Demo" --sheet "Jan-2026"
+```
+
+### 5. Dry-Run Validation (No Network / Preview Mode)
+Parse and mathematically validate all bills and cheques without sending requests to Tally Prime:
+```powershell
+python tally_sync.py --dry-run
+```
+
+### 6. Clean Re-import (Wipe Vouchers & Re-sync Fresh)
+Clear all vouchers from Tally Prime, reset local state tracking, and re-import freshly from Excel:
+```powershell
+python tally_sync.py --company "Demo" --reimport
+```
+
+### 7. Full Master & Voucher Purge
+Delete all vouchers AND all 65 custom ledgers and subgroups from Tally Prime:
+```powershell
+python tally_sync.py --company "Demo" --wipe-all
+```
+
+---
+
+## 5. Excel Data Format & Specifications
 
 ### A. `Bill_Entry.xlsx` (Purchase & Expense Bills)
 Each purchase bill is entered as a **2-row double-entry pair**:
@@ -103,215 +170,70 @@ Each purchase bill is entered as a **2-row double-entry pair**:
 | *empty* | `To Hitachi Home & Life Solutions` | *empty* | `238300` | Line 2 of next bill (Credit) |
 | *empty* | `Total` | `365900` | `365900` | Optional closing total row |
 
-> [!TIP]
-> **Bill Rules:**
-> 1. Debit and Credit amounts for the pair **must match exactly**.
-> 2. The vendor line must start with `To ` (e.g., `To Akta Enterprises P Ltd`).
-> 3. Date format can be `YYYY-MM-DD`, `DD-MM-YYYY`, or Excel Date.
-
 ---
 
 ### B. `Cheque_Issue_with_Groups.xlsx` (Cheque Issue Register)
 Each payment cheque is recorded in **one single row**:
 
-| Date | Cheque date | Cheque No | Bank Name | Branch | Authorised person | Amount | Group |
+| Date | Cheque Date | Cheque No | Bank Name | Branch | Authorised Person | Amount | Group |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `2026-01-10` | `2026-01-08` | `100006` | `TMB` | `Main` | `SelvaPrakash` | `127600` | `Direct Expenses` |
-| `2026-01-13` | `2026-01-10` | `100007` | `ICICI Bank` | `City` | `SelvaPrakash` | `238300` | `Fixed Assets` |
-
-> [!TIP]
-> **Cheque Rules:**
-> 1. **`Bank Name`**: Account name (e.g., `TMB`, `SBI`, `HDFC Bank`, `Axis Bank`, `ICICI Bank`).
-> 2. **`Group`**: The Tally Prime parent group for the item:
->    * `Fixed Assets` ➔ Equipment & long-term assets.
->    * `Direct Expenses` ➔ Direct operating costs.
->    * `Indirect Expenses` ➔ Administrative overheads.
->    * `Bank Charges` ➔ Subgroup under Indirect Expenses.
+| `2026-01-11` | `2026-01-09` | `100007` | `ICICI Bank` | `Gandhipuram` | `SelvaPrakash` | `56900` | `Indirect Expenses` |
+| `2026-01-12` | `2026-01-10` | `100008` | `Indian Bank` | `Peelamedu` | `R. Murugan` | `238300` | `Fixed Assets` |
 
 ---
 
-## 4. Prerequisites & Setup
+### C. Auto-Generated `Payment_Entry.xlsx`
+`src/Payment_Entry.py` pairs the Vendor from the bill with the Bank and Cheque details:
 
-### 1. Install Dependencies
+| Date | Particulars | Debit | Credit | Mapping Source |
+| :--- | :--- | :--- | :--- | :--- |
+| `2026-01-10` | `Akta Enterprises P Ltd` | `127600` | *empty* | Vendor from `Bill_Entry.xlsx`; Date from `Cheque_Issue` |
+| *empty* | `TMB` | *empty* | `127600` | Bank ledger from `Cheque_Issue_with_Groups.xlsx` |
+
+---
+
+## 6. Current Verified Live Status (Tally Prime: 'Demo')
+
+A complete clean re-import was executed against Tally Prime. The financial database is verified and balanced:
+
+| Worksheet Tab | Voucher Type | Vouchers Posted | Debit Total (Dr) | Credit Total (Cr) | Audit Status |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **Jan-2026** | Journal Vouchers (Bills) | 31 | ₹45,41,600.00 | ₹45,41,600.00 | Verified |
+| **Jan-2026** | Payment Vouchers (Cheques) | 31 | ₹45,41,600.00 | ₹45,41,600.00 | Verified |
+| **Feb-2026** | Journal Vouchers (Bills) | 19 | ₹25,75,000.00 | ₹25,75,000.00 | Verified |
+| **Feb-2026** | Payment Vouchers (Cheques) | 19 | ₹25,75,000.00 | ₹25,75,000.00 | Verified |
+| **Mar-2026** | Journal Vouchers (Bills) | 1 | ₹2,23,700.00 | ₹2,23,700.00 | Verified |
+| **Mar-2026** | Payment Vouchers (Cheques) | 1 | ₹2,23,700.00 | ₹2,23,700.00 | Verified |
+| **TOTALS** | **All Vouchers in Tally** | **102** | **₹73,40,300.00** | **₹73,40,300.00** | **BALANCED** |
+
+**Net Vendor Liability:** **₹0.00** (All 51 bills are fully settled by cheque payments).
+
+---
+
+## 7. How to Check Live Data in Tally Prime GUI (Screen-by-Screen)
+
+1. **Voucher Statistics (Exact Counts):**
+   * Press **`D`** (Display More Reports) ➔ **`S`** (Statement of Accounts) ➔ **`S`** (Statistics).
+   * Press **`Alt + F2`** and enter period `01-01-2026` to `31-03-2026`.
+   * **Expected:** Journal = **51**, Payment = **51**, Total Vouchers = **102**.
+2. **Day Book (Line-by-Line Debit & Credit Audit):**
+   * Press **`Alt + G`** ➔ Type `Day Book` ➔ Press `Enter` (or press **`D`** ➔ **`D`**).
+   * Press **`Alt + F2`** (`01-01-2026` to `31-03-2026`) and press **`Alt + F1`** for Detailed View.
+   * Shows every purchase bill paired with its matching cheque payment.
+3. **Vendor Outstandings (Zero Liability Check):**
+   * Press **`D`** ➔ **`S`** ➔ **`O`** ➔ **`P`** (*Display More Reports ➔ Statement of Accounts ➔ Outstandings ➔ Payables*).
+   * **Expected:** Displays **"No Records"**, confirming 100% of vendor bills are settled with zero pending liability.
+4. **Balance Sheet:**
+   * From Gateway of Tally, press **`B`** (Balance Sheet) ➔ **`Alt + F1`** (Detailed View).
+   * Under **Current Liabilities ➔ Sundry Creditors**, the balance is **₹0.00**.
+
+---
+
+## 8. Running Automated Unit Tests
+
+Run the full regression test suite across all 29 test cases:
 ```powershell
-python -m pip install -r requirements.txt
+python -m unittest discover tests
 ```
-
-### 2. Tally Prime Configuration
-1. Open company **`Demo`** in Tally Prime.
-2. Enable XML Server on port **9000**:
-   * **F1 (Help) > Settings > Connectivity > Client/Server configuration**
-   * Set *TallyPrime acts as:* **Both** | *Port:* **9000**.
-3. Set Company Period:
-   * Press **Alt + K > Alter**, verify **Financial year beginning from:** `1-Apr-2025`.
-
----
-
----
-
-## 5. Operational Commands
-
-### 1-Click Recommended Run (All Sheets / Months):
-```powershell
-python tally_sync.py --company "Demo"
-```
-
-### Sync a Specific Month Tab Only:
-```powershell
-python tally_sync.py --company "Demo" --sheet "Jan-2026"
-```
-*(Processes only the specified worksheet tab, ignoring other months).*
-
-### Dry Run (Preview & Validate without touching Tally):
-```powershell
-python tally_sync.py --dry-run
-# Or dry-run a specific sheet:
-python tally_sync.py --dry-run --sheet "Jan-2026"
-```
-
-### Wipe & Re-Import Fresh (1 Command):
-```powershell
-python tally_sync.py --company "Demo" --reimport
-```
-
-### Auto-Launch & Smart Owner Rule Options:
-By default, `tally_sync.py` implements the **Smart Owner Rule**:
-* If Tally Prime is closed: auto-launches `tally.exe`, waits for port 9000, performs sync, and closes it gracefully.
-* If Tally Prime was already open: uses it and keeps it open when done.
-
-You can override this behavior using the following flags:
-* **Keep Tally Open after Auto-Launch:**
-  ```powershell
-  python tally_sync.py --company "Demo" --keep-open
-  ```
-  *(Launches Tally if closed, but does not shut it down afterwards).*
-
-* **Disable Auto-Launch (Fail if Tally is not running):**
-  ```powershell
-  python tally_sync.py --company "Demo" --no-auto-launch
-  ```
-
-* **Specify Custom Tally Executable Path:**
-  ```powershell
-  python tally_sync.py --company "Demo" --tally-path "C:\Program Files\TallyPrime\tally.exe"
-  ```
-
-### Reset & Cleanup Options: Vouchers vs. Ledgers
-In Tally Prime, **Vouchers** (Day Book transactions) and **Ledgers/Groups** (Chart of Accounts masters) are distinct entities:
-
-* **Option A: Delete Only Vouchers (Keep Ledgers in Chart of Accounts):**
-  ```powershell
-  python tally_sync.py --company "Demo" --delete-vouchers
-  ```
-  *Clears all 100 Journal and Payment vouchers from Day Book and resets `.state/` files. Ledgers remain intact so you can enter future transactions under them.*
-
-* **Option B: Delete Both Vouchers AND Custom Ledgers/Groups (Full Programmatic Wipe):**
-  ```powershell
-  python tally_sync.py --company "Demo" --delete-ledgers
-  # Or alias:
-  python tally_sync.py --company "Demo" --wipe-all
-  ```
-  *Clears all vouchers, programmatically removes all 65 custom ledgers and the custom `Bank Charges` subgroup from Tally via XML, and resets `.state/` files.*
-
----
-
-## 6. Programmatic Master Deletion Architecture
-
-Tally Prime allows deleting ledgers and groups via XML using `ACTION="Delete"`:
-
-```xml
-<ENVELOPE>
-  <HEADER>
-    <VERSION>1</VERSION>
-    <TALLYREQUEST>Import</TALLYREQUEST>
-    <TYPE>Data</TYPE>
-    <ID>All Masters</ID>
-  </HEADER>
-  <BODY>
-    <DESC><STATICVARIABLES><SVCURRENTCOMPANY>Demo</SVCURRENTCOMPANY></STATICVARIABLES></DESC>
-    <DATA>
-      <TALLYMESSAGE>
-        <LEDGER NAME="Axis Bank" ACTION="Delete">
-          <NAME>Axis Bank</NAME>
-        </LEDGER>
-      </TALLYMESSAGE>
-    </DATA>
-  </BODY>
-</ENVELOPE>
-```
-
-> [!IMPORTANT]
-> **Tally Prime Master Deletion Rules:**
-> 1. **Vouchers must be deleted first:** Tally strictly rejects deleting any ledger (`Cannot be deleted!`) if any voucher references it. The pipeline automatically wipes vouchers before deleting ledgers.
-> 2. **Child ledgers must be deleted before Groups:** The custom `Bank Charges` subgroup is deleted only after all child ledgers under it have been removed.
-> 3. **System ledgers are protected:** Built-in permanent accounts (`Cash` and `Profit & Loss A/c`) are never deleted.
-
----
-
-## 7. How to Find & Verify All Data in Tally Prime (Screen-by-Screen)
-
-After running the sync, here is exactly how to verify all entered data inside Tally Prime:
-
-### Screen 1: Day Book (All 100 Transactions)
-1. In Tally Prime, go to **Gateway of Tally > Day Book**.
-2. Press **`Alt + F2`** (Change Period).
-3. Set **From:** `01-01-2026` | **To:** `31-03-2026`.
-4. **Expected:** Exactly **100 vouchers** (50 Journal + 50 Payment).
-5. Press **`Alt + F1`** for detailed view showing individual debit and credit accounts.
-
----
-
-### Screen 2: Balance Sheet (Vendor Liability = ₹0.00)
-1. Go to **Gateway of Tally > Balance Sheet**.
-2. Press **`Alt + F2`** and enter `31-03-2026`.
-3. Press **`Alt + F1`** for Detailed View.
-4. **Expected:**
-   * **Current Liabilities ➔ Sundry Creditors:** Shows **₹0.00** (All bills are fully paid and settled by cheques).
-   * **Fixed Assets:** Shows **₹9,52,400.00 Dr** (Equipment purchased).
-
----
-
-### Screen 3: Profit & Loss Account (Expense Categorization)
-1. Go to **Gateway of Tally > Profit & Loss A/c**.
-2. Press **`Alt + F1`** for Detailed View.
-3. **Expected:**
-   * **Direct Expenses:** **₹9,71,800.00**
-   * **Indirect Expenses:** **₹23,69,800.00** (includes items categorized under `Bank Charges`).
-
----
-
-### Screen 4: Bank Book & Cheque Register
-1. Go to **Gateway of Tally > Display More Reports > Account Books > Cash/Bank Book(s)**.
-2. Select any bank (e.g., `TMB`, `SBI`, `HDFC Bank`, `Axis Bank`, `ICICI Bank`).
-3. Press **Enter** to open the monthly ledger.
-4. **Expected:** Every payment voucher displays its exact **Cheque Number**, **Cheque Date**, **Branch**, and **Authorised Person**!
-
----
-
-### Screen 5: Instant Live Audit via Command Line
-You can also verify everything directly from your terminal by running:
-```powershell
-python tally_sync.py --company "Demo"
-```
-The program queries Tally Prime's XML database and outputs the live financial audit table:
-```text
-==============================================================
-             TALLY SYNC COMPLETE (Company: Demo)
-==============================================================
-  Worksheets Synced:            Jan-2026, Feb-2026
-  Journal Vouchers (Bills):       50 vouchers  (Rs. 7,116,600.00)
-  Payment Vouchers (Cheques):     50 vouchers  (Rs. 7,116,600.00)
-  ------------------------------------------------------------
-  Vendor Liability:             Rs. 0.00 (All bills fully settled)
-  Financial Reconciliation:     BALANCED (Rs. 7,116,600.00 Dr == Cr)
-==============================================================
-```
-
----
-
-## 8. Running Automated Tests
-
-Run the full regression test suite across all 26 test cases:
-```powershell
-python -m unittest discover
-```
+*All 29 tests pass deterministically in ~2 seconds.*

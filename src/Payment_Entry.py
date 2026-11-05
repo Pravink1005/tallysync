@@ -68,17 +68,20 @@ def process_single_sheet_pairing(
         return pd.DataFrame(columns=["Date", "Particulars", "Debit", "Credit"])
 
     df_payment_entry = pd.DataFrame(payment_rows)
+    total_debit = df_payment_entry["Debit"].dropna().sum() if "Debit" in df_payment_entry else 0
+    total_credit = df_payment_entry["Credit"].dropna().sum() if "Credit" in df_payment_entry else 0
     total_row = pd.DataFrame(
         [
             {
                 "Date": np.nan,
                 "Particulars": "Total",
-                "Debit": df_payment_entry["Debit"].sum(),
-                "Credit": df_payment_entry["Credit"].sum(),
+                "Debit": total_debit,
+                "Credit": total_credit,
             }
         ]
     )
-    return pd.concat([df_payment_entry, total_row], ignore_index=True)
+    clean_dfs = [df.dropna(how="all", axis=1) for df in [df_payment_entry, total_row] if not df.empty]
+    return pd.concat(clean_dfs, ignore_index=True)
 
 
 def generate_payment_entries(

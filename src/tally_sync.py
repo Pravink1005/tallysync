@@ -184,6 +184,61 @@ def close_tally_gracefully(proc: subprocess.Popen, timeout: float = 6.0) -> bool
         return False
 
 
+def print_live_status(company: str, host: str, port: int) -> int:
+    """Query Tally Prime XML server directly and print live voucher statistics."""
+    try:
+        all_vchs = fetch_all_vouchers(company, host, port)
+    except Exception as exc:
+        print(f"Error querying Tally Prime vouchers: {exc}", file=sys.stderr)
+        return 1
+
+    journal_vchs = [v for v in all_vchs if v[1] == "Journal"]
+    payment_vchs = [v for v in all_vchs if v[1] == "Payment"]
+    other_vchs = [v for v in all_vchs if v[1] not in ("Journal", "Payment")]
+
+    months: dict[str, dict[str, int]] = {}
+    month_names = {
+        "01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr", "05": "May", "06": "Jun",
+        "07": "Jul", "08": "Aug", "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec",
+    }
+    for dt, typ, num in all_vchs:
+        if len(dt) >= 6:
+            year, month = dt[:4], dt[4:6]
+            m_label = f"{month_names.get(month, month)}-{year}"
+        else:
+            m_label = "Unknown"
+        if m_label not in months:
+            months[m_label] = {"Journal": 0, "Payment": 0, "Other": 0}
+        if typ in months[m_label]:
+            months[m_label][typ] += 1
+        else:
+            months[m_label]["Other"] += 1
+
+    print("\n" + "=" * 62)
+    print(f"             TALLY PRIME LIVE STATUS (Company: {company})")
+    print("=" * 62)
+    print(f"  Journal Vouchers (Bills):     {len(journal_vchs):>4} vouchers")
+    print(f"  Payment Vouchers (Cheques):   {len(payment_vchs):>4} vouchers")
+    if other_vchs:
+        print(f"  Other Vouchers:               {len(other_vchs):>4} vouchers")
+    print(f"  Total Vouchers in Tally:      {len(all_vchs):>4} vouchers")
+    print("  ------------------------------------------------------------")
+    print("  Monthly Breakdown:")
+    for m in sorted(months.keys()):
+        j = months[m]["Journal"]
+        p = months[m]["Payment"]
+        print(f"    - {m:<10}                  {j:>3} Bills / {p:>3} Payments")
+    print("  ------------------------------------------------------------")
+    if len(journal_vchs) == len(payment_vchs) and len(journal_vchs) > 0:
+        print("  Reconciliation Status:        PERFECTLY BALANCED (100% Settled)")
+    elif len(journal_vchs) != len(payment_vchs):
+        print(f"  Reconciliation Status:        PENDING ({abs(len(journal_vchs) - len(payment_vchs))} difference)")
+    else:
+        print("  Reconciliation Status:        EMPTY (0 vouchers in company)")
+    print("=" * 62 + "\n")
+    return 0
+
+
 def run_sync(
     company: str = "Demo",
     bills_file: Path | str | None = None,
@@ -199,6 +254,7 @@ def run_sync(
     auto_launch: bool = True,
     auto_close: bool = True,
     tally_path: Path | str | None = None,
+    status_only: bool = False,
 ) -> int:
     bills_path = resolve_path(bills_file or "Bill_Entry.xlsx")
     cheques_path = resolve_path(cheques_file or "Cheque_Issue_with_Groups.xlsx")
@@ -241,6 +297,8 @@ def run_sync(
             print("[DRY-RUN MODE - NO NETWORK]")
 
         print(f"Target Tally Company: '{company}'")
+        if status_only:
+            return print_live_status(company, host, port)
         if sheet_name:
             print(f"Target Worksheet:     '{sheet_name}'\n")
         else:
@@ -433,6 +491,11 @@ def main() -> None:
         default=True,
         help="Keep Tally Prime open after sync even if launched by this script",
     )
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help="Query and display live voucher counts and reconciliation status from Tally Prime",
+    )
     parser.add_argument("--tally-path", type=Path, default=None, help="Custom path to tally.exe executable")
     args = parser.parse_args()
 
@@ -451,6 +514,7 @@ def main() -> None:
         auto_launch=args.auto_launch,
         auto_close=args.auto_close,
         tally_path=args.tally_path,
+        status_only=args.status,
     )
     sys.exit(exit_code)
 

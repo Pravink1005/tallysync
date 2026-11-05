@@ -14,6 +14,18 @@ from src.Payment_Entry import generate_payment_entries
 
 
 class TallySyncTests(unittest.TestCase):
+    def setUp(self):
+        self._temp_state_dir = tempfile.TemporaryDirectory()
+        self._patch_state = patch(
+            "src.tally_sync.resolve_state_path",
+            side_effect=lambda name: Path(self._temp_state_dir.name) / name,
+        )
+        self._patch_state.start()
+
+    def tearDown(self):
+        self._patch_state.stop()
+        self._temp_state_dir.cleanup()
+
     @patch("src.tally_sync.check_connection")
     @patch("src.tally_sync.generate_payment_entries")
     @patch("src.tally_sync.read_bills")
@@ -169,6 +181,123 @@ class TallySyncTests(unittest.TestCase):
         code = run_sync(company="Demo", auto_launch=False)
         self.assertEqual(code, 1)
         self.assertEqual(mock_launch.call_count, 0)
+
+    def test_partial_workflow_bill_without_cheque(self) -> None:
+        """Verify that when 2 bills exist but only 1 cheque is issued, only 1 payment entry is generated."""
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        b_path = Path(temp_dir.name) / "bills.xlsx"
+        c_path = Path(temp_dir.name) / "cheques.xlsx"
+        out_path = Path(temp_dir.name) / "payment_out.xlsx"
+
+        # Create 2 bills
+        wb_b = Workbook()
+        ws_b = wb_b.active
+        ws_b.title = "Jan-2026"
+        ws_b.append(("Date", "Particulars", "Debit", "Credit"))
+        ws_b.append(("2026-01-05", "Product A", 1000, None))
+        ws_b.append((None, "To Vendor A", None, 1000))
+        ws_b.append(("2026-01-07", "Product B", 2500, None))
+        ws_b.append((None, "To Vendor B", None, 2500))
+        wb_b.save(b_path)
+
+        # Only 1 cheque issued (Vendor A paid, Vendor B unpaid)
+        wb_c = Workbook()
+        ws_c = wb_c.active
+        ws_c.title = "Jan-2026"
+        ws_c.append(("Date", "Cheque No", "Bank Name", "Amount", "Particulars"))
+        ws_c.append(("2026-01-08", "CHQ01", "SBI", 1000, "Cheque Payment"))
+        wb_c.save(c_path)
+
+        # Step 1: Generate payments
+        generated = generate_payment_entries(b_path, c_path, out_path)
+        wb_out = load_workbook(generated, read_only=True)
+        ws_out = wb_out["Jan-2026"]
+        rows = list(ws_out.iter_rows(values_only=True))
+        wb_out.close()
+
+        # Header + Vendor A Dr + Bank Cr + Total = 4 rows
+        # Vendor B must NOT appear in payments!
+        vendors_in_pay = [r[1] for r in rows if r[1] and str(r[1]).startswith("Vendor")]
+        self.assertIn("Vendor A", vendors_in_pay)
+        self.assertNotIn("Vendor B", vendors_in_pay)
+        self.assertEqual(len(vendors_in_pay), 1)
+
+        # Step 2: Now later issue cheque for Vendor B
+        wb_c2 = load_workbook(c_path)
+        ws_c2 = wb_c2["Jan-2026"]
+        ws_c2.append(("2026-01-10", "CHQ02", "HDFC Bank", 2500, "Cheque Payment"))
+        wb_c2.save(c_path)
+        wb_c2.close()
+
+        # Step 3: Regenerate payments - now both vendors paid!
+        generate_payment_entries(b_path, c_path, out_path)
+        wb_out2 = load_workbook(out_path, read_only=True)
+        ws_out2 = wb_out2["Jan-2026"]
+        rows2 = list(ws_out2.iter_rows(values_only=True))
+        wb_out2.close()
+
+        vendors_in_pay2 = [r[1] for r in rows2 if r[1] and str(r[1]).startswith("Vendor")]
+        self.assertIn("Vendor A", vendors_in_pay2)
+        self.assertIn("Vendor B", vendors_in_pay2)
+        self.assertEqual(len(vendors_in_pay2), 2)
+
+    @patch("src.tally_bill_import.urlopen")
+    def test_bill_retains_identity_when_group_added_later(self, mock_url):
+        from decimal import Decimal
+        from src.tally_bill_import import Bill, post_bills
+
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b"<RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS></RESPONSE>"
+        mock_url.return_value.__enter__.return_value = mock_resp
+
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        state_file = Path(temp_dir.name) / "test_state.json"
+
+        # Phase 1: Bill posted without group (ref: REF1)
+        bill_p1 = Bill(
+            date="20260302",
+            debit_ledger="Air Cooler Personal 30L",
+            vendor_ledger="Carrier Midea India Pvt Ltd",
+            amount=Decimal("223700.00"),
+            row_start=2,
+            row_end=3,
+            reference="REF1",
+            sheet_name="Mar-2026",
+            raw_item_name="Air Cooler Personal 30L",
+        )
+        post_bills([bill_p1], "Demo", "127.0.0.1", 9000, state_file)
+        self.assertEqual(mock_url.call_count, 1)
+
+        # Phase 2: Later group 'Fixed Assets' is added, changing debit_ledger and reference
+        bill_p2 = Bill(
+            date="20260302",
+            debit_ledger="Air Cooler Personal 30L (Fixed Assets)",
+            vendor_ledger="Carrier Midea India Pvt Ltd",
+            amount=Decimal("223700.00"),
+            row_start=2,
+            row_end=3,
+            reference="REF2_DIFFERENT",
+            sheet_name="Mar-2026",
+            raw_item_name="Air Cooler Personal 30L",
+        )
+        # Must detect semantic row match and skip!
+        post_bills([bill_p2], "Demo", "127.0.0.1", 9000, state_file)
+        # Call count must STILL be 1 (never posted twice!)
+        self.assertEqual(mock_url.call_count, 1)
+
+    @patch("src.tally_sync.check_connection")
+    @patch("src.tally_sync.fetch_all_vouchers")
+    def test_status_only_prints_summary(self, mock_fetch, mock_conn):
+        mock_conn.return_value = True
+        mock_fetch.return_value = [
+            ("20260105", "Journal", "1"),
+            ("20260108", "Payment", "1"),
+        ]
+        code = run_sync(company="Demo", status_only=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(mock_fetch.call_count, 1)
 
 
 if __name__ == "__main__":
