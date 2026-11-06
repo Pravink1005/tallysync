@@ -315,6 +315,10 @@ def run_sync(
             if payment_state_file.exists():
                 payment_state_file.unlink()
                 print(f"Reset payment state file: {payment_state_file}")
+            ui_log_file = resolve_state_path("ui_vouchers_log.json")
+            if ui_log_file.exists():
+                ui_log_file.unlink()
+                print(f"Reset UI vouchers log: {ui_log_file}")
 
             if wipe_all or delete_ledgers:
                 del_leds, del_grps = delete_custom_masters(company, host, port)
@@ -439,9 +443,14 @@ def run_sync(
         print(f"  Worksheets Synced:            {sheets_str}")
         print(f"  Journal Vouchers (Bills):     {journal_count:>4} vouchers  (Rs. {total_bill_amt:>12,.2f})")
         print(f"  Payment Vouchers (Cheques):   {payment_count:>4} vouchers  (Rs. {total_pay_amt:>12,.2f})")
+        net_liability = total_bill_amt - total_pay_amt
         print("  ------------------------------------------------------------")
-        print("  Vendor Liability:             Rs. 0.00 (All bills fully settled)")
-        print(f"  Financial Reconciliation:     BALANCED (Rs. {total_bill_amt:,.2f} Dr == Cr)")
+        if net_liability == 0:
+            print("  Vendor Liability:             Rs. 0.00 (All bills fully settled)")
+            print(f"  Financial Reconciliation:     BALANCED (Rs. {total_bill_amt:,.2f} Dr == Cr)")
+        else:
+            print(f"  Vendor Liability:             Rs. {net_liability:>12,.2f} (Outstanding debt)")
+            print(f"  Financial Reconciliation:     PENDING (Rs. {abs(net_liability):,.2f} difference)")
         print("=" * 62 + "\n")
         return 0
 

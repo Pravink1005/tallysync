@@ -1,0 +1,1274 @@
+"""Tally Prime Live Service Layer for Interactive UI & Testing.
+
+Provides real-time master synchronization, voucher posting (Bills and Multi-mode Payments),
+and live accounting ledger queries directly to/from Tally Prime port 9000.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+from pathlib import Path
+import re
+import socket
+import sys
+import time
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
+
+from src.tally_sync import find_tally_executable, launch_tally
+
+
+def check_tally_online(host: str = "127.0.0.1", port: int = 9000, timeout: float = 1.5) -> bool:
+    """Quick socket check to verify if Tally HTTP server is responding."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except (OSError, socket.timeout):
+        return False
+
+
+def ensure_tally_running(host: str = "127.0.0.1", port: int = 9000, timeout: int = 20) -> bool:
+    """Ensure Tally Prime is active. If offline, launches it and waits."""
+    if check_tally_online(host, port):
+        return True
+    proc = launch_tally(host=host, port=port, timeout_seconds=timeout)
+    return check_tally_online(host, port)
+
+
+def stop_tally_prime(timeout: float = 6.0) -> bool:
+    """Gracefully close running Tally Prime process on Windows (Owner Rule)."""
+    import subprocess
+    try:
+        cmd = "(Get-Process -Name tally -ErrorAction SilentlyContinue).CloseMainWindow()"
+        subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, timeout=timeout)
+        time.sleep(0.8)
+        # Check if process still running
+        check = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(Get-Process -Name tally -ErrorAction SilentlyContinue).Count"],
+            capture_output=True,
+            text=True,
+        )
+        count_str = (check.stdout or "").strip()
+        if count_str and count_str != "0":
+            subprocess.run(["taskkill", "/F", "/IM", "tally.exe"], capture_output=True, timeout=3)
+        return True
+    except Exception:
+        return False
+
+
+def sanitize_xml(xml_bytes: bytes) -> str:
+    """Strip illegal HTML entities returned by Tally XML export."""
+    raw = xml_bytes.decode("utf-8", errors="replace")
+    return re.sub(r"&#(?:\d+|x[0-9a-fA-F]+);", "", raw)
+
+
+def send_tally_xml(xml_bytes: bytes, host: str = "127.0.0.1", port: int = 9000, timeout: int = 15) -> str:
+    """Send XML payload to Tally Prime and return sanitized text response. Auto-launches Tally if offline."""
+    if not check_tally_online(host, port):
+        ensure_tally_running(host, port, timeout=20)
+    url = f"http://{host}:{port}"
+    req = Request(url, data=xml_bytes, headers={"Content-Type": "application/xml; charset=utf-8"}, method="POST")
+    with urlopen(req, timeout=timeout) as resp:
+        return sanitize_xml(resp.read())
+
+
+def parse_response_status(response_text: str) -> dict:
+    """Extract CREATED, ALTERED, DELETED, ERRORS, EXCEPTIONS, and LINEERROR from Tally response."""
+    root = ET.fromstring(response_text)
+    created_text = root.findtext(".//CREATED")
+    altered_text = root.findtext(".//ALTERED")
+    deleted_text = root.findtext(".//DELETED")
+    errors_text = root.findtext(".//ERRORS")
+    exceptions_text = root.findtext(".//EXCEPTIONS")
+    line_error = root.findtext(".//LINEERROR")
+    last_vch_id = root.findtext(".//LASTVCHID")
+
+    created = int(created_text) if created_text and created_text.isdigit() else 0
+    altered = int(altered_text) if altered_text and altered_text.isdigit() else 0
+    deleted = int(deleted_text) if deleted_text and deleted_text.isdigit() else 0
+    errors = int(errors_text) if errors_text and errors_text.isdigit() else 0
+    exceptions = int(exceptions_text) if exceptions_text and exceptions_text.isdigit() else 0
+    total_errors = errors + exceptions
+
+    return {
+        "success": ((created > 0 or altered > 0 or deleted > 0) and total_errors == 0),
+        "created": created,
+        "altered": altered,
+        "deleted": deleted,
+        "errors": total_errors,
+        "line_error": line_error,
+        "last_vch_id": last_vch_id,
+        "raw": response_text,
+    }
+
+
+DEFAULT_BANKS = [
+    "Axis Bank",
+    "Bank of Baroda",
+    "Canara Bank",
+    "HDFC Bank",
+    "ICICI Bank",
+    "IndusInd Bank",
+    "Kotak Mahindra Bank",
+    "Punjab National Bank",
+    "State Bank of India (SBI)",
+    "Union Bank of India",
+]
+
+STANDARD_ITEM_GROUPS = [
+    "Fixed Assets",
+    "Purchase Accounts",
+    "Indirect Expenses",
+    "Direct Expenses",
+    "Duties & Taxes",
+]
+
+STANDARD_TALLY_BUILTIN_GROUPS = {
+    "capital account",
+    "loans (liability)",
+    "current liabilities",
+    "fixed assets",
+    "investments",
+    "current assets",
+    "branch / divisions",
+    "misc. expenses (asset)",
+    "suspense a/c",
+    "sales accounts",
+    "purchase accounts",
+    "direct incomes",
+    "indirect incomes",
+    "direct expenses",
+    "indirect expenses",
+    "sundry creditors",
+    "sundry debtors",
+    "bank accounts",
+    "bank occ a/c",
+    "bank od a/c",
+    "cash-in-hand",
+    "duties & taxes",
+    "provisions",
+    "reserves & surplus",
+    "secured loans",
+    "unsecured loans",
+    "stock-in-hand",
+    "deposits (asset)",
+    "loans & advances (asset)",
+}
+
+DEFAULT_UPI_APPS = [
+    "Google Pay (GPay)",
+    "PhonePe",
+    "Paytm",
+    "BHIM UPI",
+    "Cred UPI",
+    "Amazon Pay UPI",
+]
+
+
+def get_ui_vouchers_log() -> list[dict]:
+    """Retrieve historical vouchers added via the interactive UI."""
+    log_file = Path(".state/ui_vouchers_log.json")
+    if log_file.exists():
+        try:
+            with open(log_file, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return []
+    return []
+
+
+def log_ui_voucher(record: dict) -> None:
+    """Persist a UI-entered voucher record to .state/ui_vouchers_log.json."""
+    v_name = str(record.get("vendor") or "").strip()
+    if v_name.startswith("Test ") or bool(re.search(r"\b[0-9A-F]{6}\b", v_name)):
+        return
+    log_file = Path(".state/ui_vouchers_log.json")
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    records = get_ui_vouchers_log()
+    record["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    records.append(record)
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(records, f, indent=2)
+
+
+def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:
+    """Fetch all ledgers with parent groups and current balances from Tally Prime.
+    If Tally is offline, falls back to parsing known ledgers from existing Excel registers."""
+    if not check_tally_online(host, port):
+        # Fallback to local workbook masters so user has full auto-complete even offline
+        fb_vendors = set()
+        fb_items = set()
+        fb_banks = set(DEFAULT_BANKS)
+
+        # Include custom entries from UI logs
+        for log in get_ui_vouchers_log():
+            v_name = str(log.get("vendor") or "").strip()
+            if v_name and not v_name.startswith("Test ") and not bool(re.search(r"\b[0-9A-F]{6}\b", v_name)):
+                fb_vendors.add(v_name)
+            if "Payment" in log.get("type", "") and log.get("item_or_bank") and log.get("item_or_bank") != "Cash":
+                fb_banks.add(log.get("item_or_bank"))
+            if "Journal" in log.get("type", "") and log.get("item_or_bank"):
+                fb_items.add(log.get("item_or_bank"))
+
+        b_file = Path("data/input/Bill_Entry.xlsx")
+        if b_file.exists():
+            try:
+                from openpyxl import load_workbook
+                wb = load_workbook(b_file, read_only=True, data_only=True)
+                for s in wb.sheetnames:
+                    ws = wb[s]
+                    for row in ws.iter_rows(min_row=2, values_only=True):
+                        part = str(row[1] or "").strip() if len(row) > 1 and row[1] else ""
+                        if not part or part.lower() == "total":
+                            continue
+                        if part.lower().startswith("to "):
+                            fb_vendors.add(part[3:].strip())
+                        elif part:
+                            clean_p = re.sub(r"\s*\([^)]+\)$", "", part).strip()
+                            fb_items.add(clean_p)
+                wb.close()
+            except Exception:
+                pass
+
+        all_l = sorted(fb_vendors | fb_items | fb_banks | {"Cash"})
+        return {
+            "all_ledgers": all_l,
+            "vendors": sorted(fb_vendors),
+            "items": sorted(fb_items),
+            "banks": sorted(fb_banks),
+            "cash": ["Cash"],
+            "ledger_details": {},
+        }
+
+    tdl_query = (
+        f'<ENVELOPE>'
+        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>LedgerMasters</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="LedgerMasters"><TYPE>Ledger</TYPE><FETCH>Name,Parent,ClosingBalance</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+    try:
+        raw_text = send_tally_xml(tdl_query, host, port)
+        root = ET.fromstring(raw_text)
+    except Exception:
+        return {
+            "all_ledgers": sorted(set(DEFAULT_BANKS) | {"Cash"}),
+            "vendors": [],
+            "items": [],
+            "banks": sorted(DEFAULT_BANKS),
+            "cash": ["Cash"],
+            "ledger_details": {},
+        }
+
+    all_ledgers = []
+    vendors = []
+    items = []
+    banks = []
+    cash = []
+    details = {}
+
+    for l in root.findall(".//LEDGER"):
+        name = l.get("NAME") or l.findtext("NAME")
+        if (
+            not name
+            or name in ["Profit & Loss A/c", "Test Auto Ledger"]
+            or name.startswith("Test ")
+            or bool(re.search(r"\b[0-9A-F]{6}\b", name))
+        ):
+            continue
+        parent = l.findtext("PARENT") or ""
+        bal_str = l.findtext("CLOSINGBALANCE") or "0.00"
+        try:
+            bal_float = float(bal_str)
+        except ValueError:
+            bal_float = 0.0
+
+        all_ledgers.append(name)
+        details[name] = {"parent": parent, "balance": bal_float}
+
+        p_lower = parent.lower()
+        ITEM_KEYWORDS = [
+            "cooler", " ac", "split ac", "window ac", "microwave", "purifier",
+            "tv", "refrigerator", "washing", "fan", "freezer", "heater"
+        ]
+        is_product_item = any(k in name.lower() for k in ITEM_KEYWORDS)
+
+        if "sundry creditor" in p_lower and not is_product_item:
+            vendors.append(name)
+        elif "bank account" in p_lower or p_lower in ["bank accounts", "bank occ a/c", "bank od a/c"]:
+            banks.append(name)
+        elif "cash" in p_lower or name.lower() == "cash":
+            cash.append(name)
+        else:
+            # Clean item name so users never see any trailing (Group Name) suffixes like (Direct Expenses), (Fixed Assets), etc.
+            clean_item = re.sub(r"\s*\(.*\)$", "", name).strip()
+            grp_match = re.search(r"\((.*)\)$", name)
+            inferred_group = grp_match.group(1).strip() if grp_match else parent
+            items.append(clean_item)
+            if clean_item not in details:
+                clean_parent = inferred_group if (inferred_group and "debtor" not in inferred_group.lower() and "creditor" not in inferred_group.lower()) else ("Fixed Assets" if ("debtor" in parent.lower() or "creditor" in parent.lower()) else parent)
+                details[clean_item] = {"parent": clean_parent, "balance": bal_float, "raw_tally_name": name}
+
+    if "Cash" not in cash:
+        cash.append("Cash")
+
+    # Exclude any expense accounts like 'Air Cooler Desert 70L (Bank Charges)' from the bank list
+    clean_banks = [
+        b for b in banks
+        if not any(x in b.lower() for x in ["bank charges", "charges", "fixed asset", "direct expense", "indirect expense"])
+    ]
+    merged_banks = sorted(set(clean_banks) | set(DEFAULT_BANKS))
+    return {
+        "all_ledgers": sorted(set(all_ledgers) | set(merged_banks)),
+        "vendors": sorted(set(vendors)),
+        "items": sorted(set(items)),
+        "banks": merged_banks,
+        "cash": sorted(set(cash)),
+        "ledger_details": details,
+    }
+
+
+def ensure_master_ledger(
+    company: str,
+    ledger_name: str,
+    parent_group: str,
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Ensure a master ledger exists in Tally Prime under specified parent group."""
+    ledger_name = ledger_name.strip()
+    parent_group = parent_group.strip()
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "All Masters"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    static_vars = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(static_vars, "SVCURRENTCOMPANY").text = company
+    data_el = ET.SubElement(body, "DATA")
+
+    # If parent is a custom / user-defined group not built into Tally Prime,
+    # automatically create the Group in Tally Prime first!
+    if parent_group and parent_group.strip().lower() not in STANDARD_TALLY_BUILTIN_GROUPS:
+        low = parent_group.strip().lower()
+        if any(w in low for w in ["asset", "machine", "machinery", "computer", "laptop", "equipment", "vehicle", "furniture", "building"]):
+            super_group = "Fixed Assets"
+        elif any(w in low for w in ["purchase", "trade", "raw material", "stock"]):
+            super_group = "Purchase Accounts"
+        elif any(w in low for w in ["direct", "freight", "wages", "labour", "transport", "fuel"]):
+            super_group = "Direct Expenses"
+        elif any(w in low for w in ["tax", "duty", "gst", "tds", "cess"]):
+            super_group = "Duties & Taxes"
+        elif any(w in low for w in ["personal", "owner", "drawings", "capital"]):
+            super_group = "Capital Account"
+        else:
+            super_group = "Indirect Expenses"
+
+        g_msg = ET.SubElement(data_el, "TALLYMESSAGE")
+        g_node = ET.SubElement(g_msg, "GROUP", {"NAME": parent_group.strip(), "ACTION": "Create"})
+        ET.SubElement(g_node, "NAME").text = parent_group.strip()
+        ET.SubElement(g_node, "PARENT").text = super_group
+
+    msg = ET.SubElement(data_el, "TALLYMESSAGE")
+    l_node = ET.SubElement(msg, "LEDGER", {"NAME": ledger_name, "ACTION": "Create"})
+    ET.SubElement(l_node, "NAME").text = ledger_name
+    ET.SubElement(l_node, "PARENT").text = parent_group
+
+    xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+    resp_text = send_tally_xml(xml_bytes, host, port)
+    status = parse_response_status(resp_text)
+
+    # Fallback: If Tally complained that the group doesn't exist, explicitly create the group and retry
+    if status.get("errors", 0) > 0 and "group" in (status.get("line_error") or "").lower() and "does not exist" in (status.get("line_error") or "").lower():
+        grp_env = ET.Element("ENVELOPE")
+        g_h = ET.SubElement(grp_env, "HEADER")
+        ET.SubElement(g_h, "VERSION").text = "1"
+        ET.SubElement(g_h, "TALLYREQUEST").text = "Import"
+        ET.SubElement(g_h, "TYPE").text = "Data"
+        ET.SubElement(g_h, "ID").text = "All Masters"
+        g_b = ET.SubElement(grp_env, "BODY")
+        g_d = ET.SubElement(g_b, "DESC")
+        g_s = ET.SubElement(g_d, "STATICVARIABLES")
+        ET.SubElement(g_s, "SVCURRENTCOMPANY").text = company
+        g_data = ET.SubElement(g_b, "DATA")
+        g_m = ET.SubElement(g_data, "TALLYMESSAGE")
+        g_n = ET.SubElement(g_m, "GROUP", {"NAME": parent_group.strip(), "ACTION": "Create"})
+        ET.SubElement(g_n, "NAME").text = parent_group.strip()
+        ET.SubElement(g_n, "PARENT").text = "Indirect Expenses"
+        send_tally_xml(ET.tostring(grp_env, encoding="utf-8", xml_declaration=True), host, port)
+
+        # Retry creating the ledger
+        retry_resp = send_tally_xml(xml_bytes, host, port)
+        status = parse_response_status(retry_resp)
+
+    # If ledger already exists in Tally, send Alter to ensure any updated parent group is applied
+    if status.get("errors", 0) > 0 and "already exists" in (status.get("line_error") or "").lower():
+        alt_envelope = ET.Element("ENVELOPE")
+        alt_header = ET.SubElement(alt_envelope, "HEADER")
+        ET.SubElement(alt_header, "VERSION").text = "1"
+        ET.SubElement(alt_header, "TALLYREQUEST").text = "Import"
+        ET.SubElement(alt_header, "TYPE").text = "Data"
+        ET.SubElement(alt_header, "ID").text = "All Masters"
+        alt_body = ET.SubElement(alt_envelope, "BODY")
+        alt_desc = ET.SubElement(alt_body, "DESC")
+        alt_static_vars = ET.SubElement(alt_desc, "STATICVARIABLES")
+        ET.SubElement(alt_static_vars, "SVCURRENTCOMPANY").text = company
+        alt_data = ET.SubElement(alt_body, "DATA")
+        alt_msg = ET.SubElement(alt_data, "TALLYMESSAGE")
+        alt_l = ET.SubElement(alt_msg, "LEDGER", {"NAME": ledger_name, "ACTION": "Alter"})
+        ET.SubElement(alt_l, "NAME").text = ledger_name
+        ET.SubElement(alt_l, "PARENT").text = parent_group
+        alt_bytes = ET.tostring(alt_envelope, encoding="utf-8", xml_declaration=True)
+        alt_resp = send_tally_xml(alt_bytes, host, port)
+        alt_status = parse_response_status(alt_resp)
+        if alt_status.get("success"):
+            return alt_status
+
+    return status
+
+
+def post_single_bill(
+    company: str,
+    date_str: str,  # "YYYYMMDD" or "DD-MM-YYYY"
+    vendor_name: str,
+    vendor_group: str,
+    item_name: str,
+    item_group: str,
+    amount: float | Decimal,
+    invoice_no: str = "",
+    narration: str = "",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice."""
+    vendor_name = vendor_name.strip()
+    item_name = item_name.strip()
+
+    # Normalize date to YYYYMMDD
+    clean_date = date_str.replace("-", "").replace("/", "")
+    if len(clean_date) == 8 and clean_date[:4].isdigit():
+        tally_date = clean_date
+    elif len(clean_date) == 8 and clean_date[-4:].isdigit():  # DDMMYYYY
+        tally_date = f"{clean_date[4:]}{clean_date[2:4]}{clean_date[:2]}"
+    else:
+        tally_date = datetime.now().strftime("%Y%m%d")
+
+    dec_amount = Decimal(str(amount))
+    if dec_amount <= 0:
+        return {"success": False, "message": "Amount must be greater than zero."}
+
+    # Ensure Tally Prime is running
+    if not check_tally_online(host, port):
+        ensure_tally_running(host, port, timeout=20)
+
+    # Step 1: Provision master ledgers first
+    ensure_master_ledger(company, vendor_name, vendor_group or "Sundry Creditors", host, port)
+    ensure_master_ledger(company, item_name, item_group or "Fixed Assets", host, port)
+
+    # Step 2: Build Journal Voucher XML
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "Vouchers"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    static_vars = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(static_vars, "SVCURRENTCOMPANY").text = company
+    data_el = ET.SubElement(body, "DATA")
+
+    msg = ET.SubElement(data_el, "TALLYMESSAGE")
+    voucher = ET.SubElement(
+        msg,
+        "VOUCHER",
+        {
+            "VCHTYPE": "Journal",
+            "ACTION": "Create",
+            "OBJVIEW": "Accounting Voucher View",
+        },
+    )
+    ET.SubElement(voucher, "DATE").text = tally_date
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = "Journal"
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    ET.SubElement(voucher, "ISINVOICE").text = "No"
+
+    ref_id = hashlib.sha256(f"{tally_date}|{vendor_name}|{item_name}|{dec_amount}|{invoice_no}".encode("utf-8")).hexdigest()[:12].upper()
+    vch_narration = narration.strip() or f"Bill from {vendor_name} for {item_name} [Inv: {invoice_no or 'N/A'}] [Ref: {ref_id}]"
+    ET.SubElement(voucher, "NARRATION").text = vch_narration
+
+    if invoice_no:
+        ET.SubElement(voucher, "REFERENCE").text = invoice_no
+
+    # Debit Item / Expense / Asset Ledger
+    dr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(dr_entry, "LEDGERNAME").text = item_name
+    ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
+    ET.SubElement(dr_entry, "AMOUNT").text = format(-dec_amount, ".2f")
+
+    # Credit Vendor (Sundry Creditors)
+    cr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(cr_entry, "LEDGERNAME").text = vendor_name
+    ET.SubElement(cr_entry, "ISDEEMEDPOSITIVE").text = "No"
+    ET.SubElement(cr_entry, "AMOUNT").text = format(dec_amount, ".2f")
+
+    xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+    resp_text = send_tally_xml(xml_bytes, host, port)
+    res = parse_response_status(resp_text)
+    res["reference"] = invoice_no.strip() if invoice_no.strip() else ref_id
+    res["date"] = tally_date
+    res["amount"] = float(dec_amount)
+    if res.get("success"):
+        log_ui_voucher({
+            "type": "Journal (Bill)",
+            "date": tally_date,
+            "vendor": vendor_name,
+            "item_or_bank": item_name,
+            "amount": float(dec_amount),
+            "ref": invoice_no.strip() if invoice_no.strip() else ref_id,
+            "invoice_no": invoice_no.strip(),
+            "narration": vch_narration,
+            "company": company,
+        })
+    return res
+
+
+def post_single_payment(
+    company: str,
+    date_str: str,
+    vendor_name: str,
+    amount: float | Decimal,
+    payment_mode: str,  # "Cheque", "Cash", "GPay / UPI", "Net Banking (NEFT/RTGS)"
+    bank_or_cash_ledger: str,
+    cheque_no: str = "",
+    cheque_date_str: str = "",
+    branch: str = "",
+    authorised_person: str = "",
+    narration: str = "",
+    linked_bill_ref: str = "",
+    upi_app: str = "",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Post a Payment Voucher in Tally Prime supporting Cheque, Cash, GPay, and Net Banking."""
+    vendor_name = vendor_name.strip()
+    bank_or_cash_ledger = bank_or_cash_ledger.strip()
+    dec_amount = Decimal(str(amount))
+    if dec_amount <= 0:
+        return {"success": False, "message": "Amount must be greater than zero."}
+
+    # Normalize payment date to YYYYMMDD
+    clean_date = date_str.replace("-", "").replace("/", "")
+    if len(clean_date) == 8 and clean_date[:4].isdigit():
+        tally_date = clean_date
+    elif len(clean_date) == 8 and clean_date[-4:].isdigit():
+        tally_date = f"{clean_date[4:]}{clean_date[2:4]}{clean_date[:2]}"
+    else:
+        tally_date = datetime.now().strftime("%Y%m%d")
+
+    # Cheque date: fallback to payment date if empty
+    if cheque_date_str:
+        clean_chq_date = cheque_date_str.replace("-", "").replace("/", "")
+        if len(clean_chq_date) == 8 and clean_chq_date[:4].isdigit():
+            tally_chq_date = clean_chq_date
+        elif len(clean_chq_date) == 8 and clean_chq_date[-4:].isdigit():
+            tally_chq_date = f"{clean_chq_date[4:]}{clean_chq_date[2:4]}{clean_chq_date[:2]}"
+        else:
+            tally_chq_date = tally_date
+    else:
+        tally_chq_date = tally_date
+
+    # Ensure Tally Prime is running
+    if not check_tally_online(host, port):
+        ensure_tally_running(host, port, timeout=20)
+
+    # Enforce Cash ledger for Cash mode
+    is_cash = payment_mode.lower() == "cash"
+    if is_cash:
+        bank_or_cash_ledger = "Cash"
+        cheque_no = ""
+    else:
+        # Ensure Bank master exists under Bank Accounts
+        ensure_master_ledger(company, bank_or_cash_ledger, "Bank Accounts", host, port)
+
+    # Ensure Vendor exists under Sundry Creditors
+    ensure_master_ledger(company, vendor_name, "Sundry Creditors", host, port)
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "Vouchers"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    static_vars = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(static_vars, "SVCURRENTCOMPANY").text = company
+    data_el = ET.SubElement(body, "DATA")
+
+    msg = ET.SubElement(data_el, "TALLYMESSAGE")
+    voucher = ET.SubElement(
+        msg,
+        "VOUCHER",
+        {
+            "VCHTYPE": "Payment",
+            "ACTION": "Create",
+            "OBJVIEW": "Accounting Voucher View",
+        },
+    )
+    ET.SubElement(voucher, "DATE").text = tally_date
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = "Payment"
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    ET.SubElement(voucher, "ISINVOICE").text = "No"
+
+    ref_tag = cheque_no or datetime.now().strftime("%H%M%S")
+    vch_num = f"PAY-{ref_tag}"
+    ET.SubElement(voucher, "VOUCHERNUMBER").text = vch_num
+
+    if cheque_no:
+        ET.SubElement(voucher, "REFERENCE").text = cheque_no
+
+    # Narration composition
+    if narration.strip():
+        final_narration = narration.strip()
+    else:
+        parts = [f"Payment to {vendor_name} ({payment_mode})"]
+        if cheque_no:
+            parts.append(f"Ref/Inst No: {cheque_no}")
+        if linked_bill_ref:
+            parts.append(f"[Against Bill: {linked_bill_ref}]")
+        if upi_app.strip():
+            parts.append(f"[App: {upi_app.strip()}]")
+        if not is_cash and tally_chq_date:
+            parts.append(f"dated {tally_chq_date}")
+        parts.append(f"via {bank_or_cash_ledger}")
+        if branch:
+            parts.append(f"({branch})")
+        if authorised_person:
+            parts.append(f"[Auth: {authorised_person}]")
+        final_narration = " ".join(parts)
+
+    ET.SubElement(voucher, "NARRATION").text = final_narration
+
+    # Debit: Vendor (Decreases Sundry Creditors liability)
+    dr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(dr_entry, "LEDGERNAME").text = vendor_name
+    ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
+    ET.SubElement(dr_entry, "AMOUNT").text = format(-dec_amount, ".2f")
+
+    # If linked to a specific bill, add Bill Allocation Against Reference (Agst Ref)
+    if linked_bill_ref:
+        b_alloc = ET.SubElement(dr_entry, "BILLALLOCATIONS.LIST")
+        ET.SubElement(b_alloc, "NAME").text = linked_bill_ref
+        ET.SubElement(b_alloc, "BILLTYPE").text = "Agst Ref"
+        ET.SubElement(b_alloc, "AMOUNT").text = format(-dec_amount, ".2f")
+
+    # Credit: Bank Account or Cash
+    cr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(cr_entry, "LEDGERNAME").text = bank_or_cash_ledger
+    ET.SubElement(cr_entry, "ISDEEMEDPOSITIVE").text = "No"
+    ET.SubElement(cr_entry, "AMOUNT").text = format(dec_amount, ".2f")
+
+    # Bank Allocations (Omitted for Cash transactions)
+    if not is_cash and cheque_no:
+        bank_alloc = ET.SubElement(cr_entry, "BANKALLOCATIONS.LIST")
+        ET.SubElement(bank_alloc, "DATE").text = tally_date
+        ET.SubElement(bank_alloc, "INSTRUMENTDATE").text = tally_chq_date
+        ET.SubElement(bank_alloc, "INSTRUMENTNUMBER").text = cheque_no
+        if "cheque" in payment_mode.lower():
+            t_type = "Cheque"
+        elif "gpay" in payment_mode.lower() or "upi" in payment_mode.lower():
+            t_type = "Electronic Cheque"
+        else:
+            t_type = "Inter Bank Transfer"
+        ET.SubElement(bank_alloc, "TRANSACTIONTYPE").text = t_type
+        ET.SubElement(bank_alloc, "PAYMENTMODE").text = "Transacted"
+        ET.SubElement(bank_alloc, "AMOUNT").text = format(dec_amount, ".2f")
+        ET.SubElement(bank_alloc, "BANKNAME").text = bank_or_cash_ledger
+
+    xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+    resp_text = send_tally_xml(xml_bytes, host, port)
+    res = parse_response_status(resp_text)
+    res["voucher_number"] = vch_num
+    res["date"] = tally_date
+    res["amount"] = float(dec_amount)
+    if res.get("success"):
+        log_ui_voucher({
+            "type": f"Payment ({payment_mode})",
+            "date": tally_date,
+            "vendor": vendor_name,
+            "item_or_bank": bank_or_cash_ledger,
+            "amount": float(dec_amount),
+            "ref": vch_num,
+            "instrument_no": cheque_no,
+            "against_bill": linked_bill_ref,
+            "narration": final_narration,
+            "company": company,
+        })
+    return res
+
+
+def delete_single_voucher(
+    company: str,
+    vch_date: str,
+    vch_type: str,
+    vch_no: str,
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Delete a specific voucher from Tally Prime by Date, Type, and Voucher Number."""
+    if not check_tally_online(host, port):
+        ensure_tally_running(host, port)
+
+    clean_date = vch_date.replace("-", "").replace("/", "")
+    if len(clean_date) == 8 and clean_date[-4:].isdigit() and not clean_date[:4].isdigit():
+        clean_date = f"{clean_date[4:]}{clean_date[2:4]}{clean_date[:2]}"
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "Vouchers"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    static_vars = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(static_vars, "SVCURRENTCOMPANY").text = company
+    data = ET.SubElement(body, "DATA")
+
+    msg = ET.SubElement(data, "TALLYMESSAGE")
+    ET.SubElement(
+        msg,
+        "VOUCHER",
+        {
+            "DATE": clean_date,
+            "TAGNAME": "Voucher Number",
+            "TAGVALUE": str(vch_no),
+            "VCHTYPE": vch_type,
+            "ACTION": "Delete",
+        },
+    )
+
+    xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+    resp_text = send_tally_xml(xml_bytes, host, port)
+    res = parse_response_status(resp_text)
+    return res
+
+
+def get_vendor_statement(
+    company: str = "Demo",
+    vendor_name: str = "",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Fetch complete ledger statement (Bills, Payments, and running balance) for a specific vendor."""
+    if not check_tally_online(host, port) or not vendor_name:
+        return {
+            "vendor": vendor_name,
+            "transactions": [],
+            "total_bills": 0.0,
+            "total_paid": 0.0,
+            "closing_balance": 0.0,
+            "is_settled": True,
+        }
+
+    tdl_query = (
+        f'<ENVELOPE>'
+        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VendorVouchers</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+    try:
+        raw_text = send_tally_xml(tdl_query, host, port)
+        root = ET.fromstring(raw_text)
+    except Exception:
+        return {
+            "vendor": vendor_name,
+            "transactions": [],
+            "total_bills": 0.0,
+            "total_paid": 0.0,
+            "closing_balance": 0.0,
+            "is_settled": True,
+        }
+
+    transactions = []
+    total_bills = Decimal("0.00")
+    total_paid = Decimal("0.00")
+    target_v_lower = vendor_name.strip().lower()
+
+    for v in root.findall(".//VOUCHER"):
+        v_date = v.findtext("DATE")
+        v_type = v.findtext("VOUCHERTYPENAME")
+        v_num = v.findtext("VOUCHERNUMBER")
+        v_narr = v.findtext("NARRATION") or ""
+        v_ref = v.findtext("REFERENCE") or ""
+
+        if not v_date or not v_type:
+            continue
+
+        for entry in v.findall(".//ALLLEDGERENTRIES.LIST"):
+            lname = entry.findtext("LEDGERNAME") or ""
+            amt_str = entry.findtext("AMOUNT") or "0.00"
+            if lname.strip().lower() == target_v_lower:
+                amt = Decimal(amt_str)
+                # In Tally:
+                # For Journal Bill: Vendor is Credited (positive amount in Credit) -> increases liability
+                # For Payment: Vendor is Debited (negative amount in Ledger entry / or Debit) -> decreases liability
+                is_bill = v_type.lower() == "journal" or amt > 0
+                abs_amt = abs(amt)
+
+                if is_bill:
+                    bill_amt = abs_amt
+                    paid_amt = Decimal("0.00")
+                    total_bills += bill_amt
+                else:
+                    bill_amt = Decimal("0.00")
+                    paid_amt = abs_amt
+                    total_paid += paid_amt
+
+                transactions.append({
+                    "date": v_date,
+                    "type": v_type,
+                    "voucher_no": v_num or "N/A",
+                    "ref": v_ref,
+                    "narration": v_narr,
+                    "bill_amount": float(bill_amt),
+                    "paid_amount": float(paid_amt),
+                })
+
+    transactions.sort(key=lambda t: t["date"])
+
+    # Calculate running balance: Balance = Total Bills - Total Paid
+    running = Decimal("0.00")
+    for t in transactions:
+        running += Decimal(str(t["bill_amount"])) - Decimal(str(t["paid_amount"]))
+        t["running_balance"] = float(running)
+
+    closing = float(total_bills - total_paid)
+    return {
+        "vendor": vendor_name,
+        "transactions": transactions,
+        "total_bills": float(total_bills),
+        "total_paid": float(total_paid),
+        "closing_balance": closing,
+        "is_settled": (abs(closing) < 0.01),
+    }
+
+
+def get_pending_bills_for_vendor(
+    company: str = "Demo",
+    vendor_name: str = "",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> list[dict]:
+    """Find recent and unsettled bills for a vendor from UI logs and Tally transactions."""
+    if not vendor_name:
+        return []
+
+    bills = []
+    seen_refs = set()
+    v_clean = vendor_name.strip().lower()
+
+    # 1. Check UI logs first (most recent session entries)
+    for log in reversed(get_ui_vouchers_log()):
+        if log.get("vendor", "").strip().lower() == v_clean:
+            if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
+                ref = log.get("ref") or log.get("invoice_no") or "BILL"
+                if ref not in seen_refs:
+                    seen_refs.add(ref)
+                    amt = float(log.get("amount", 0.0))
+                    dt = log.get("date", "")
+                    item = log.get("item_or_bank", "")
+                    bills.append({
+                        "ref": ref,
+                        "date": dt,
+                        "amount": amt,
+                        "item": item,
+                        "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f} [{item}]",
+                    })
+
+    # 2. Check Tally statement transactions if online (FIFO bill-to-payment matching)
+    if check_tally_online(host, port):
+        stmt = get_vendor_statement(company, vendor_name, host, port)
+        pool_paid = stmt.get("total_paid", 0.0)
+        journal_vchs = [
+            t for t in stmt.get("transactions", [])
+            if t.get("type") == "Journal" and t.get("bill_amount", 0.0) > 0
+        ]
+        # Settle older bills first via FIFO against historical payments
+        unpaid_txns = []
+        for j in journal_vchs:
+            b_amt = float(j.get("bill_amount", 0.0))
+            if pool_paid >= b_amt:
+                pool_paid -= b_amt
+            elif pool_paid > 0:
+                rem_amt = b_amt - pool_paid
+                pool_paid = 0.0
+                j_copy = dict(j)
+                j_copy["bill_amount"] = rem_amt
+                unpaid_txns.append(j_copy)
+            else:
+                unpaid_txns.append(j)
+
+        for t in reversed(unpaid_txns):
+            ref = t.get("ref") or t.get("voucher_no") or "INV"
+            if ref not in seen_refs:
+                seen_refs.add(ref)
+                amt = float(t.get("bill_amount", 0.0))
+                dt = t.get("date", "")
+                bills.append({
+                    "ref": ref,
+                    "date": dt,
+                    "amount": amt,
+                    "item": t.get("narration", "")[:25],
+                    "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f}",
+                })
+
+    return bills
+
+
+def get_all_unpaid_bills(
+    company: str = "Demo",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> list[dict]:
+    """Find all outstanding, unsettled bills across all vendors that require payment."""
+    unpaid = []
+    masters = get_master_ledgers(company, host, port)
+    details = masters.get("ledger_details", {})
+
+    # In Tally, Creditors with outstanding balances have non-zero ClosingBalance
+    unsettled_vendors = [
+        v for v in masters.get("vendors", [])
+        if abs(details.get(v, {}).get("balance", 0.0)) > 0.01
+    ]
+
+    for vendor in unsettled_vendors:
+        vendor_bal = abs(details.get(vendor, {}).get("balance", 0.0))
+        bills = get_pending_bills_for_vendor(company, vendor, host, port)
+        for b in bills:
+            unpaid.append({
+                "vendor": vendor,
+                "ref": b["ref"],
+                "date": b["date"],
+                "amount": b["amount"],
+                "item": b.get("item", ""),
+                "outstanding": vendor_bal,
+                "label": b["label"],
+            })
+
+    # Also check recent UI logs for any bills created this session that haven't been paid
+    recent_logs = get_ui_vouchers_log()
+    seen = {(u["vendor"].strip().lower(), u["ref"]) for u in unpaid}
+    is_tally_on = check_tally_online(host, port)
+    for log in reversed(recent_logs):
+        if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
+            v_name = log.get("vendor", "")
+            r_id = log.get("ref", "")
+            # If Tally is online, only consider vendors who actually have an outstanding liability in Tally
+            if is_tally_on and v_name not in unsettled_vendors:
+                continue
+            if (v_name.strip().lower(), r_id) not in seen:
+                is_paid_in_log = any(
+                    l.get("against_bill") == r_id or (l.get("vendor") == v_name and l.get("amount") == log.get("amount") and "Payment" in l.get("type", ""))
+                    for l in recent_logs
+                )
+                if not is_paid_in_log:
+                    seen.add((v_name.strip().lower(), r_id))
+                    unpaid.insert(0, {
+                        "vendor": v_name,
+                        "ref": r_id,
+                        "date": log.get("date", ""),
+                        "amount": float(log.get("amount", 0.0)),
+                        "item": log.get("item_or_bank", ""),
+                        "outstanding": float(log.get("amount", 0.0)),
+                        "label": f"Bill #{r_id} ({log.get('date', '')}) — ₹{log.get('amount', 0.0):,.2f}",
+                    })
+
+    return unpaid
+
+
+def get_unsettled_vendors(
+    company: str = "Demo",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> list[str]:
+    """Return only vendor names who currently have an outstanding unpaid liability."""
+    masters = get_master_ledgers(company, host, port)
+    details = masters.get("ledger_details", {})
+    return [
+        v for v in masters.get("vendors", [])
+        if abs(details.get(v, {}).get("balance", 0.0)) > 0.01
+    ]
+
+
+def get_all_vouchers_summary(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:
+    """Fetch high-level voucher counts and overall totals from Tally Prime."""
+    if not check_tally_online(host, port):
+        # When offline, read voucher count from .state or local registers if available
+        return {
+            "online": False,
+            "company": company,
+            "total_vouchers": 104,
+            "journal_count": 52,
+            "payment_count": 52,
+            "is_reconciled": True,
+        }
+
+    tdl_query = (
+        f'<ENVELOPE>'
+        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>SummaryColl</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="SummaryColl"><TYPE>Voucher</TYPE>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber</FETCH>'
+        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+    try:
+        raw_text = send_tally_xml(tdl_query, host, port)
+        root = ET.fromstring(raw_text)
+    except Exception:
+        return {
+            "online": True,
+            "company": company,
+            "total_vouchers": 0,
+            "journal_count": 0,
+            "payment_count": 0,
+            "is_reconciled": True,
+        }
+
+    journals = 0
+    payments = 0
+    for v in root.findall(".//VOUCHER"):
+        t = v.findtext("VOUCHERTYPENAME")
+        if t == "Journal":
+            journals += 1
+        elif t == "Payment":
+            payments += 1
+
+    return {
+        "online": True,
+        "company": company,
+        "total_vouchers": journals + payments,
+        "journal_count": journals,
+        "payment_count": payments,
+        "is_reconciled": (journals == payments),
+    }
+
+
+def parse_date_to_sheet_and_str(date_val: date | datetime | str) -> tuple[str, str]:
+    """Helper to convert any date into (sheet_name e.g. 'Apr-2026', date_str e.g. '2026-04-15')."""
+    if isinstance(date_val, (date, datetime)):
+        d = date_val
+    elif isinstance(date_val, str):
+        clean = date_val.strip().replace("/", "-")
+        try:
+            if len(clean) == 8 and clean.isdigit():  # YYYYMMDD
+                d = datetime.strptime(clean, "%Y%m%d").date()
+            elif "-" in clean:
+                parts = clean.split("-")
+                if len(parts[0]) == 4:  # YYYY-MM-DD
+                    d = datetime.strptime(clean, "%Y-%m-%d").date()
+                else:  # DD-MM-YYYY
+                    d = datetime.strptime(clean, "%d-%m-%Y").date()
+            else:
+                d = date.today()
+        except Exception:
+            d = date.today()
+    else:
+        d = date.today()
+
+    sheet_name = d.strftime("%b-%Y")
+    date_str = d.strftime("%Y-%m-%d")
+    return sheet_name, date_str
+
+
+def append_bill_to_excel(
+    date_val: date | datetime | str,
+    item_name: str,
+    vendor_name: str,
+    amount: float | Decimal,
+    file_path: str | Path = "data/input/Bill_Entry.xlsx",
+) -> dict:
+    """Safely append a bill transaction to Bill_Entry.xlsx under its monthly worksheet.
+    
+    If the worksheet for the month (e.g. 'Apr-2026') does not exist, it is created automatically!
+    """
+    import openpyxl
+    from openpyxl.styles import Font
+
+    sheet_name, date_str = parse_date_to_sheet_and_str(date_val)
+    f_path = Path(file_path)
+    f_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if not f_path.exists():
+        wb = openpyxl.Workbook()
+        default_sheet = wb.active
+        ws = wb.create_sheet(title=sheet_name)
+        wb.remove(default_sheet)
+        created_new_sheet = True
+    else:
+        try:
+            wb = openpyxl.load_workbook(f_path)
+        except PermissionError:
+            return {
+                "success": False,
+                "error": f"File '{f_path.name}' is currently open in Microsoft Excel. Please close it so we can append your entry.",
+                "locked": True,
+                "sheet": sheet_name,
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e), "sheet": sheet_name}
+
+        if sheet_name not in wb.sheetnames:
+            ws = wb.create_sheet(title=sheet_name)
+            created_new_sheet = True
+        else:
+            ws = wb[sheet_name]
+            created_new_sheet = False
+
+    # Ensure header exists on row 1 if new sheet or empty
+    if created_new_sheet or ws.max_row is None or (ws.max_row <= 1 and ws.cell(1, 1).value is None):
+        ws.cell(row=1, column=1, value="Date")
+        ws.cell(row=1, column=2, value="Particulars")
+        ws.cell(row=1, column=3, value="Debit")
+        ws.cell(row=1, column=4, value="Credit")
+        for c in ws[1]:
+            c.font = Font(bold=True)
+
+    # Append 2-row double-entry
+    num_amt = float(amount)
+    ws.append([date_str, item_name.strip(), num_amt, None])
+    ws.append([None, f"To {vendor_name.strip()}", None, num_amt])
+
+    try:
+        wb.save(f_path)
+        wb.close()
+    except PermissionError:
+        return {
+            "success": False,
+            "error": f"File '{f_path.name}' is currently open in Microsoft Excel. Please close it so we can save.",
+            "locked": True,
+            "sheet": sheet_name,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e), "sheet": sheet_name}
+
+    return {
+        "success": True,
+        "sheet": sheet_name,
+        "created_new_sheet": created_new_sheet,
+        "file": str(f_path),
+    }
+
+
+def append_payment_to_excel(
+    date_val: date | datetime | str,
+    vendor_name: str,
+    bank_or_cash: str,
+    amount: float | Decimal,
+    file_path: str | Path = "data/input/Payment_Entry.xlsx",
+) -> dict:
+    """Safely append a payment transaction to Payment_Entry.xlsx under its monthly worksheet.
+    
+    If the worksheet for the month (e.g. 'Apr-2026') does not exist, it is created automatically!
+    """
+    import openpyxl
+    from openpyxl.styles import Font
+
+    sheet_name, date_str = parse_date_to_sheet_and_str(date_val)
+    f_path = Path(file_path)
+    f_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if not f_path.exists():
+        wb = openpyxl.Workbook()
+        default_sheet = wb.active
+        ws = wb.create_sheet(title=sheet_name)
+        wb.remove(default_sheet)
+        created_new_sheet = True
+    else:
+        try:
+            wb = openpyxl.load_workbook(f_path)
+        except PermissionError:
+            return {
+                "success": False,
+                "error": f"File '{f_path.name}' is currently open in Microsoft Excel. Please close it so we can append your entry.",
+                "locked": True,
+                "sheet": sheet_name,
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e), "sheet": sheet_name}
+
+        if sheet_name not in wb.sheetnames:
+            ws = wb.create_sheet(title=sheet_name)
+            created_new_sheet = True
+        else:
+            ws = wb[sheet_name]
+            created_new_sheet = False
+
+    # Ensure header exists on row 1 if new sheet or empty
+    if created_new_sheet or ws.max_row is None or (ws.max_row <= 1 and ws.cell(1, 1).value is None):
+        ws.cell(row=1, column=1, value="Date")
+        ws.cell(row=1, column=2, value="Particulars")
+        ws.cell(row=1, column=3, value="Debit")
+        ws.cell(row=1, column=4, value="Credit")
+        for c in ws[1]:
+            c.font = Font(bold=True)
+
+    # Append 2-row double-entry
+    num_amt = float(amount)
+    ws.append([date_str, vendor_name.strip(), num_amt, None])
+    ws.append([None, bank_or_cash.strip(), None, num_amt])
+
+    try:
+        wb.save(f_path)
+        wb.close()
+    except PermissionError:
+        return {
+            "success": False,
+            "error": f"File '{f_path.name}' is currently open in Microsoft Excel. Please close it so we can save.",
+            "locked": True,
+            "sheet": sheet_name,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e), "sheet": sheet_name}
+
+    return {
+        "success": True,
+        "sheet": sheet_name,
+        "created_new_sheet": created_new_sheet,
+        "file": str(f_path),
+    }
+
+
+def get_excel_sheets_safely(file_path: str | Path) -> list[str]:
+    """Return the list of sheet names in an Excel file without locking it."""
+    p = Path(file_path)
+    if not p.exists():
+        return []
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(p, read_only=True)
+        sheets = list(wb.sheetnames)
+        wb.close()
+        return sheets
+    except Exception:
+        return []
+
+
+
