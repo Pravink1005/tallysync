@@ -49,6 +49,7 @@ from src.tally_service import (
     get_unsettled_vendors,
     append_bill_to_excel,
     append_payment_to_excel,
+    get_excel_kpi_summary,
     DEFAULT_BANKS,
     DEFAULT_UPI_APPS,
     STANDARD_ITEM_GROUPS,
@@ -495,41 +496,51 @@ with col_h2:
             if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                 open_settings_dialog()
 
-# KPI Summary Bar: 3 Clean, Well-Spaced Cards (No Text Truncation)
-tot_unpaid_val = sum(b.get("amount", 0.0) for b in unpaid_bills)
-unpaid_count = len(unpaid_bills)
-vch_summary = get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
-total_vchs = vch_summary.get("total_vouchers", 0)
+# Dual-Engine KPI Summary Bar (Idea B: Live Tally when Online, Excel Registers when Offline)
+if is_online:
+    vch_summary = get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+    total_vchs = vch_summary.get("total_vouchers", 0)
+    unpaid_count = len(unpaid_bills)
+    tot_unpaid_val = sum(b.get("amount", 0.0) for b in unpaid_bills)
 
-# If Tally is closed or fresh/wiped company, handle settled accounts display cleanly
-if not is_online:
-    settled_vendors_count = 0
-    settled_sub = "Tally Prime is closed"
-    unpaid_sub_1 = "Tally Prime is closed"
-    unpaid_sub_2 = "Tally Prime is closed"
-    settled_color = "#94a3b8"
-elif total_vchs == 0 and unpaid_count == 0:
-    settled_vendors_count = 0
-    settled_sub = "Company is clean (0 vouchers in Tally)"
-    unpaid_sub_1 = "All bills are up to date"
-    unpaid_sub_2 = "Zero outstanding balance"
-    settled_color = "#4ade80"
-else:
-    settled_vendors_count = max(0, len(masters.get("vendors", [])) - len(unsettled_vendors))
-    settled_sub = "100% balanced at ₹0.00 in Tally"
+    if total_vchs == 0 and unpaid_count == 0:
+        settled_vendors_count = 0
+        settled_sub = "Company is clean (0 vouchers in Tally)"
+    else:
+        settled_vendors_count = max(0, len(masters.get("vendors", [])) - len(unsettled_vendors))
+        settled_sub = "100% balanced at ₹0.00 in Tally"
+
     unpaid_sub_1 = f"{unpaid_count} bills awaiting payment" if unpaid_count > 0 else "All bills are up to date"
     unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
+    source_badge = "● Live Tally"
+    source_badge_color = "#34d399"
     settled_color = "#4ade80"
+else:
+    # Read directly from Excel files on disk (Bill_Entry.xlsx & Payment_Entry.xlsx)
+    xl_kpi = get_excel_kpi_summary()
+    unpaid_count = xl_kpi.get("unpaid_count", 0)
+    tot_unpaid_val = xl_kpi.get("tot_unpaid_val", 0.0)
+    settled_vendors_count = xl_kpi.get("settled_count", 0)
+
+    unpaid_sub_1 = f"{unpaid_count} accounts with open bills" if unpaid_count > 0 else "All bills balanced in Excel"
+    unpaid_sub_2 = "Pending liability in Excel" if tot_unpaid_val > 0 else "Zero outstanding balance"
+    settled_sub = "100% settled in Excel" if settled_vendors_count > 0 else "No settled accounts in Excel"
+    source_badge = "📁 From Excel Register"
+    source_badge_color = "#38bdf8"
+    settled_color = "#38bdf8"
 
 col_k1, col_k2, col_k3 = st.columns(3)
 
 with col_k1:
-    kpi_color = "#fb923c" if unpaid_count > 0 else "#94a3b8" if not is_online else "#38bdf8"
+    kpi_color = "#fb923c" if unpaid_count > 0 else "#38bdf8"
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
         <div class="kpi-card {kpi_accent}">
-            <div class="kpi-label">Bills to Pay</div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div class="kpi-label">Bills to Pay</div>
+                <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
+            </div>
             <div class="kpi-value" style="color: {kpi_color};">{unpaid_count} Bills</div>
             <div class="kpi-sub">{unpaid_sub_1}</div>
         </div>
@@ -538,12 +549,15 @@ with col_k1:
     )
 
 with col_k2:
-    kpi_color = "#fb923c" if tot_unpaid_val > 0 else "#94a3b8" if not is_online else "#38bdf8"
+    kpi_color = "#fb923c" if tot_unpaid_val > 0 else "#38bdf8"
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
         <div class="kpi-card {kpi_accent}">
-            <div class="kpi-label">Total Amount to Pay</div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div class="kpi-label">Total Amount to Pay</div>
+                <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
+            </div>
             <div class="kpi-value" style="color: {kpi_color};">₹ {tot_unpaid_val:,.2f}</div>
             <div class="kpi-sub">{unpaid_sub_2}</div>
         </div>
@@ -555,7 +569,10 @@ with col_k3:
     st.markdown(
         f"""
         <div class="kpi-card kpi-card-spectrum">
-            <div class="kpi-label">Settled Suppliers</div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div class="kpi-label">Settled Suppliers</div>
+                <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
+            </div>
             <div class="kpi-value" style="color: {settled_color};">{settled_vendors_count} Accounts</div>
             <div class="kpi-sub">{settled_sub}</div>
         </div>

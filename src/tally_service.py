@@ -1271,4 +1271,118 @@ def get_excel_sheets_safely(file_path: str | Path) -> list[str]:
         return []
 
 
+def get_excel_kpi_summary(
+    bill_file: str | Path = "data/input/Bill_Entry.xlsx",
+    payment_file: str | Path = "data/input/Payment_Entry.xlsx",
+) -> dict:
+    """Calculate pending bills, unpaid amounts, and settled vendors from Excel files on disk.
+    
+    Provides continuous KPI metrics even when Tally Prime is offline.
+    """
+    import openpyxl
+    from collections import defaultdict
+
+    b_path = Path(bill_file)
+    p_path = Path(payment_file)
+
+    vendor_billed = defaultdict(float)
+    vendor_paid = defaultdict(float)
+    total_bills_count = 0
+    total_bill_amount = 0.0
+
+    if b_path.exists():
+        try:
+            wb = openpyxl.load_workbook(b_path, data_only=True, read_only=True)
+            for s in wb.sheetnames:
+                ws = wb[s]
+                rows = list(ws.iter_rows(values_only=True))
+                i = 1
+                while i < len(rows):
+                    r = rows[i]
+                    if not r or len(r) < 3 or r[0] is None:
+                        i += 1
+                        continue
+                    item = str(r[1] or "").strip()
+                    try:
+                        amt = float(r[2] or 0.0)
+                    except (ValueError, TypeError):
+                        amt = 0.0
+
+                    if amt > 0 and item.lower() != "total":
+                        v_name = ""
+                        if i + 1 < len(rows) and rows[i + 1] and len(rows[i + 1]) > 1:
+                            v_raw = str(rows[i + 1][1] or "").strip()
+                            if v_raw.lower().startswith("to "):
+                                v_name = v_raw[3:].strip()
+                            else:
+                                v_name = v_raw
+                        if not v_name:
+                            v_name = "General Supplier"
+                        vendor_billed[v_name] += amt
+                        total_bills_count += 1
+                        total_bill_amount += amt
+                        i += 2
+                        continue
+                    i += 1
+            wb.close()
+        except Exception:
+            pass
+
+    if p_path.exists():
+        try:
+            wb = openpyxl.load_workbook(p_path, data_only=True, read_only=True)
+            for s in wb.sheetnames:
+                ws = wb[s]
+                rows = list(ws.iter_rows(values_only=True))
+                i = 1
+                while i < len(rows):
+                    r = rows[i]
+                    if not r or len(r) < 3 or r[0] is None:
+                        i += 1
+                        continue
+                    v_raw = str(r[1] or "").strip()
+                    if v_raw.lower().startswith("to "):
+                        v_name = v_raw[3:].strip()
+                    else:
+                        v_name = v_raw
+                    try:
+                        amt = float(r[2] or 0.0)
+                    except (ValueError, TypeError):
+                        amt = 0.0
+
+                    if amt > 0 and v_name.lower() != "total":
+                        vendor_paid[v_name] += amt
+                        i += 2
+                        continue
+                    i += 1
+            wb.close()
+        except Exception:
+            pass
+
+    all_vendors = set(vendor_billed.keys()) | set(vendor_paid.keys())
+    settled_count = 0
+    tot_unpaid_val = 0.0
+    unpaid_count = 0
+
+    for v in all_vendors:
+        billed = vendor_billed[v]
+        paid = vendor_paid[v]
+        diff = round(billed - paid, 2)
+        if diff <= 0.01:
+            settled_count += 1
+        else:
+            tot_unpaid_val += diff
+            unpaid_count += 1
+
+    return {
+        "unpaid_count": unpaid_count,
+        "tot_unpaid_val": max(0.0, tot_unpaid_val),
+        "settled_count": settled_count,
+        "total_bills_count": total_bills_count,
+        "total_bill_amount": total_bill_amount,
+        "source": "Excel",
+    }
+
+
+
 
