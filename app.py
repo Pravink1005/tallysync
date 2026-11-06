@@ -501,41 +501,51 @@ unpaid_count = len(unpaid_bills)
 vch_summary = get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
 total_vchs = vch_summary.get("total_vouchers", 0)
 
-# If Tally has 0 vouchers and 0 unpaid bills (fresh/wiped company), show 0 settled accounts
-if is_online and total_vchs == 0 and unpaid_count == 0:
+# If Tally is closed or fresh/wiped company, handle settled accounts display cleanly
+if not is_online:
+    settled_vendors_count = 0
+    settled_sub = "Tally Prime is closed"
+    unpaid_sub_1 = "Tally Prime is closed"
+    unpaid_sub_2 = "Tally Prime is closed"
+    settled_color = "#94a3b8"
+elif total_vchs == 0 and unpaid_count == 0:
     settled_vendors_count = 0
     settled_sub = "Company is clean (0 vouchers in Tally)"
+    unpaid_sub_1 = "All bills are up to date"
+    unpaid_sub_2 = "Zero outstanding balance"
+    settled_color = "#4ade80"
 else:
     settled_vendors_count = max(0, len(masters.get("vendors", [])) - len(unsettled_vendors))
     settled_sub = "100% balanced at ₹0.00 in Tally"
+    unpaid_sub_1 = f"{unpaid_count} bills awaiting payment" if unpaid_count > 0 else "All bills are up to date"
+    unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
+    settled_color = "#4ade80"
 
 col_k1, col_k2, col_k3 = st.columns(3)
 
 with col_k1:
-    kpi_color = "#fb923c" if unpaid_count > 0 else "#38bdf8"
+    kpi_color = "#fb923c" if unpaid_count > 0 else "#94a3b8" if not is_online else "#38bdf8"
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
-    kpi_sub = f"{unpaid_count} bills awaiting payment" if unpaid_count > 0 else "All bills are up to date"
     st.markdown(
         f"""
         <div class="kpi-card {kpi_accent}">
             <div class="kpi-label">Bills to Pay</div>
             <div class="kpi-value" style="color: {kpi_color};">{unpaid_count} Bills</div>
-            <div class="kpi-sub">{kpi_sub}</div>
+            <div class="kpi-sub">{unpaid_sub_1}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 with col_k2:
-    kpi_color = "#fb923c" if tot_unpaid_val > 0 else "#38bdf8"
+    kpi_color = "#fb923c" if tot_unpaid_val > 0 else "#94a3b8" if not is_online else "#38bdf8"
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
-    kpi_sub = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
     st.markdown(
         f"""
         <div class="kpi-card {kpi_accent}">
             <div class="kpi-label">Total Amount to Pay</div>
             <div class="kpi-value" style="color: {kpi_color};">₹ {tot_unpaid_val:,.2f}</div>
-            <div class="kpi-sub">{kpi_sub}</div>
+            <div class="kpi-sub">{unpaid_sub_2}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -546,7 +556,7 @@ with col_k3:
         f"""
         <div class="kpi-card kpi-card-spectrum">
             <div class="kpi-label">Settled Suppliers</div>
-            <div class="kpi-value" style="color: #4ade80;">{settled_vendors_count} Accounts</div>
+            <div class="kpi-value" style="color: {settled_color};">{settled_vendors_count} Accounts</div>
             <div class="kpi-sub">{settled_sub}</div>
         </div>
         """,
