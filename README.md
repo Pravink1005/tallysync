@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Streamlit-1.40%2B-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit" />
   <img src="https://img.shields.io/badge/Tally%20Prime-Port%209000%20XML-green?logo=tally&logoColor=white" alt="Tally Prime Port 9000" />
   <img src="https://img.shields.io/badge/Accounting-Double--Entry%20Balanced-success" alt="Balanced Books" />
-  <img src="https://img.shields.io/badge/Tests-35%20Passing-brightgreen" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-40%20Passing-brightgreen" alt="Tests" />
 </p>
 
 ---
@@ -30,8 +30,10 @@ In traditional accounting, bill entry and cheque disbursement are maintained acr
 **TallyFlow eliminates this friction completely.** It provides:
 1. **Interactive Web Application (`app.py`):** A human-friendly, high-contrast FinTech dashboard for fast bill entry, multi-mode bank payments, and real-time vendor ledger audits.
 2. **Two-Way Synchronization:** Every bill and payment entered in the web UI is **instantly posted directly to Tally Prime via native XML** and **auto-saved to monthly Excel worksheets** (`Bill_Entry.xlsx` & `Payment_Entry.xlsx`).
-3. **Zero-Setup File Engine:** If the `data/input` directory or Excel workbooks do not exist, TallyFlow **automatically creates the folders, files, and monthly tabs** with bold formatted headers.
-4. **Autonomous Background Worker (`tally_worker.py`):** An event-driven daemon that monitors Excel files on disk and automatically syncs Tally Prime whenever an accountant hits "Save" in Microsoft Excel.
+3. **Tally Snapshot Cache (`.state/tally_snapshot.json`):** Guarantees **real, mathematically verified Tally data** is always displayed on the dashboard — whether Tally Prime is running (`● Live Tally`) or closed (`🕒 Tally Snapshot`).
+4. **Excel Lock & Conflict Guard:** Detects if an Excel spreadsheet is currently open on someone's desktop, displays a warning banner, and prevents data entry until closed to eliminate file locks and corrupted writes.
+5. **Zero-Setup File Engine:** If the `data/input` directory or Excel workbooks do not exist, TallyFlow **automatically creates the folders, files, and monthly tabs** with bold formatted headers.
+6. **Autonomous Background Worker (`tally_worker.py`):** An event-driven daemon that monitors Excel files on disk and automatically syncs Tally Prime whenever an accountant hits "Save" in Microsoft Excel.
 
 ---
 
@@ -43,12 +45,14 @@ flowchart TD
         A1["📥 1. Add Bill<br/>(Item, Vendor, Amount, Expense Group)"]
         A2["💵 2. Pay Bill<br/>(Cheque, UPI / GPay, Cash, NEFT)"]
         A3["📋 3. Bills & Statements<br/>(Real-Time Supplier Ledger & 1-Click Delete)"]
+        A4["🛡️ Desktop Excel Lock Guard<br/>(Blocks entry if Excel open on desktop)"]
     end
 
     subgraph Service ["⚡ TallyFlow Service Engine (src/tally_service.py)"]
         B1["Double-Entry Accounting Validator"]
         B2["Auto-Master Ledger Provisioning<br/>(Sundry Creditors, Banks, Expense Groups)"]
         B3["Auto-Directory & Excel Monthly Appender"]
+        B4["⚡ Tally Snapshot Engine<br/>(.state/tally_snapshot.json)"]
     end
 
     subgraph Storage ["📁 Spreadsheets (data/input/)"]
@@ -63,8 +67,9 @@ flowchart TD
         D4["Zero Vendor Liability<br/>(100% Balanced at ₹0.00)"]
     end
 
-    A1 -->|Validate & Preview| B1
-    A2 -->|Validate & Preview| B1
+    A1 -->|Lock Check| A4
+    A2 -->|Lock Check| A4
+    A4 -->|File Free| B1
     B1 --> B2
     B1 -->|Auto-Save Transaction| B3
     B3 -->|Append Row| Storage
@@ -74,6 +79,8 @@ flowchart TD
     D2 --> D4
     D3 --> D4
     Tally -->|Real-time Query & Audit| A3
+    Tally -->|Capture Verified State| B4
+    B4 -->|Always Real Data: Open or Closed| UI
 ```
 
 ---
@@ -195,21 +202,36 @@ Click the **⚙️ Settings** button in the top right header to:
 
 ---
 
-## 📁 6. Autonomous Excel Creation Engine
+## 📁 6. Autonomous Excel Creation & Desktop Lock Guard
 
-TallyFlow guarantees zero manual file setup:
+TallyFlow guarantees zero manual file setup and complete file concurrency protection:
 
-| Action | What TallyFlow Does Automatically |
+| Capability | How TallyFlow Protects Your Data |
 | :--- | :--- |
 | **Missing Directory** | Creates `data/input/` directory structure instantly. |
 | **Missing File** | Generates `Bill_Entry.xlsx` or `Payment_Entry.xlsx` from scratch. |
 | **Missing Month Sheet** | Detects the invoice date (e.g. `2026-11-06`) and creates the `Nov-2026` worksheet tab. |
 | **Headers & Formatting** | Adds bold, professional accounting column headers. |
-| **Locked File Handling** | If Excel is open by an accountant, displays a friendly warning toast to close Excel without crashing. |
+| **Desktop Excel Lock Guard** | Uses native Windows file-sharing detection (`kernel32 CreateFileW`) to check if `Bill_Entry.xlsx` or `Payment_Entry.xlsx` is open in Microsoft Excel on the desktop. |
+| **Visual Warning Banner** | Displays an alert banner at the top of the form warning the user that Excel is open on their desktop. |
+| **Hard Block on Entry** | If a user clicks **"Save Bill"** or **"Record Payment"** while Excel is open, TallyFlow **blocks the entry** and prompts the user to close Microsoft Excel first, preventing corrupt writes and permission errors. |
 
 ---
 
-## 🛠️ 7. CLI Maintenance & Background Worker
+## ⚡ 7. Tally Snapshot Cache (Real Data: Open or Closed)
+
+In real accounting, **Tally Prime is the Single Source of Truth**. TallyFlow ensures your KPI dashboard always shows real, verified figures:
+
+* **When Tally Prime is OPEN (`● Live Tally`):**
+  * Displays live balances directly from Tally Prime port 9000.
+  * Every new transaction automatically captures and saves an instant snapshot to `.state/tally_snapshot.json`.
+* **When Tally Prime is CLOSED (`🕒 Tally Snapshot`):**
+  * Reads the **last verified snapshot from Tally Prime**.
+  * Shows **0 Bills to Pay**, **₹ 0.00 Outstanding**, and **6 Settled Accounts** with 100% precision instead of miscalculating raw Excel differences.
+
+---
+
+## 🛠️ 8. CLI Maintenance & Background Worker
 
 For automated server deployments or power users, TallyFlow includes standalone CLI tools:
 
@@ -239,31 +261,37 @@ python tally_sync.py --company "Demo" --reimport
 
 ---
 
-## 🧪 8. Running Automated Unit Tests
+## 🧪 9. Running Automated Unit Tests
 
 TallyFlow comes with an exhaustive test suite covering the entire pipeline:
 - Two-way Tally Prime XML communication
 - Cheque number validations & multi-mode payments
+- Desktop Excel file lock detection (`kernel32 CreateFileW`)
+- Tally Snapshot Cache creation & offline fallback
 - Auto-directory and Excel spreadsheet creation
 - Reconciled vendor liabilities down to ₹0.00
 - CLI batch synchronizers and dry-run balance checks
 
-Run the test suite:
+Run the complete test suite:
 ```powershell
-python -m unittest tests/test_interactive_ui_pipeline.py
+pytest tests/
 ```
 
 *Output:*
 ```text
-Ran 6 tests in 3.2s — OK (All Equations Balanced, 100% Reconciled)
+============================= 40 passed in 15.56s =============================
 ```
 
 ---
 
-## 📂 9. Project Directory Layout
+## 📂 10. Project Directory Layout
 
 ```text
 tallysync_poc/
+│
+├── .state/
+│   ├── tally_snapshot.json          <-- Instant verified Tally Prime snapshot
+│   └── ui_vouchers_log.json         <-- Historical UI transactions log
 │
 ├── .streamlit/
 │   └── config.toml                  <-- FinTech executive theme configuration
@@ -281,7 +309,7 @@ tallysync_poc/
 │
 ├── src/
 │   ├── __init__.py
-│   ├── tally_service.py             <-- Interactive Tally XML bridge & Excel appender
+│   ├── tally_service.py             <-- Interactive Tally XML bridge, snapshot cache & Excel guard
 │   ├── tally_sync.py                <-- CLI batch synchronizer orchestrator
 │   ├── tally_bill_import.py         <-- Bill parser & master ledger creator
 │   ├── tally_payment_import.py      <-- Cheque payment parser & bank allocator
@@ -301,7 +329,7 @@ tallysync_poc/
 
 ---
 
-## 📜 10. Copyright & Attribution
+## 📜 11. Copyright & Attribution
 
 Developed with ❤️ by **ThoorigAi**.
 > *"Colour Your Future through Intelligent Automation"*

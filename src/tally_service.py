@@ -11,6 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import socket
@@ -540,6 +541,10 @@ def post_single_bill(
             "narration": vch_narration,
             "company": company,
         })
+        try:
+            capture_tally_snapshot(company, host, port)
+        except Exception:
+            pass
     return res
 
 
@@ -715,6 +720,10 @@ def post_single_payment(
             "narration": final_narration,
             "company": company,
         })
+        try:
+            capture_tally_snapshot(company, host, port)
+        except Exception:
+            pass
     return res
 
 
@@ -1382,6 +1391,110 @@ def get_excel_kpi_summary(
         "total_bill_amount": total_bill_amount,
         "source": "Excel",
     }
+
+
+def is_excel_file_locked(file_path: str | Path) -> bool:
+    """Check if an Excel file is currently open and write-locked by Microsoft Excel or another process."""
+    f = Path(file_path)
+    if not f.exists():
+        return False
+    # On Windows, check for sharing violation using kernel32 CreateFileW
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            GENERIC_WRITE = 0x40000000
+            FILE_SHARE_READ = 1
+            FILE_SHARE_WRITE = 2
+            OPEN_EXISTING = 3
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.CreateFileW(
+                str(f.resolve()),
+                GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                0,
+                None,
+            )
+            # INVALID_HANDLE_VALUE (-1)
+            if handle in (-1, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF):
+                return True
+            kernel32.CloseHandle(handle)
+            return False
+        except Exception:
+            pass
+    # Fallback check
+    try:
+        with open(f, "r+b"):
+            pass
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def save_tally_snapshot(snapshot: dict) -> None:
+    """Persist a live Tally snapshot to .state/tally_snapshot.json."""
+    snap_file = Path(".state/tally_snapshot.json")
+    snap_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(snap_file, "w", encoding="utf-8") as f:
+            json.dump(snapshot, f, indent=2)
+    except Exception:
+        pass
+
+
+def get_tally_snapshot() -> dict | None:
+    """Retrieve the cached Tally snapshot if available."""
+    snap_file = Path(".state/tally_snapshot.json")
+    if snap_file.exists():
+        try:
+            with open(snap_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict) and "settled_vendors_count" in data:
+                    return data
+        except Exception:
+            return None
+    return None
+
+
+def capture_tally_snapshot(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict | None:
+    """Capture an instantaneous snapshot of Tally Prime's real master ledgers and outstanding balances."""
+    if not check_tally_online(host, port):
+        return get_tally_snapshot()
+
+    try:
+        masters = get_master_ledgers(company, host, port)
+        unpaid_bills = get_all_unpaid_bills(company, host, port)
+        unsettled = get_unsettled_vendors(company, host, port)
+        vch_summary = get_all_vouchers_summary(company, host, port)
+
+        now = datetime.now()
+        vendors = masters.get("vendors", [])
+        unpaid_count = len(unpaid_bills)
+        tot_unpaid_val = sum(b.get("amount", 0.0) for b in unpaid_bills)
+        settled_vendors_count = max(0, len(vendors) - len(unsettled))
+
+        snapshot = {
+            "timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "formatted_time": now.strftime("%I:%M %p"),
+            "company": company,
+            "total_vouchers": vch_summary.get("total_vouchers", 0),
+            "unpaid_count": unpaid_count,
+            "tot_unpaid_val": float(tot_unpaid_val),
+            "settled_vendors_count": settled_vendors_count,
+            "unsettled_vendors": unsettled,
+            "vendors": vendors,
+            "unpaid_bills": unpaid_bills,
+            "source": "Tally Snapshot",
+        }
+        save_tally_snapshot(snapshot)
+        return snapshot
+    except Exception:
+        return get_tally_snapshot()
+
 
 
 

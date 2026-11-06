@@ -50,6 +50,10 @@ from src.tally_service import (
     append_bill_to_excel,
     append_payment_to_excel,
     get_excel_kpi_summary,
+    is_excel_file_locked,
+    save_tally_snapshot,
+    get_tally_snapshot,
+    capture_tally_snapshot,
     DEFAULT_BANKS,
     DEFAULT_UPI_APPS,
     STANDARD_ITEM_GROUPS,
@@ -496,8 +500,10 @@ with col_h2:
             if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                 open_settings_dialog()
 
-# Dual-Engine KPI Summary Bar (Idea B: Live Tally when Online, Excel Registers when Offline)
+# Dual-Engine KPI Summary Bar (Live Tally when Online, Tally Snapshot Cache when Offline)
 if is_online:
+    # Auto-update the live snapshot cache
+    capture_tally_snapshot(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
     vch_summary = get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
     total_vchs = vch_summary.get("total_vouchers", 0)
     unpaid_count = len(unpaid_bills)
@@ -516,18 +522,33 @@ if is_online:
     source_badge_color = "#34d399"
     settled_color = "#4ade80"
 else:
-    # Read directly from Excel files on disk (Bill_Entry.xlsx & Payment_Entry.xlsx)
-    xl_kpi = get_excel_kpi_summary()
-    unpaid_count = xl_kpi.get("unpaid_count", 0)
-    tot_unpaid_val = xl_kpi.get("tot_unpaid_val", 0.0)
-    settled_vendors_count = xl_kpi.get("settled_count", 0)
+    # Check if Tally Snapshot Cache exists (Single Source of Truth)
+    snap = get_tally_snapshot()
+    if snap and snap.get("vendors"):
+        unpaid_count = snap.get("unpaid_count", 0)
+        tot_unpaid_val = snap.get("tot_unpaid_val", 0.0)
+        settled_vendors_count = snap.get("settled_vendors_count", 0)
+        sync_time = snap.get("formatted_time", "") or snap.get("timestamp", "")
 
-    unpaid_sub_1 = f"{unpaid_count} accounts with open bills" if unpaid_count > 0 else "All bills balanced in Excel"
-    unpaid_sub_2 = "Pending liability in Excel" if tot_unpaid_val > 0 else "Zero outstanding balance"
-    settled_sub = "100% settled in Excel" if settled_vendors_count > 0 else "No settled accounts in Excel"
-    source_badge = "📁 From Excel Register"
-    source_badge_color = "#38bdf8"
-    settled_color = "#38bdf8"
+        unpaid_sub_1 = f"{unpaid_count} bills awaiting payment (from Tally snapshot)" if unpaid_count > 0 else "All bills balanced in Tally"
+        unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
+        settled_sub = "100% balanced at ₹0.00 in Tally" if settled_vendors_count > 0 else "All accounts balanced"
+        source_badge = f"🕒 Tally Snapshot ({sync_time})" if sync_time else "🕒 Tally Snapshot"
+        source_badge_color = "#38bdf8"
+        settled_color = "#34d399" if tot_unpaid_val == 0 else "#fb923c"
+    else:
+        # Fallback directly to Excel files on disk (Bill_Entry.xlsx & Payment_Entry.xlsx)
+        xl_kpi = get_excel_kpi_summary()
+        unpaid_count = xl_kpi.get("unpaid_count", 0)
+        tot_unpaid_val = xl_kpi.get("tot_unpaid_val", 0.0)
+        settled_vendors_count = xl_kpi.get("settled_count", 0)
+
+        unpaid_sub_1 = f"{unpaid_count} accounts with open bills" if unpaid_count > 0 else "All bills balanced in Excel"
+        unpaid_sub_2 = "Pending liability in Excel" if tot_unpaid_val > 0 else "Zero outstanding balance"
+        settled_sub = "100% settled in Excel" if settled_vendors_count > 0 else "No settled accounts in Excel"
+        source_badge = "📁 From Excel Register"
+        source_badge_color = "#38bdf8"
+        settled_color = "#38bdf8"
 
 col_k1, col_k2, col_k3 = st.columns(3)
 
@@ -711,8 +732,21 @@ with tab_new_bill:
             )
 
         st.write("")
+        excel_locked_bill = is_excel_file_locked("data/input/Bill_Entry.xlsx")
+        if excel_locked_bill:
+            st.markdown(
+                """
+                <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; color: #fca5a5; font-size: 13.5px; font-weight: 500;">
+                    ⚠️ <b>Microsoft Excel is open on your desktop:</b> <code>data/input/Bill_Entry.xlsx</code> is currently open. Please close Excel before adding bills so data can be saved.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
         if st.button("💾 Save Bill to Tally Prime", type="primary", use_container_width=True):
-            if not v_name:
+            if is_excel_file_locked("data/input/Bill_Entry.xlsx"):
+                st.error("🚫 **Cannot Add Bill:** `data/input/Bill_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then click Save.")
+            elif not v_name:
                 st.error("Please enter or select a Supplier Name.")
             elif not i_name:
                 st.error("Please specify what was purchased (Item/Expense).")
@@ -890,8 +924,21 @@ with tab_pay_bill:
                         p_chq_date = p_date
 
             st.write("")
+            excel_locked_pay = is_excel_file_locked("data/input/Payment_Entry.xlsx")
+            if excel_locked_pay:
+                st.markdown(
+                    """
+                    <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; color: #fca5a5; font-size: 13.5px; font-weight: 500;">
+                        ⚠️ <b>Microsoft Excel is open on your desktop:</b> <code>data/input/Payment_Entry.xlsx</code> is currently open. Please close Excel before recording payments so data can be saved.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
             if st.button("✅ Record Payment in Tally", type="primary", use_container_width=True):
-                if not pay_vendor:
+                if is_excel_file_locked("data/input/Payment_Entry.xlsx"):
+                    st.error("🚫 **Cannot Record Payment:** `data/input/Payment_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
+                elif not pay_vendor:
                     st.error("Please select a bill to pay.")
                 elif p_amt is None or p_amt <= 0:
                     st.error("Please enter a payment amount greater than ₹0.")
@@ -1076,8 +1123,21 @@ with tab_overview:
                                     q_chq_date = q_date
 
                         st.write("")
+                        excel_locked_pay = is_excel_file_locked("data/input/Payment_Entry.xlsx")
+                        if excel_locked_pay:
+                            st.markdown(
+                                """
+                                <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; color: #fca5a5; font-size: 13px; font-weight: 500;">
+                                    ⚠️ <b>Microsoft Excel is open:</b> <code>data/input/Payment_Entry.xlsx</code> is open on your desktop. Close Excel to record payments.
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+
                         if st.button(f"✅ Confirm & Record ₹{q_amt:,.2f} Payment in Tally", type="primary", key=f"q_sub_{idx}", use_container_width=True):
-                            if "Cheque" in q_mode and not (q_inst and q_inst.strip()):
+                            if is_excel_file_locked("data/input/Payment_Entry.xlsx"):
+                                st.error("🚫 **Cannot Record Payment:** `data/input/Payment_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
+                            elif "Cheque" in q_mode and not (q_inst and q_inst.strip()):
                                 st.error("⚠️ Cheque Number is mandatory! You cannot record a cheque payment without entering the cheque number.")
                             else:
                                 with st.spinner(f"Recording payment of ₹{q_amt:,.2f} for {b['vendor']} in Tally..."):
