@@ -71,7 +71,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
     /* Deep Obsidian Dark Background */
     .stApp {
@@ -286,362 +286,47 @@ st.markdown(
         border-color: #3b82f6;
     }
 
-    :root {
-        --canvas: #f2f5f1;
-        --surface: #ffffff;
-        --surface-muted: #e8eee8;
-        --ink: #202b25;
-        --muted: #64736a;
-        --line: #d7e0d8;
-        --green: #187653;
-        --green-soft: #e5f2eb;
-        --amber: #a96812;
-        --amber-soft: #fbf0dc;
-        --coral: #b94d3b;
-        --teal: #246c75;
+    /* Executive Modal / Dialog Styling */
+    div[role="dialog"],
+    [data-testid="stDialog"] div[role="dialog"] {
+        background: #131b2e !important;
+        border: 1px solid #1e293b !important;
+        border-radius: 14px !important;
+        color: #f8fafc !important;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7) !important;
     }
-
-    .stApp,
-    [data-testid="stAppViewContainer"] {
-        background: linear-gradient(180deg, #f8faf7 0%, var(--canvas) 34%, #eef3ef 100%) !important;
-        color: var(--ink) !important;
-        font-family: 'DM Sans', sans-serif !important;
-    }
-
-    [data-testid="stHeader"] {
-        background: transparent !important;
-    }
-
-    [data-testid="stMainBlockContainer"] {
-        max-width: 1440px;
-        padding-top: 1.35rem;
-    }
-
-    [data-testid="stMarkdownContainer"],
-    [data-testid="stMarkdownContainer"] p,
-    [data-testid="stMarkdownContainer"] li,
-    [data-testid="stWidgetLabel"] p {
-        color: var(--ink);
-    }
-
-    [data-testid="stCaptionContainer"],
-    [data-testid="stCaptionContainer"] p {
-        color: var(--muted) !important;
-    }
-
-    .spectrum-bar {
-        height: 3px;
-        background: linear-gradient(90deg, var(--green) 0%, #64a980 55%, #e0a34a 100%);
-        border-radius: 0;
-        margin-bottom: 20px;
-    }
-
-    .status-badge-green {
-        background: var(--green-soft) !important;
-        color: var(--green) !important;
-        border: 1px solid #bdd9c8 !important;
-        border-radius: 6px !important;
-    }
-
-    .status-badge-red {
-        background: #fbe9e5 !important;
-        color: var(--coral) !important;
-        border: 1px solid #ebc5bc !important;
-        border-radius: 6px !important;
-    }
-
-    .kpi-card {
-        min-height: 120px;
-        background: var(--surface) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
-        padding: 18px 20px !important;
-        box-shadow: 0 2px 8px rgba(32, 43, 37, 0.045) !important;
-        transition: border-color 0.18s ease, transform 0.18s ease;
-    }
-
-    .kpi-card:hover {
-        transform: translateY(-1px);
-        border-color: #a9c8b3 !important;
-    }
-
-    .kpi-card-spectrum::before {
-        background: var(--green) !important;
-        height: 3px;
-    }
-
-    .kpi-card-amber::before {
-        background: #d59a3d !important;
-        height: 3px;
-    }
-
-    .kpi-label {
-        color: var(--muted) !important;
-        letter-spacing: 0;
-    }
-
-    .kpi-value {
-        color: var(--ink) !important;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0;
-    }
-
-    .kpi-sub {
-        color: var(--muted) !important;
-    }
-
-    [data-testid="stTabs"] {
-        margin-top: 8px;
-    }
-
-    [data-testid="stTabs"] div[role="tablist"],
-    div[role="tablist"] {
-        gap: clamp(14px, 3vw, 34px) !important;
-        border-bottom: 1px solid var(--line) !important;
-        margin-bottom: 20px !important;
-        overflow-x: auto;
-    }
-
-    [data-testid="stTabs"] button[role="tab"] {
-        color: var(--muted) !important;
-        font-size: 14px !important;
+    div[role="dialog"] h4,
+    div[role="dialog"] h3,
+    div[role="dialog"] h2,
+    div[role="dialog"] [data-testid="stWidgetLabel"] p,
+    div[role="dialog"] label p,
+    div[role="dialog"] label {
+        color: #f8fafc !important;
         font-weight: 600 !important;
-        white-space: nowrap;
+    }
+    div[role="dialog"] [data-testid="stCheckbox"] label span {
+        color: #cbd5e1 !important;
+    }
+    div[role="dialog"] input {
+        background: #0b0f19 !important;
+        color: #f8fafc !important;
+        border: 1px solid #334155 !important;
+        border-radius: 8px !important;
+    }
+    div[role="dialog"] input:focus {
+        border-color: #38bdf8 !important;
+        box-shadow: 0 0 0 1px #38bdf8 !important;
     }
 
-    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-        color: var(--green) !important;
+    /* Universal Form Input Labels & Values */
+    [data-testid="stWidgetLabel"] p,
+    label p {
+        color: #cbd5e1 !important;
+        font-weight: 600 !important;
+        font-size: 13.5px !important;
     }
-
-    [data-testid="stTabs"] .react-aria-SelectionIndicator {
-        background: var(--green) !important;
-        height: 3px !important;
-    }
-
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        background: rgba(255, 255, 255, 0.82) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
-        box-shadow: 0 2px 10px rgba(32, 43, 37, 0.035) !important;
-    }
-
-    button[kind="primary"],
-    [data-testid="stBaseButton-primary"] {
-        background: var(--green) !important;
-        color: #ffffff !important;
-        border: 1px solid var(--green) !important;
-        border-radius: 6px !important;
-        box-shadow: none !important;
-        font-weight: 700 !important;
-        transition: background 0.16s ease, transform 0.16s ease;
-    }
-
-    button[kind="primary"] p,
-    [data-testid="stBaseButton-primary"] p {
-        color: #ffffff !important;
-    }
-
-    button[kind="primary"]:hover,
-    [data-testid="stBaseButton-primary"]:hover {
-        background: #105e40 !important;
-        border-color: #105e40 !important;
-        transform: translateY(-1px);
-    }
-
-    button[kind="secondary"],
-    [data-testid="stBaseButton-secondary"] {
-        background: var(--surface) !important;
-        color: var(--ink) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
-        box-shadow: none !important;
-    }
-
-    button[kind="secondary"]:hover,
-    [data-testid="stBaseButton-secondary"]:hover {
-        background: var(--surface-muted) !important;
-        border-color: #b8c8bc !important;
-    }
-
-    input, textarea,
-    [data-baseweb="select"] > div,
-    [data-baseweb="input"] > div {
-        background: var(--surface) !important;
-        color: var(--ink) !important;
-        border-color: #cbd7cd !important;
-        border-radius: 5px !important;
-    }
-
-    input::placeholder,
-    textarea::placeholder {
-        color: #738178 !important;
-        opacity: 1 !important;
-    }
-
-    .stNumberInput button:disabled {
-        color: #738178 !important;
-        opacity: 0.8 !important;
-    }
-
-    .stNumberInput button:disabled svg {
-        fill: #738178 !important;
-    }
-
-    input:focus, textarea:focus,
-    [data-baseweb="select"] > div:focus-within,
-    [data-baseweb="input"] > div:focus-within {
-        border-color: var(--green) !important;
-        box-shadow: 0 0 0 1px var(--green) !important;
-    }
-
-    [data-baseweb="select"] > div,
-    [data-baseweb="input"] > div,
-    [data-testid="stDateInput"] input,
-    [data-testid="stNumberInput"] input {
-        border: 1px solid #cbd7cd !important;
-        box-shadow: none !important;
-    }
-
-    [data-baseweb="select"] button,
-    [data-testid="stNumberInput"] button {
-        background: var(--surface-muted) !important;
-        color: var(--ink) !important;
-        border-color: var(--line) !important;
-        box-shadow: none !important;
-    }
-
-    .stSelectbox [role="group"] {
-        background: var(--surface) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
-    }
-
-    .stSelectbox [role="group"] input {
-        border: 0 !important;
-        box-shadow: none !important;
-    }
-
-    .stSelectbox [role="group"] button {
-        background: var(--surface-muted) !important;
-        color: var(--muted) !important;
-        border: 0 !important;
-        border-left: 1px solid var(--line) !important;
-        border-radius: 0 4px 4px 0 !important;
-        box-shadow: none !important;
-    }
-
-    .stSelectbox [role="group"] button:hover {
-        background: var(--green-soft) !important;
-        color: var(--green) !important;
-    }
-
-    .stDateInput > div > div {
-        background: var(--surface) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
-        box-shadow: none !important;
-    }
-
-    .stTextInput > div > div,
-    .stNumberInput > div > div {
-        background: var(--surface) !important;
-        border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
-        box-shadow: none !important;
-    }
-
-    .stTextInput > div > div:focus-within,
-    .stNumberInput > div > div:focus-within,
-    .stDateInput > div > div:focus-within {
-        border-color: var(--green) !important;
-        box-shadow: 0 0 0 1px var(--green) !important;
-    }
-
-    [role="listbox"],
-    [role="option"] {
-        background: var(--surface) !important;
-        color: var(--ink) !important;
-    }
-
-    [role="option"][aria-selected="true"],
-    [role="option"]:hover {
-        background: var(--green-soft) !important;
-        color: var(--green) !important;
-    }
-
-    [data-testid="stAlert"] {
-        border-radius: 6px !important;
-        border: 1px solid var(--line) !important;
-        box-shadow: none !important;
-    }
-
-    .bill-item-card {
-        background: var(--surface) !important;
-        border: 1px solid var(--line) !important;
-        border-left: 3px solid var(--teal) !important;
-        border-radius: 5px !important;
-        box-shadow: none !important;
-    }
-
-    .bill-item-card:hover {
-        border-color: #a9c8b3 !important;
-        border-left-color: var(--teal) !important;
-    }
-
-    [style*="#131b2e"] {
-        background: var(--surface) !important;
-        border-color: var(--line) !important;
-        box-shadow: 0 8px 24px rgba(32, 43, 37, 0.10) !important;
-    }
-
-    [style*="#f8fafc"], [style*="#e2e8f0"] {
-        color: var(--ink) !important;
-    }
-
-    [style*="#94a3b8"] {
-        color: var(--muted) !important;
-    }
-
-    [style*="#34d399"], [style*="#4ade80"] {
-        color: var(--green) !important;
-    }
-
-    [style*="#38bdf8"] {
-        color: var(--teal) !important;
-    }
-
-    [style*="#fb923c"] {
-        color: var(--amber) !important;
-    }
-
-    code {
-        color: var(--teal) !important;
-        font-family: 'IBM Plex Mono', monospace !important;
-        font-size: 0.92em;
-    }
-
-    [style*="rgba(37, 99, 235"] {
-        background: var(--green-soft) !important;
-        border-color: #bdd9c8 !important;
-        color: var(--green) !important;
-    }
-
-    @media (max-width: 640px) {
-        [data-testid="stMainBlockContainer"] {
-            padding-left: 1rem;
-            padding-right: 1rem;
-            padding-top: 0.75rem;
-        }
-
-        .kpi-card {
-            min-height: 108px;
-            padding: 14px !important;
-        }
-
-        .kpi-value {
-            font-size: 22px;
-            overflow-wrap: anywhere;
-        }
+    input, select, textarea {
+        color: #f8fafc !important;
     }
     </style>
     """,
@@ -720,12 +405,12 @@ def open_settings_dialog():
     )
     st.markdown(
         f"""
-        <div style="text-align: center; padding: 14px 16px; border-radius: 12px; background: rgba(125, 125, 125, 0.05); border: 1px solid rgba(125, 125, 125, 0.15); margin-top: 6px;">
+        <div style="text-align: center; padding: 14px 16px; border-radius: 12px; background: rgba(30, 41, 59, 0.5); border: 1px solid #1e293b; margin-top: 6px;">
             {logo_img_tag}
-            <div style="font-size: 18px; font-weight: 700; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: #3b82f6; color: white; padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
-            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: #3b82f6;">Developed by ThoorigAi</div>
-            <div style="font-size: 12px; font-style: italic; opacity: 0.8; margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
-            <div style="font-size: 11px; opacity: 0.6; margin-top: 8px; line-height: 1.4;">
+            <div style="font-size: 18px; font-weight: 700; color: #f8fafc; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: #2563eb; color: white; padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
+            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: #38bdf8;">Developed by ThoorigAi</div>
+            <div style="font-size: 12px; font-style: italic; color: #94a3b8; margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;">
                 Enterprise-grade two-way synchronization between Excel spreadsheets and Tally Prime accounting software.
             </div>
         </div>
@@ -746,17 +431,17 @@ def show_bill_saved_dialog(info: dict):
     st.markdown(
         f"""
         <div style="background: #131b2e; border: 1px solid #1e293b; border-top: 3.5px solid #10b981; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);">
-                <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #187653; margin-bottom: 8px;">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #34d399; margin-bottom: 8px;">
                 ● Recorded in Tally Prime
             </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: #202b25;">
+            <div style="font-size: 22px; font-weight: 800; letter-spacing: -0.3px; margin-bottom: 14px; color: #f8fafc;">
                 {v_name}
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill #:</span><br><b style="color: #202b25;"><code>{b_ref}</code></b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: #187653; font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: #202b25;">{i_name}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: #202b25;">{grp}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Bill #:</span><br><b style="color: #f8fafc;"><code>{b_ref}</code></b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Amount:</span><br><b style="color: #34d399; font-size: 17px;">₹ {amt:,.2f}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Item / Expense:</span><br><b style="color: #f8fafc;">{i_name}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Category:</span><br><b style="color: #f8fafc;">{grp}</b></div>
             </div>
         </div>
         """,
@@ -779,17 +464,17 @@ def show_payment_saved_dialog(info: dict):
     st.markdown(
         f"""
         <div style="background: #131b2e; border: 1px solid #1e293b; border-top: 3.5px solid #10b981; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: #187653; margin-bottom: 8px;">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #34d399; margin-bottom: 8px;">
                 ● 100% Settled in Tally Prime
             </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: #202b25;">
+            <div style="font-size: 22px; font-weight: 800; letter-spacing: -0.3px; margin-bottom: 14px; color: #f8fafc;">
                 {v_name}
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid Amount:</span><br><b style="color: #187653; font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Payment Mode:</span><br><b style="color: #202b25;">{mode}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid From:</span><br><b style="color: #202b25;">{acct}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: #202b25;"><code>{b_ref or 'General'}</code></b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Paid Amount:</span><br><b style="color: #34d399; font-size: 17px;">₹ {amt:,.2f}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Payment Mode:</span><br><b style="color: #f8fafc;">{mode}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Paid From:</span><br><b style="color: #f8fafc;">{acct}</b></div>
+                <div><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Bill Cleared:</span><br><b style="color: #f8fafc;"><code>{b_ref or 'General'}</code></b></div>
             </div>
         </div>
         """,
@@ -811,10 +496,10 @@ with col_h1:
             <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 8px;">
                 <img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #1e293b; box-shadow: 0 2px 8px rgba(0,0,0,0.3);" />
                 <div>
-                    <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: #202b25;">
+                    <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: #f8fafc;">
                         TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: rgba(37, 99, 235, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
                     </div>
-                    <div style="font-size: 12.5px; color: #64736a; margin-top: 3px;">
+                    <div style="font-size: 12.5px; color: #94a3b8; margin-top: 3px;">
                         Smart Bill &amp; Payment Automation for Tally Prime &nbsp;&bull;&nbsp; <i>Colour Your Future</i>
                     </div>
                 </div>
@@ -877,8 +562,8 @@ if is_online:
     unpaid_sub_1 = f"{unpaid_count} bills awaiting payment" if unpaid_count > 0 else "All bills are up to date"
     unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
     source_badge = "● Live Tally"
-    source_badge_color = "#187653"
-    settled_color = "#187653"
+    source_badge_color = "#34d399"
+    settled_color = "#4ade80"
 else:
     # Check if Tally Snapshot Cache exists (Single Source of Truth)
     snap = get_tally_snapshot()
@@ -892,8 +577,8 @@ else:
         unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
         settled_sub = "100% balanced at ₹0.00 in Tally" if settled_vendors_count > 0 else "All accounts balanced"
         source_badge = f"🕒 Tally Snapshot ({sync_time})" if sync_time else "🕒 Tally Snapshot"
-        source_badge_color = "#246c75"
-        settled_color = "#187653" if tot_unpaid_val == 0 else "#a96812"
+        source_badge_color = "#38bdf8"
+        settled_color = "#34d399" if tot_unpaid_val == 0 else "#fb923c"
     else:
         # Fallback directly to Excel files on disk (Bill_Entry.xlsx & Payment_Entry.xlsx)
         xl_kpi = get_excel_kpi_summary()
@@ -905,13 +590,13 @@ else:
         unpaid_sub_2 = "Pending liability in Excel" if tot_unpaid_val > 0 else "Zero outstanding balance"
         settled_sub = "100% settled in Excel" if settled_vendors_count > 0 else "No settled accounts in Excel"
         source_badge = "📁 From Excel Register"
-        source_badge_color = "#246c75"
-        settled_color = "#246c75"
+        source_badge_color = "#38bdf8"
+        settled_color = "#38bdf8"
 
 col_k1, col_k2, col_k3 = st.columns(3)
 
 with col_k1:
-    kpi_color = "#a96812" if unpaid_count > 0 else "#246c75"
+    kpi_color = "#fb923c" if unpaid_count > 0 else "#38bdf8"
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
@@ -928,7 +613,7 @@ with col_k1:
     )
 
 with col_k2:
-    kpi_color = "#a96812" if tot_unpaid_val > 0 else "#246c75"
+    kpi_color = "#fb923c" if tot_unpaid_val > 0 else "#38bdf8"
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
@@ -1644,18 +1329,20 @@ with tab_overview:
             else:
                 st.info("No transaction history found for this supplier.")
 
-# Co-branded footer
+# Professional Co-Branded Footer (FinTech Dark Standard)
+st.write("")
+st.divider()
 footer_logo_tag = (
-    f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; border: 1px solid #d7e0d8;" />'
+    f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; border: 1px solid #1e293b;" />'
     if LOGO_B64
     else '<span>🌊</span>'
 )
 st.markdown(
     f"""
-    <div class="app-footer" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 0; padding: 8px 0 12px 0; gap: 12px; border-top: 1px solid #d7e0d8; color: #64736a;">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; opacity: 0.9; font-size: 12px; padding: 6px 0 24px 0; gap: 12px; color: #94a3b8;">
         <div style="display: flex; align-items: center; gap: 10px;">
             {footer_logo_tag}
-            <span><b style="color: #202b25;">TallyFlow</b> <span style="font-size: 10px; background: #e5f2eb; color: #187653; border: 1px solid #bdd9c8; padding: 1px 6px; border-radius: 5px; margin-left: 3px;">v1.0</span> &nbsp;&bull;&nbsp; Developed by <b style="color: #202b25;">ThoorigAi</b></span>
+            <span><b style="color: #f8fafc;">TallyFlow</b> <span style="font-size: 10px; background: rgba(37, 99, 235, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); padding: 1px 6px; border-radius: 6px; margin-left: 3px;">v1.0</span> &nbsp;&bull;&nbsp; Developed by <b style="color: #f8fafc;">ThoorigAi</b></span>
         </div>
         <div>
             <i>Colour Your Future</i> &nbsp;|&nbsp; &copy; 2026 ThoorigAi. All rights reserved.
