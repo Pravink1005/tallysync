@@ -147,6 +147,51 @@ st.markdown(
         transition: border-color 0.18s ease, transform 0.18s ease;
     }
 
+    .summary-kpi-card {
+        height: 160px;
+        min-height: 160px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+
+    .summary-kpi-card > div:first-child {
+        display: flex !important;
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: 4px;
+        margin-bottom: 0 !important;
+    }
+
+    .summary-kpi-card .kpi-label {
+        font-size: 13px !important;
+        font-weight: 700 !important;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .summary-kpi-card > div:first-child > div:last-child {
+        font-size: 10px !important;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .summary-kpi-card .kpi-value {
+        font-size: 24px !important;
+        line-height: 1.2;
+        margin: 0;
+    }
+
+    .summary-kpi-card .kpi-sub {
+        min-height: 2.6em;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+    }
+
     .kpi-card:hover {
         transform: translateY(-1px);
         border-color: #a9c8b3 !important;
@@ -633,7 +678,7 @@ with col_h1:
                         TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: rgba(37, 99, 235, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
                     </div>
                     <div style="font-size: 12.5px; color: #64736a; margin-top: 3px;">
-                        Smart Bill &amp; Payment Automation for Tally Prime &nbsp;&bull;&nbsp; <i>Colour Your Future</i>
+                        Smart Bill &amp; Payment Automation for Tally Prime
                     </div>
                 </div>
             </div>
@@ -733,7 +778,7 @@ with col_k1:
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
-        <div class="kpi-card {kpi_accent}">
+        <div class="kpi-card summary-kpi-card {kpi_accent}">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Bills to Pay</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
@@ -750,7 +795,7 @@ with col_k2:
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
-        <div class="kpi-card {kpi_accent}">
+        <div class="kpi-card summary-kpi-card {kpi_accent}">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Total Amount to Pay</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
@@ -765,7 +810,7 @@ with col_k2:
 with col_k3:
     st.markdown(
         f"""
-        <div class="kpi-card kpi-card-spectrum">
+        <div class="kpi-card summary-kpi-card kpi-card-spectrum">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Settled Suppliers</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
