@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 # Add workspace root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,80 +76,80 @@ st.markdown(
 
     /* Deep Obsidian Dark Background */
     .stApp {
-        background: #0b0f19 !important;
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #f8fafc;
+        background: var(--background) !important;
+        font-family: var(--font-ui);
+        color: var(--text);
     }
 
     /* Top Accent Line */
     .spectrum-bar {
         height: 2.5px;
-        background: linear-gradient(90deg, #2563eb 0%, #38bdf8 50%, #10b981 100%);
+        background: linear-gradient(90deg, var(--primary) 0%, var(--primary) 50%, var(--success) 100%);
         border-radius: 2px;
         margin-bottom: 16px;
     }
 
     /* Status Badges */
     .status-badge-green {
-        background: rgba(16, 185, 129, 0.15);
-        color: #34d399;
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        padding: 5px 14px;
+        background: color-mix(in srgb, var(--success) 15%, transparent);
+        color: var(--success);
+        border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+        padding: 8px 16px;
         border-radius: 20px;
         font-weight: 600;
         font-size: 12px;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
     }
     .status-badge-red {
-        background: rgba(239, 68, 68, 0.15);
-        color: #f87171;
-        border: 1px solid rgba(239, 68, 68, 0.35);
-        padding: 5px 14px;
+        background: color-mix(in srgb, var(--error) 15%, transparent);
+        color: var(--error);
+        border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+        padding: 8px 16px;
         border-radius: 20px;
         font-weight: 600;
         font-size: 12px;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
     }
 
     /* Command-Center KPI Cards */
     .kpi-card {
-        background: #131b2e;
-        border: 1px solid #1e293b;
+        background: var(--surface);
+        border: 1px solid var(--border);
         border-radius: 12px;
         padding: 18px 22px;
         position: relative;
         overflow: hidden;
         transition: all 0.2s ease;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 4px 14px rgba(var(--shadow-rgb), 0.25);
     }
     .kpi-card:hover {
         transform: translateY(-2px);
-        border-color: #3b82f6;
+        border-color: var(--primary);
     }
     .kpi-card-spectrum::before {
         content: "";
         position: absolute;
         top: 0; left: 0; right: 0;
         height: 3px;
-        background: linear-gradient(90deg, #2563eb, #38bdf8);
+        background: linear-gradient(90deg, var(--primary), var(--primary));
     }
     .kpi-card-amber::before {
         content: "";
         position: absolute;
         top: 0; left: 0; right: 0;
         height: 3px;
-        background: linear-gradient(90deg, #f59e0b, #fbbf24);
+        background: linear-gradient(90deg, var(--warning), var(--warning));
     }
     .kpi-label {
         font-size: 11px;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.6px;
-        color: #94a3b8;
+        color: var(--muted);
         margin-bottom: 6px;
     }
     .kpi-value {
@@ -160,7 +161,7 @@ st.markdown(
     }
     .kpi-sub {
         font-size: 12px;
-        color: #94a3b8;
+        color: var(--muted);
         font-weight: 500;
     }
 
@@ -182,39 +183,40 @@ st.markdown(
         background: transparent !important;
         padding: 0px 4px !important;
         border: none !important;
-        border-bottom: 1px solid #1e293b !important;
+        border-bottom: 1px solid var(--border) !important;
         box-shadow: none !important;
         width: 100% !important;
         margin-bottom: 24px !important;
     }
 
     /* Inactive Tabs */
-    button[data-testid="stTab"],
-    [data-testid="stTabs"] button[role="tab"] {
+    [role="tablist"] [role="tab"] {
         border-radius: 0px !important;
         padding: 10px 4px 14px 4px !important;
         font-weight: 500 !important;
         font-size: 14.5px !important;
         background: transparent !important;
-        color: #94a3b8 !important;
+        color: var(--muted) !important;
         height: auto !important;
         border: none !important;
         box-shadow: none !important;
         transition: color 0.15s ease !important;
         cursor: pointer !important;
     }
-    button[data-testid="stTab"]:hover,
-    [data-testid="stTabs"] button[role="tab"]:hover {
-        color: #f8fafc !important;
+    [role="tablist"] [role="tab"] p {
+        color: var(--muted) !important;
+    }
+    [role="tablist"] [role="tab"]:hover,
+    [role="tablist"] [role="tab"]:hover p {
+        color: var(--text) !important;
         background: transparent !important;
     }
 
     /* Active Tab: Pure Bold Cyan-Blue Text (NO CLUNKY BOXES) */
-    button[data-testid="stTab"][aria-selected="true"],
-    button[data-testid="stTab"][data-selected],
-    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    [role="tablist"] [role="tab"][aria-selected="true"],
+    [role="tablist"] [role="tab"][aria-selected="true"] p {
         background: transparent !important;
-        color: #38bdf8 !important;
+        color: var(--primary-text) !important;
         font-weight: 700 !important;
         border: none !important;
         box-shadow: none !important;
@@ -224,7 +226,7 @@ st.markdown(
     .react-aria-SelectionIndicator,
     [data-testid="stTabs"] .react-aria-SelectionIndicator {
         display: block !important;
-        background-color: #38bdf8 !important;
+        background-color: var(--primary) !important;
         height: 2.5px !important;
         border-radius: 2px 2px 0 0 !important;
         opacity: 1 !important;
@@ -233,79 +235,99 @@ st.markdown(
 
     /* Primary Action Buttons */
     button[kind="primary"] {
-        background: #2563eb !important;
-        color: #ffffff !important;
-        border: 1px solid #1d4ed8 !important;
+        background: var(--primary) !important;
+        color: var(--on-primary) !important;
+        border: 1px solid var(--primary) !important;
         border-radius: 8px !important;
-        padding: 8px 18px !important;
+        padding: 8px 16px !important;
         font-weight: 600 !important;
         letter-spacing: 0.2px !important;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35) !important;
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 35%, transparent) !important;
         transition: all 0.15s ease !important;
     }
     button[kind="primary"]:hover {
-        background: #1d4ed8 !important;
-        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.45) !important;
+        background: var(--primary) !important;
+        box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 45%, transparent) !important;
         transform: translateY(-1px) !important;
     }
 
     /* Secondary Action Buttons */
     button[kind="secondary"] {
-        background: #1e293b !important;
-        border: 1px solid #334155 !important;
-        color: #e2e8f0 !important;
+        background: var(--border) !important;
+        border: 1px solid var(--secondary) !important;
+        color: var(--text) !important;
         border-radius: 8px !important;
         font-weight: 500 !important;
         transition: all 0.15s ease !important;
     }
     button[kind="secondary"]:hover {
-        background: #334155 !important;
-        color: #ffffff !important;
+        background: var(--secondary) !important;
+        color: var(--text) !important;
     }
 
     /* Form Container Boxes */
     [data-testid="stVerticalBlockBorderWrapper"] {
-        border: 1px solid #1e293b !important;
+        border: 1px solid var(--border) !important;
         border-radius: 12px !important;
-        background: #131b2e !important;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+        background: var(--surface) !important;
+        box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.25) !important;
     }
 
     /* Statement Item Cards */
     .bill-item-card {
-        background: #131b2e;
-        border: 1px solid #1e293b;
-        border-left: 3.5px solid #2563eb;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-left: 3.5px solid var(--primary);
         border-radius: 8px;
-        padding: 16px 20px;
-        margin-bottom: 12px;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+        padding: 16px;
+        margin-bottom: 16px;
+        box-shadow: 0 2px 6px rgba(var(--shadow-rgb), 0.2);
         transition: all 0.15s ease;
     }
     .bill-item-card:hover {
-        border-color: #3b82f6;
+        border-color: var(--primary);
     }
 
     :root {
-        --canvas: #f2f5f1;
-        --surface: #ffffff;
-        --surface-muted: #e8eee8;
-        --ink: #202b25;
-        --muted: #64736a;
-        --line: #d7e0d8;
-        --green: #187653;
-        --green-soft: #e5f2eb;
-        --amber: #a96812;
-        --amber-soft: #fbf0dc;
-        --coral: #b94d3b;
-        --teal: #246c75;
+        --space-1: 8px;
+        --space-2: 16px;
+        --space-3: 24px;
+        --primary: #087F8C;
+        --primary-text: #5EC8D0;
+        --on-primary: #FFFFFF;
+        --secondary: #243746;
+        --accent: #F2B84B;
+        --background: #101820;
+        --text: #F4F7F9;
+        --success: #34B981;
+        --warning: var(--accent);
+        --error: #F87171;
+        --surface: #182630;
+        --surface-raised: #20313C;
+        --surface-muted: var(--secondary);
+        --muted: #B7C4CC;
+        --border: #344650;
+        --shadow-rgb: 0, 0, 0;
+        --primary-soft: color-mix(in srgb, var(--primary) 16%, transparent);
+        --error-soft: color-mix(in srgb, var(--error) 16%, transparent);
+        --canvas: var(--background);
+        --ink: var(--text);
+        --line: var(--border);
+        --green: var(--success);
+        --green-soft: color-mix(in srgb, var(--success) 16%, transparent);
+        --amber: var(--warning);
+        --amber-soft: color-mix(in srgb, var(--warning) 16%, transparent);
+        --coral: var(--error);
+        --teal: var(--primary-text);
+        --font-ui: 'DM Sans', sans-serif;
+        --font-mono: 'IBM Plex Mono', monospace;
     }
 
     .stApp,
     [data-testid="stAppViewContainer"] {
-        background: linear-gradient(180deg, #f8faf7 0%, var(--canvas) 34%, #eef3ef 100%) !important;
+        background: linear-gradient(180deg, var(--background) 0%, var(--canvas) 34%, var(--background) 100%) !important;
         color: var(--ink) !important;
-        font-family: 'DM Sans', sans-serif !important;
+        font-family: var(--font-ui) !important;
     }
 
     [data-testid="stHeader"] {
@@ -314,7 +336,7 @@ st.markdown(
 
     [data-testid="stMainBlockContainer"] {
         max-width: 1440px;
-        padding-top: 1.35rem;
+        padding: var(--space-3) var(--space-3) var(--space-2);
     }
 
     [data-testid="stMarkdownContainer"],
@@ -331,47 +353,48 @@ st.markdown(
 
     .spectrum-bar {
         height: 3px;
-        background: linear-gradient(90deg, var(--green) 0%, #64a980 55%, #e0a34a 100%);
+        background: linear-gradient(90deg, var(--primary) 0%, var(--success) 55%, var(--accent) 100%);
         border-radius: 0;
-        margin-bottom: 20px;
+        margin-bottom: var(--space-2);
     }
 
     .status-badge-green {
         background: var(--green-soft) !important;
         color: var(--green) !important;
-        border: 1px solid #bdd9c8 !important;
-        border-radius: 6px !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
     }
 
     .status-badge-red {
-        background: #fbe9e5 !important;
+        background: var(--error-soft) !important;
         color: var(--coral) !important;
-        border: 1px solid #ebc5bc !important;
-        border-radius: 6px !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
     }
 
     .kpi-card {
         min-height: 120px;
+        margin-bottom: var(--space-1);
         background: var(--surface) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
-        padding: 18px 20px !important;
-        box-shadow: 0 2px 8px rgba(32, 43, 37, 0.045) !important;
+        border-radius: 8px !important;
+        padding: var(--space-2) !important;
+        box-shadow: 0 2px 8px rgba(var(--shadow-rgb), 0.08) !important;
         transition: border-color 0.18s ease, transform 0.18s ease;
     }
 
     .kpi-card:hover {
         transform: translateY(-1px);
-        border-color: #a9c8b3 !important;
+        border-color: var(--border) !important;
     }
 
     .kpi-card-spectrum::before {
-        background: var(--green) !important;
+        background: var(--primary) !important;
         height: 3px;
     }
 
     .kpi-card-amber::before {
-        background: #d59a3d !important;
+        background: var(--accent) !important;
         height: 3px;
     }
 
@@ -396,55 +419,56 @@ st.markdown(
 
     [data-testid="stTabs"] div[role="tablist"],
     div[role="tablist"] {
-        gap: clamp(14px, 3vw, 34px) !important;
+        gap: clamp(var(--space-2), 2vw, var(--space-3)) !important;
         border-bottom: 1px solid var(--line) !important;
-        margin-bottom: 20px !important;
+        margin-bottom: var(--space-3) !important;
         overflow-x: auto;
     }
 
-    [data-testid="stTabs"] button[role="tab"] {
+    [role="tablist"] [role="tab"] {
         color: var(--muted) !important;
         font-size: 14px !important;
         font-weight: 600 !important;
         white-space: nowrap;
     }
 
-    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-        color: var(--green) !important;
+    [role="tablist"] [role="tab"][aria-selected="true"],
+    [role="tablist"] [role="tab"][aria-selected="true"] p {
+        color: var(--primary-text) !important;
     }
 
     [data-testid="stTabs"] .react-aria-SelectionIndicator {
-        background: var(--green) !important;
+        background: var(--primary) !important;
         height: 3px !important;
     }
 
     [data-testid="stVerticalBlockBorderWrapper"] {
-        background: rgba(255, 255, 255, 0.82) !important;
+        background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
-        box-shadow: 0 2px 10px rgba(32, 43, 37, 0.035) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 2px 10px rgba(var(--shadow-rgb), 0.08) !important;
     }
 
     button[kind="primary"],
     [data-testid="stBaseButton-primary"] {
-        background: var(--green) !important;
-        color: #ffffff !important;
-        border: 1px solid var(--green) !important;
-        border-radius: 6px !important;
-        box-shadow: none !important;
+        background: var(--primary) !important;
+        color: var(--on-primary) !important;
+        border: 1px solid var(--primary) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 25%, transparent) !important;
         font-weight: 700 !important;
         transition: background 0.16s ease, transform 0.16s ease;
     }
 
     button[kind="primary"] p,
     [data-testid="stBaseButton-primary"] p {
-        color: #ffffff !important;
+        color: var(--on-primary) !important;
     }
 
     button[kind="primary"]:hover,
     [data-testid="stBaseButton-primary"]:hover {
-        background: #105e40 !important;
-        border-color: #105e40 !important;
+        background: color-mix(in srgb, var(--primary) 82%, var(--background)) !important;
+        border-color: color-mix(in srgb, var(--primary) 82%, var(--background)) !important;
         transform: translateY(-1px);
     }
 
@@ -453,14 +477,14 @@ st.markdown(
         background: var(--surface) !important;
         color: var(--ink) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 6px !important;
+        border-radius: 8px !important;
         box-shadow: none !important;
     }
 
     button[kind="secondary"]:hover,
     [data-testid="stBaseButton-secondary"]:hover {
         background: var(--surface-muted) !important;
-        border-color: #b8c8bc !important;
+        border-color: var(--border) !important;
     }
 
     input, textarea,
@@ -468,37 +492,38 @@ st.markdown(
     [data-baseweb="input"] > div {
         background: var(--surface) !important;
         color: var(--ink) !important;
-        border-color: #cbd7cd !important;
-        border-radius: 5px !important;
+        border-color: var(--border) !important;
+        border-radius: 8px !important;
+        color-scheme: dark;
     }
 
     input::placeholder,
     textarea::placeholder {
-        color: #738178 !important;
+        color: var(--muted) !important;
         opacity: 1 !important;
     }
 
     .stNumberInput button:disabled {
-        color: #738178 !important;
+        color: var(--muted) !important;
         opacity: 0.8 !important;
     }
 
     .stNumberInput button:disabled svg {
-        fill: #738178 !important;
+        fill: var(--muted) !important;
     }
 
     input:focus, textarea:focus,
     [data-baseweb="select"] > div:focus-within,
     [data-baseweb="input"] > div:focus-within {
-        border-color: var(--green) !important;
-        box-shadow: 0 0 0 1px var(--green) !important;
+        border-color: var(--primary) !important;
+        box-shadow: 0 0 0 1px var(--primary) !important;
     }
 
     [data-baseweb="select"] > div,
     [data-baseweb="input"] > div,
     [data-testid="stDateInput"] input,
     [data-testid="stNumberInput"] input {
-        border: 1px solid #cbd7cd !important;
+        border: 1px solid var(--border) !important;
         box-shadow: none !important;
     }
 
@@ -513,7 +538,7 @@ st.markdown(
     .stSelectbox [role="group"] {
         background: var(--surface) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
+        border-radius: 8px !important;
     }
 
     .stSelectbox [role="group"] input {
@@ -531,14 +556,14 @@ st.markdown(
     }
 
     .stSelectbox [role="group"] button:hover {
-        background: var(--green-soft) !important;
-        color: var(--green) !important;
+        background: var(--primary-soft) !important;
+        color: var(--primary-text) !important;
     }
 
     .stDateInput > div > div {
         background: var(--surface) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
+        border-radius: 8px !important;
         box-shadow: none !important;
     }
 
@@ -546,15 +571,15 @@ st.markdown(
     .stNumberInput > div > div {
         background: var(--surface) !important;
         border: 1px solid var(--line) !important;
-        border-radius: 5px !important;
+        border-radius: 8px !important;
         box-shadow: none !important;
     }
 
     .stTextInput > div > div:focus-within,
     .stNumberInput > div > div:focus-within,
     .stDateInput > div > div:focus-within {
-        border-color: var(--green) !important;
-        box-shadow: 0 0 0 1px var(--green) !important;
+        border-color: var(--primary) !important;
+        box-shadow: 0 0 0 1px var(--primary) !important;
     }
 
     [role="listbox"],
@@ -565,12 +590,12 @@ st.markdown(
 
     [role="option"][aria-selected="true"],
     [role="option"]:hover {
-        background: var(--green-soft) !important;
-        color: var(--green) !important;
+        background: var(--primary-soft) !important;
+        color: var(--primary-text) !important;
     }
 
     [data-testid="stAlert"] {
-        border-radius: 6px !important;
+        border-radius: 8px !important;
         border: 1px solid var(--line) !important;
         box-shadow: none !important;
     }
@@ -579,63 +604,171 @@ st.markdown(
         background: var(--surface) !important;
         border: 1px solid var(--line) !important;
         border-left: 3px solid var(--teal) !important;
-        border-radius: 5px !important;
+        border-radius: 8px !important;
         box-shadow: none !important;
     }
 
     .bill-item-card:hover {
-        border-color: #a9c8b3 !important;
+        border-color: var(--border) !important;
         border-left-color: var(--teal) !important;
-    }
-
-    [style*="#131b2e"] {
-        background: var(--surface) !important;
-        border-color: var(--line) !important;
-        box-shadow: 0 8px 24px rgba(32, 43, 37, 0.10) !important;
-    }
-
-    [style*="#f8fafc"], [style*="#e2e8f0"] {
-        color: var(--ink) !important;
-    }
-
-    [style*="#94a3b8"] {
-        color: var(--muted) !important;
-    }
-
-    [style*="#34d399"], [style*="#4ade80"] {
-        color: var(--green) !important;
-    }
-
-    [style*="#38bdf8"] {
-        color: var(--teal) !important;
-    }
-
-    [style*="#fb923c"] {
-        color: var(--amber) !important;
     }
 
     code {
         color: var(--teal) !important;
-        font-family: 'IBM Plex Mono', monospace !important;
+        font-family: var(--font-mono) !important;
         font-size: 0.92em;
     }
 
-    [style*="rgba(37, 99, 235"] {
-        background: var(--green-soft) !important;
-        border-color: #bdd9c8 !important;
-        color: var(--green) !important;
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"] {
+        width: 100%;
+        max-width: 100%;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
+        overflow: auto;
+    }
+
+    [data-testid="stTable"] table {
+        color: var(--text) !important;
+        background: var(--surface) !important;
+    }
+
+    [data-testid="stTable"] th {
+        background: var(--surface-muted) !important;
+        color: var(--text) !important;
+    }
+
+    [data-testid="stTable"] tbody tr:nth-child(even) {
+        background: var(--surface-raised) !important;
+    }
+
+    [data-testid="stExpander"] details,
+    [data-testid="stDialog"] [role="dialog"] {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
+    }
+
+    [data-testid="stAlert"] {
+        background: var(--surface) !important;
+        color: var(--text) !important;
+    }
+
+    [data-testid="stToast"] {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        color: var(--text) !important;
+    }
+
+    [data-baseweb="popover"],
+    [data-baseweb="calendar"] {
+        background: var(--surface) !important;
+        color: var(--text) !important;
+        border-color: var(--border) !important;
+    }
+
+    [data-baseweb="calendar"] [role="gridcell"][data-adjacent-day] {
+        background: var(--surface) !important;
+    }
+
+    [data-baseweb="calendar"] [role="gridcell"][data-adjacent-day]::after {
+        content: attr(data-adjacent-day);
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        color: var(--muted);
+        background: var(--surface) !important;
+        pointer-events: none;
+    }
+
+    [data-testid="stCheckbox"] label,
+    [data-testid="stRadio"] label {
+        color: var(--text) !important;
+    }
+
+    button:disabled {
+        opacity: 0.55 !important;
+        cursor: not-allowed !important;
+        box-shadow: none !important;
+        transform: none !important;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    [role="radio"]:focus-visible,
+    [role="checkbox"]:focus-visible {
+        outline: 2px solid var(--accent) !important;
+        outline-offset: 2px !important;
+    }
+
+    [data-testid="stSidebar"] {
+        background: var(--surface) !important;
+        border-right: 1px solid var(--border);
+    }
+
+    [data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap;
+        gap: 1rem;
+    }
+
+    [data-testid="column"] {
+        min-width: 0;
+    }
+
+    @media (max-width: 900px) {
+        [data-testid="stMainBlockContainer"] {
+            padding-left: var(--space-2);
+            padding-right: var(--space-2);
+        }
+    }
+
+    @media (max-width: 640px) {
+        [data-testid="stTabs"] div[role="tablist"],
+        div[role="tablist"] {
+            gap: 8px !important;
+        }
+
+        [role="tablist"] [role="tab"] {
+            font-size: 12px !important;
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+        }
+
+        [role="tablist"] [role="tab"] p {
+            font-size: 12px !important;
+            margin: 0 !important;
+        }
+
+        [role="tablist"] {
+            gap: 4px !important;
+        }
+    }
+
+    @media (max-width: 640px) {
+        [data-testid="stDataFrameResizable"] {
+            width: 720px !important;
+            min-width: 720px !important;
+            max-width: none !important;
+        }
+
+        [data-testid="stHorizontalBlock"] > [data-testid="column"] {
+            flex: 1 1 100% !important;
+            width: 100% !important;
+        }
     }
 
     @media (max-width: 640px) {
         [data-testid="stMainBlockContainer"] {
-            padding-left: 1rem;
-            padding-right: 1rem;
-            padding-top: 0.75rem;
+            padding-left: var(--space-1);
+            padding-right: var(--space-1);
+            padding-top: var(--space-1);
         }
 
         .kpi-card {
             min-height: 108px;
-            padding: 14px !important;
+            padding: var(--space-2) !important;
         }
 
         .kpi-value {
@@ -646,6 +779,136 @@ st.markdown(
     </style>
     """,
     unsafe_allow_html=True,
+)
+
+components.html(
+    """
+    <script>
+    (() => {
+        const parentWindow = window.parent;
+        let parentDocument;
+        try {
+            parentDocument = parentWindow.document;
+        } catch {
+            return;
+        }
+
+        if (parentWindow.__tallyflowAdjacentDateHandler) {
+            return;
+        }
+
+        const ordinal = (day) => {
+            if (day % 100 >= 11 && day % 100 <= 13) {
+                return "th";
+            }
+            return ({ 1: "st", 2: "nd", 3: "rd" })[day % 10] || "th";
+        };
+
+        const labelAdjacentDates = () => {
+            parentDocument.querySelectorAll('[data-baseweb="calendar"]').forEach((calendar) => {
+                const header = [...calendar.querySelectorAll('button[aria-haspopup="true"]')]
+                    .map((button) => button.innerText.trim());
+                const year = Number(header[1]);
+                const month = new Date(`${header[0]} 1, ${year}`).getMonth();
+                if (!Number.isFinite(year) || Number.isNaN(month)) {
+                    return;
+                }
+
+                const rows = [...calendar.querySelectorAll('[role="row"]')];
+                const firstRow = rows[0];
+                const lastRow = rows[rows.length - 1];
+                const setAdjacentDate = (cell, date, offset) => {
+                    const day = date.getDate();
+                    const weekday = date.toLocaleDateString("en-US", { weekday: "long" });
+                    const monthName = date.toLocaleDateString("en-US", { month: "long" });
+                    cell.setAttribute("data-adjacent-day", String(day));
+                    cell.setAttribute("data-adjacent-month-offset", String(offset));
+                    cell.setAttribute(
+                        "aria-label",
+                        `Choose ${weekday}, ${monthName} ${day}${ordinal(day)} ${date.getFullYear()}. It's available.`,
+                    );
+                };
+
+                const leadingCells = [...(firstRow?.querySelectorAll('[role="gridcell"]:empty') || [])];
+                const previousMonthDays = new Date(year, month, 0).getDate();
+                leadingCells.forEach((cell, index) => {
+                    const day = previousMonthDays - leadingCells.length + index + 1;
+                    setAdjacentDate(cell, new Date(year, month - 1, day), -1);
+                });
+
+                const trailingCells = [...(lastRow?.querySelectorAll('[role="gridcell"]:empty') || [])];
+                trailingCells.forEach((cell, index) => {
+                    setAdjacentDate(cell, new Date(year, month + 1, index + 1), 1);
+                });
+            });
+        };
+
+        const observer = new parentWindow.MutationObserver(labelAdjacentDates);
+        observer.observe(parentDocument.body, { childList: true, subtree: true });
+        labelAdjacentDates();
+
+        const handleClick = (event) => {
+            const cell = event.target.closest(
+                '[data-baseweb="calendar"] [role="gridcell"]:empty'
+            );
+            if (!cell) {
+                return;
+            }
+
+            const calendar = cell.closest('[data-baseweb="calendar"]');
+            const offset = Number(cell.getAttribute("data-adjacent-month-offset"));
+            const day = Number(cell.getAttribute("data-adjacent-day"));
+            if (!offset || !day) {
+                return;
+            }
+
+            const header = (targetCalendar) => [...targetCalendar.querySelectorAll('button[aria-haspopup="true"]')]
+                .map((button) => button.innerText.trim())
+                .join(" ");
+            const previousHeader = header(calendar);
+            const monthDirection = offset > 0 ? "Next" : "Previous";
+            const monthButton = calendar.querySelector(
+                `button[aria-label="${monthDirection} month."]`
+            );
+            if (!monthButton) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            monthButton.click();
+
+            let attempts = 0;
+            const selectAdjacentDate = () => {
+                const nextCalendar = parentDocument.querySelector(
+                    '[data-baseweb="calendar"]'
+                );
+                if (nextCalendar && header(nextCalendar) !== previousHeader) {
+                    const [month, year] = header(nextCalendar).split(" ");
+                    const targetLabel = `${month} ${day}${ordinal(day)} ${year}`;
+                    const target = [...nextCalendar.querySelectorAll(
+                        '[role="gridcell"][aria-label]'
+                    )].find((item) => item.getAttribute("aria-label").includes(targetLabel));
+                    if (target) {
+                        target.click();
+                        return;
+                    }
+                }
+
+                if (attempts++ < 40) {
+                    parentWindow.setTimeout(selectAdjacentDate, 25);
+                }
+            };
+
+            parentWindow.setTimeout(selectAdjacentDate, 25);
+        };
+
+        parentWindow.__tallyflowAdjacentDateHandler = handleClick;
+        parentDocument.addEventListener("click", handleClick, true);
+    })();
+    </script>
+    """,
+    height=0,
 )
 
 # Session State
@@ -714,16 +977,16 @@ def open_settings_dialog():
     st.divider()
     # About TallyFlow developer lockup card
     logo_img_tag = (
-        f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 76px; height: 76px; border-radius: 50%; object-fit: cover; margin-bottom: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); border: 2px solid #3b82f6;" />'
+        f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 76px; height: 76px; border-radius: 50%; object-fit: cover; margin-bottom: 8px; box-shadow: 0 4px 12px rgba(var(--shadow-rgb), 0.18); border: 2px solid var(--primary);" />'
         if LOGO_B64
         else '<div style="font-size: 36px; margin-bottom: 6px;">🌊</div>'
     )
     st.markdown(
         f"""
-        <div style="text-align: center; padding: 14px 16px; border-radius: 12px; background: rgba(125, 125, 125, 0.05); border: 1px solid rgba(125, 125, 125, 0.15); margin-top: 6px;">
+        <div style="text-align: center; padding: 16px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 5%, transparent); border: 1px solid color-mix(in srgb, var(--border) 35%, transparent); margin-top: 8px;">
             {logo_img_tag}
-            <div style="font-size: 18px; font-weight: 700; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: #3b82f6; color: white; padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
-            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: #3b82f6;">Developed by ThoorigAi</div>
+            <div style="font-size: 18px; font-weight: 700; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: var(--primary); color: var(--on-primary); padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
+            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--primary-text);">Developed by ThoorigAi</div>
             <div style="font-size: 12px; font-style: italic; opacity: 0.8; margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
             <div style="font-size: 11px; opacity: 0.6; margin-top: 8px; line-height: 1.4;">
                 Enterprise-grade two-way synchronization between Excel spreadsheets and Tally Prime accounting software.
@@ -745,18 +1008,18 @@ def show_bill_saved_dialog(info: dict):
 
     st.markdown(
         f"""
-        <div style="background: #131b2e; border: 1px solid #1e293b; border-top: 3.5px solid #10b981; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);">
-                <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #187653; margin-bottom: 8px;">
+        <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
+                <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--success); margin-bottom: 8px;">
                 ● Recorded in Tally Prime
             </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: #202b25;">
+            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
                 {v_name}
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill #:</span><br><b style="color: #202b25;"><code>{b_ref}</code></b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: #187653; font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: #202b25;">{i_name}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: #202b25;">{grp}</b></div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill #:</span><br><b style="color: var(--text);"><code>{b_ref}</code></b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: var(--text);">{i_name}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: var(--text);">{grp}</b></div>
             </div>
         </div>
         """,
@@ -778,18 +1041,18 @@ def show_payment_saved_dialog(info: dict):
 
     st.markdown(
         f"""
-        <div style="background: #131b2e; border: 1px solid #1e293b; border-top: 3.5px solid #10b981; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: #187653; margin-bottom: 8px;">
+        <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">
                 ● 100% Settled in Tally Prime
             </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: #202b25;">
+            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
                 {v_name}
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid Amount:</span><br><b style="color: #187653; font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Payment Mode:</span><br><b style="color: #202b25;">{mode}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid From:</span><br><b style="color: #202b25;">{acct}</b></div>
-                <div><span style="color: #64736a; font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: #202b25;"><code>{b_ref or 'General'}</code></b></div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid Amount:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Payment Mode:</span><br><b style="color: var(--text);">{mode}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid From:</span><br><b style="color: var(--text);">{acct}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: var(--text);"><code>{b_ref or 'General'}</code></b></div>
             </div>
         </div>
         """,
@@ -809,12 +1072,12 @@ with col_h1:
         st.markdown(
             f"""
             <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 8px;">
-                <img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #1e293b; box-shadow: 0 2px 8px rgba(0,0,0,0.3);" />
+                <img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border); box-shadow: 0 2px 8px rgba(var(--shadow-rgb), 0.3);" />
                 <div>
-                    <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: #202b25;">
-                        TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: rgba(37, 99, 235, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
+                    <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: var(--text);">
+                        TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary-text); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
                     </div>
-                    <div style="font-size: 12.5px; color: #64736a; margin-top: 3px;">
+                    <div style="font-size: 12.5px; color: var(--muted); margin-top: 3px;">
                         Smart Bill &amp; Payment Automation for Tally Prime &nbsp;&bull;&nbsp; <i>Colour Your Future</i>
                     </div>
                 </div>
@@ -877,8 +1140,8 @@ if is_online:
     unpaid_sub_1 = f"{unpaid_count} bills awaiting payment" if unpaid_count > 0 else "All bills are up to date"
     unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
     source_badge = "● Live Tally"
-    source_badge_color = "#187653"
-    settled_color = "#187653"
+    source_badge_color = "var(--success)"
+    settled_color = "var(--success)"
 else:
     # Check if Tally Snapshot Cache exists (Single Source of Truth)
     snap = get_tally_snapshot()
@@ -892,8 +1155,8 @@ else:
         unpaid_sub_2 = "Unpaid supplier liability" if tot_unpaid_val > 0 else "Zero outstanding balance"
         settled_sub = "100% balanced at ₹0.00 in Tally" if settled_vendors_count > 0 else "All accounts balanced"
         source_badge = f"🕒 Tally Snapshot ({sync_time})" if sync_time else "🕒 Tally Snapshot"
-        source_badge_color = "#246c75"
-        settled_color = "#187653" if tot_unpaid_val == 0 else "#a96812"
+        source_badge_color = "var(--primary-text)"
+        settled_color = "var(--success)" if tot_unpaid_val == 0 else "var(--warning)"
     else:
         # Fallback directly to Excel files on disk (Bill_Entry.xlsx & Payment_Entry.xlsx)
         xl_kpi = get_excel_kpi_summary()
@@ -905,13 +1168,13 @@ else:
         unpaid_sub_2 = "Pending liability in Excel" if tot_unpaid_val > 0 else "Zero outstanding balance"
         settled_sub = "100% settled in Excel" if settled_vendors_count > 0 else "No settled accounts in Excel"
         source_badge = "📁 From Excel Register"
-        source_badge_color = "#246c75"
-        settled_color = "#246c75"
+        source_badge_color = "var(--primary-text)"
+        settled_color = "var(--primary-text)"
 
 col_k1, col_k2, col_k3 = st.columns(3)
 
 with col_k1:
-    kpi_color = "#a96812" if unpaid_count > 0 else "#246c75"
+    kpi_color = "var(--warning)" if unpaid_count > 0 else "var(--primary-text)"
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
@@ -928,7 +1191,7 @@ with col_k1:
     )
 
 with col_k2:
-    kpi_color = "#a96812" if tot_unpaid_val > 0 else "#246c75"
+    kpi_color = "var(--warning)" if tot_unpaid_val > 0 else "var(--primary-text)"
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
@@ -1094,7 +1357,7 @@ with tab_new_bill:
         if excel_locked_bill:
             st.markdown(
                 """
-                <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; color: #fca5a5; font-size: 13.5px; font-weight: 500;">
+                <div style="background: color-mix(in srgb, var(--error) 15%, transparent); border: 1px solid var(--error); border-radius: 8px; padding: 16px; margin-bottom: 16px; color: var(--error); font-size: 13.5px; font-weight: 500;">
                     ⚠️ <b>Microsoft Excel is open on your desktop:</b> <code>data/input/Bill_Entry.xlsx</code> is currently open. Please close Excel before adding bills so data can be saved.
                 </div>
                 """,
@@ -1286,7 +1549,7 @@ with tab_pay_bill:
             if excel_locked_pay:
                 st.markdown(
                     """
-                    <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; color: #fca5a5; font-size: 13.5px; font-weight: 500;">
+                    <div style="background: color-mix(in srgb, var(--error) 15%, transparent); border: 1px solid var(--error); border-radius: 8px; padding: 16px; margin-bottom: 16px; color: var(--error); font-size: 13.5px; font-weight: 500;">
                         ⚠️ <b>Microsoft Excel is open on your desktop:</b> <code>data/input/Payment_Entry.xlsx</code> is currently open. Please close Excel before recording payments so data can be saved.
                     </div>
                     """,
@@ -1399,7 +1662,7 @@ with tab_overview:
                                 <div style="font-size: 13px; opacity: 0.75;">Bill #{b['ref']} &nbsp;|&nbsp; Date: {b['date']} &nbsp;|&nbsp; {b.get('item', 'Goods/Services')}</div>
                             </div>
                             <div style="text-align: right;">
-                                <div style="font-size: 18px; font-weight: 700; color: #ef4444;">₹ {b['amount']:,.2f}</div>
+                                <div style="font-size: 18px; font-weight: 700; color: var(--error);">₹ {b['amount']:,.2f}</div>
                                 <div style="font-size: 12px; opacity: 0.75;">Pending Payment</div>
                             </div>
                         </div>
@@ -1485,7 +1748,7 @@ with tab_overview:
                         if excel_locked_pay:
                             st.markdown(
                                 """
-                                <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; color: #fca5a5; font-size: 13px; font-weight: 500;">
+                                <div style="background: color-mix(in srgb, var(--error) 15%, transparent); border: 1px solid var(--error); border-radius: 8px; padding: 8px 16px; margin-bottom: 16px; color: var(--error); font-size: 13px; font-weight: 500;">
                                     ⚠️ <b>Microsoft Excel is open:</b> <code>data/input/Payment_Entry.xlsx</code> is open on your desktop. Close Excel to record payments.
                                 </div>
                                 """,
@@ -1573,7 +1836,7 @@ with tab_overview:
                     f"""
                     <div class="kpi-card kpi-card-blue">
                         <div class="kpi-label">Total Invoiced</div>
-                        <div class="kpi-value" style="color: #60a5fa;">₹ {stmt.get('total_bills', 0.0):,.2f}</div>
+                        <div class="kpi-value" style="color: var(--primary-text);">₹ {stmt.get('total_bills', 0.0):,.2f}</div>
                         <div class="kpi-sub">Lifetime bills recorded</div>
                     </div>
                     """,
@@ -1584,7 +1847,7 @@ with tab_overview:
                     f"""
                     <div class="kpi-card kpi-card-green">
                         <div class="kpi-label">Total Paid</div>
-                        <div class="kpi-value" style="color: #34d399;">₹ {stmt.get('total_paid', 0.0):,.2f}</div>
+                        <div class="kpi-value" style="color: var(--success);">₹ {stmt.get('total_paid', 0.0):,.2f}</div>
                         <div class="kpi-sub">Lifetime settlements cleared</div>
                     </div>
                     """,
@@ -1592,7 +1855,7 @@ with tab_overview:
                 )
             with col_s3:
                 bal = stmt.get("closing_balance", 0.0)
-                bal_color = "#34d399" if abs(bal) < 0.01 else "#f87171"
+                bal_color = "var(--success)" if abs(bal) < 0.01 else "var(--error)"
                 bal_accent = "kpi-card-green" if abs(bal) < 0.01 else "kpi-card-amber"
                 bal_status = "100% Fully Settled" if abs(bal) < 0.01 else ("Pending Payment" if bal > 0 else "Advance Paid")
                 st.markdown(
@@ -1646,16 +1909,16 @@ with tab_overview:
 
 # Co-branded footer
 footer_logo_tag = (
-    f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; border: 1px solid #d7e0d8;" />'
+    f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; border: 1px solid var(--border);" />'
     if LOGO_B64
     else '<span>🌊</span>'
 )
 st.markdown(
     f"""
-    <div class="app-footer" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 0; padding: 8px 0 12px 0; gap: 12px; border-top: 1px solid #d7e0d8; color: #64736a;">
+    <div class="app-footer" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 0; padding: 8px 0 16px 0; gap: 16px; border-top: 1px solid var(--border); color: var(--muted);">
         <div style="display: flex; align-items: center; gap: 10px;">
             {footer_logo_tag}
-            <span><b style="color: #202b25;">TallyFlow</b> <span style="font-size: 10px; background: #e5f2eb; color: #187653; border: 1px solid #bdd9c8; padding: 1px 6px; border-radius: 5px; margin-left: 3px;">v1.0</span> &nbsp;&bull;&nbsp; Developed by <b style="color: #202b25;">ThoorigAi</b></span>
+            <span><b style="color: var(--text);">TallyFlow</b> <span style="font-size: 10px; background: var(--green-soft); color: var(--success); border: 1px solid var(--border); padding: 1px 8px; border-radius: 8px; margin-left: 8px;">v1.0</span> &nbsp;&bull;&nbsp; Developed by <b style="color: var(--text);">ThoorigAi</b></span>
         </div>
         <div>
             <i>Colour Your Future</i> &nbsp;|&nbsp; &copy; 2026 ThoorigAi. All rights reserved.
