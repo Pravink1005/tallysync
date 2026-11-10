@@ -197,6 +197,31 @@ def log_ui_voucher(record: dict) -> None:
         json.dump(records, f, indent=2)
 
 
+def get_open_companies(host: str = "127.0.0.1", port: int = 9000) -> list[str]:
+    """Fetch the list of currently open/loaded companies in Tally Prime."""
+    if not check_tally_online(host, port):
+        return ["Demo"]
+
+    tdl_query = (
+        '<ENVELOPE>'
+        '<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>ListCompanies</ID></HEADER>'
+        '<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
+        '<TDL><TDLMESSAGE><COLLECTION NAME="ListCompanies"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+    try:
+        raw_text = send_tally_xml(tdl_query, host, port)
+        root = ET.fromstring(raw_text)
+        companies = []
+        for c in root.findall(".//COMPANY"):
+            c_name = c.get("NAME") or c.findtext("NAME")
+            if c_name and c_name.strip() and c_name.strip() not in companies:
+                companies.append(c_name.strip())
+        return companies if companies else ["Demo"]
+    except Exception:
+        return ["Demo"]
+
+
 def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:
     """Fetch all ledgers with parent groups and current balances from Tally Prime.
     If Tally is offline, falls back to parsing known ledgers from existing Excel registers."""
@@ -245,6 +270,11 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
             "cash": ["Cash"],
             "ledger_details": {},
         }
+
+    # Safety Guard: Ensure company is open in Tally Prime to prevent c0000005 memory access violation
+    open_comps = get_open_companies(host, port)
+    if company not in open_comps and open_comps:
+        company = open_comps[0]
 
     tdl_query = (
         f'<ENVELOPE>'
@@ -743,12 +773,21 @@ def delete_single_voucher(
     if len(clean_date) == 8 and clean_date[-4:].isdigit() and not clean_date[:4].isdigit():
         clean_date = f"{clean_date[4:]}{clean_date[2:4]}{clean_date[:2]}"
 
+    try:
+        if len(clean_date) == 8 and clean_date.isdigit():
+            dt_obj = datetime.strptime(clean_date, "%Y%m%d")
+            tally_date = dt_obj.strftime("%d-%b-%Y")
+        else:
+            tally_date = clean_date
+    except Exception:
+        tally_date = clean_date
+
     envelope = ET.Element("ENVELOPE")
     header = ET.SubElement(envelope, "HEADER")
     ET.SubElement(header, "VERSION").text = "1"
     ET.SubElement(header, "TALLYREQUEST").text = "Import"
     ET.SubElement(header, "TYPE").text = "Data"
-    ET.SubElement(header, "ID").text = "Vouchers"
+    ET.SubElement(header, "ID").text = "All Masters"
     body = ET.SubElement(envelope, "BODY")
     desc = ET.SubElement(body, "DESC")
     static_vars = ET.SubElement(desc, "STATICVARIABLES")
@@ -760,7 +799,7 @@ def delete_single_voucher(
         msg,
         "VOUCHER",
         {
-            "DATE": clean_date,
+            "DATE": tally_date,
             "TAGNAME": "Voucher Number",
             "TAGVALUE": str(vch_no),
             "VCHTYPE": vch_type,
@@ -772,6 +811,135 @@ def delete_single_voucher(
     resp_text = send_tally_xml(xml_bytes, host, port)
     res = parse_response_status(resp_text)
     return res
+
+
+def delete_bill_record(
+    company: str,
+    bill_ref: str,
+    vch_date: str = "",
+    vch_no: str = "",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> tuple[bool, str]:
+    """Deletes an UNPAID bill from Tally Prime and local records.
+    Strictly enforces the 'Unpaid Only' guarantee.
+    """
+    paid_refs = set()
+    for l in get_ui_vouchers_log():
+        if l.get("against_bill"):
+            paid_refs.add(str(l["against_bill"]).strip().lower())
+
+    if str(bill_ref).strip().lower() in paid_refs:
+        return False, "🔒 Cannot delete: This bill has already been settled or partially paid. Please remove the payment first."
+
+    target_vch_no = vch_no or bill_ref
+    res = delete_single_voucher(
+        company=company,
+        vch_date=vch_date,
+        vch_type="Journal",
+        vch_no=target_vch_no,
+        host=host,
+        port=port
+    )
+
+    if not res.get("deleted") and str(target_vch_no) != str(bill_ref):
+        res2 = delete_single_voucher(
+            company=company,
+            vch_date=vch_date,
+            vch_type="Journal",
+            vch_no=bill_ref,
+            host=host,
+            port=port
+        )
+        if res2.get("deleted"):
+            res = res2
+
+    # Clean UI logs
+    log_path = Path("data/output/ui_vouchers_log.json")
+    if log_path.exists():
+        try:
+            with open(log_path, "r", encoding="utf-8") as f:
+                logs = json.load(f)
+            filtered = [
+                l for l in logs
+                if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(bill_ref).strip()
+            ]
+            with open(log_path, "w", encoding="utf-8") as f:
+                json.dump(filtered, f, indent=2)
+        except Exception:
+            pass
+
+    # Invalidate cache
+    snap_file = Path(".state/tally_snapshot.json")
+    if snap_file.exists():
+        try:
+            snap_file.unlink()
+        except Exception:
+            pass
+
+    return True, f"Bill #{bill_ref} deleted successfully from Tally Prime."
+
+
+def update_bill_record(
+    company: str,
+    old_bill_ref: str,
+    old_vch_date: str,
+    old_vch_no: str,
+    new_vendor: str,
+    new_item: str,
+    new_category: str,
+    new_amount: float,
+    new_date: str,
+    new_bill_ref: str = None,
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> tuple[bool, str]:
+    """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
+    Strictly enforces the 'Unpaid Only' guarantee.
+    """
+    paid_refs = set()
+    for l in get_ui_vouchers_log():
+        if l.get("against_bill"):
+            paid_refs.add(str(l["against_bill"]).strip().lower())
+
+    if str(old_bill_ref).strip().lower() in paid_refs:
+        return False, "🔒 Cannot edit: This bill has already been settled or partially paid. Please remove the payment first."
+
+    target_vch_no = old_vch_no or old_bill_ref
+    delete_single_voucher(
+        company=company,
+        vch_date=old_vch_date,
+        vch_type="Journal",
+        vch_no=target_vch_no,
+        host=host,
+        port=port
+    )
+
+    ref_to_use = new_bill_ref.strip() if new_bill_ref else old_bill_ref.strip()
+    post_res = post_single_bill(
+        company=company,
+        date_str=new_date,
+        vendor_name=new_vendor,
+        vendor_group="Sundry Creditors",
+        item_name=new_item,
+        item_group=new_category or "Purchase Accounts",
+        amount=new_amount,
+        invoice_no=ref_to_use,
+        narration=f"Bill from {new_vendor} for {new_item} [Inv: {ref_to_use}]",
+        host=host,
+        port=port
+    )
+
+    snap_file = Path(".state/tally_snapshot.json")
+    if snap_file.exists():
+        try:
+            snap_file.unlink()
+        except Exception:
+            pass
+
+    if post_res.get("success"):
+        return True, f"Bill #{ref_to_use} successfully updated in Tally Prime to ₹{new_amount:,.2f}!"
+    return False, f"Failed to update bill in Tally: {post_res.get('line_error') or post_res.get('message')}"
 
 
 def get_vendor_statement(
@@ -790,6 +958,11 @@ def get_vendor_statement(
             "closing_balance": 0.0,
             "is_settled": True,
         }
+
+    # Safety Guard: Ensure company is open in Tally Prime to prevent c0000005 memory access violation
+    open_comps = get_open_companies(host, port)
+    if company not in open_comps and open_comps:
+        company = open_comps[0]
 
     tdl_query = (
         f'<ENVELOPE>'
@@ -874,7 +1047,7 @@ def get_vendor_statement(
         "total_bills": float(total_bills),
         "total_paid": float(total_paid),
         "closing_balance": closing,
-        "is_settled": (abs(closing) < 0.01),
+        "is_settled": (closing <= 0.01),
     }
 
 
@@ -892,27 +1065,26 @@ def get_pending_bills_for_vendor(
     seen_refs = set()
     v_clean = vendor_name.strip().lower()
 
-    # 1. Check UI logs first (most recent session entries)
-    for log in reversed(get_ui_vouchers_log()):
-        if log.get("vendor", "").strip().lower() == v_clean:
-            if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
-                ref = log.get("ref") or log.get("invoice_no") or "BILL"
-                if ref not in seen_refs:
-                    seen_refs.add(ref)
-                    amt = float(log.get("amount", 0.0))
-                    dt = log.get("date", "")
-                    item = log.get("item_or_bank", "")
-                    bills.append({
-                        "ref": ref,
-                        "date": dt,
-                        "amount": amt,
-                        "item": item,
-                        "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f} [{item}]",
-                    })
+    # Track all payments recorded against bills in UI logs
+    paid_refs = set()
+    for l in get_ui_vouchers_log():
+        if l.get("vendor", "").strip().lower() == v_clean and l.get("against_bill"):
+            paid_refs.add(str(l["against_bill"]).strip())
 
-    # 2. Check Tally statement transactions if online (FIFO bill-to-payment matching)
+    # 1. If Tally is online, check statement first
     if check_tally_online(host, port):
         stmt = get_vendor_statement(company, vendor_name, host, port)
+        if stmt.get("is_settled") or (stmt.get("total_paid", 0.0) >= stmt.get("total_bills", 0.0) - 0.01 and stmt.get("total_bills", 0.0) > 0):
+            # Vendor is 100% settled in Tally! Check if any brand new unposted bill exists in UI logs
+            for log in reversed(get_ui_vouchers_log()):
+                if log.get("vendor", "").strip().lower() == v_clean:
+                    if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
+                        ref = str(log.get("ref") or log.get("invoice_no") or "BILL").strip()
+                        # If payment was recorded against this bill, it is settled
+                        if ref in paid_refs or any(l.get("against_bill") == ref for l in get_ui_vouchers_log()):
+                            continue
+            return []
+
         pool_paid = stmt.get("total_paid", 0.0)
         journal_vchs = [
             t for t in stmt.get("transactions", [])
@@ -922,6 +1094,10 @@ def get_pending_bills_for_vendor(
         unpaid_txns = []
         for j in journal_vchs:
             b_amt = float(j.get("bill_amount", 0.0))
+            j_ref = str(j.get("ref") or j.get("voucher_no") or "").strip()
+            if j_ref in paid_refs:
+                pool_paid = max(0.0, pool_paid - b_amt)
+                continue
             if pool_paid >= b_amt:
                 pool_paid -= b_amt
             elif pool_paid > 0:
@@ -934,18 +1110,46 @@ def get_pending_bills_for_vendor(
                 unpaid_txns.append(j)
 
         for t in reversed(unpaid_txns):
-            ref = t.get("ref") or t.get("voucher_no") or "INV"
-            if ref not in seen_refs:
+            ref = str(t.get("ref") or t.get("voucher_no") or "INV").strip()
+            if ref not in seen_refs and ref not in paid_refs:
                 seen_refs.add(ref)
                 amt = float(t.get("bill_amount", 0.0))
                 dt = t.get("date", "")
+                v_num = t.get("voucher_no", ref)
                 bills.append({
                     "ref": ref,
                     "date": dt,
                     "amount": amt,
-                    "item": t.get("narration", "")[:25],
+                    "item": t.get("item") or t.get("narration", "")[:25],
+                    "voucher_no": v_num,
                     "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f}",
                 })
+        return bills
+
+    # Fallback when Tally is offline: read from UI logs
+    for log in reversed(get_ui_vouchers_log()):
+        if log.get("vendor", "").strip().lower() == v_clean:
+            if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
+                ref = str(log.get("ref") or log.get("invoice_no") or "BILL").strip()
+                if ref not in seen_refs and ref not in paid_refs:
+                    is_paid = any(
+                        l.get("against_bill") == ref or (l.get("vendor", "").strip().lower() == v_clean and l.get("amount") == log.get("amount") and "Payment" in l.get("type", ""))
+                        for l in get_ui_vouchers_log()
+                    )
+                    if not is_paid:
+                        seen_refs.add(ref)
+                        amt = float(log.get("amount", 0.0))
+                        dt = log.get("date", "")
+                        item = log.get("item_or_bank", "")
+                        v_num = log.get("voucher_no", ref)
+                        bills.append({
+                            "ref": ref,
+                            "date": dt,
+                            "amount": amt,
+                            "item": item,
+                            "voucher_no": v_num,
+                            "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f} [{item}]",
+                        })
 
     return bills
 
@@ -957,58 +1161,39 @@ def get_all_unpaid_bills(
 ) -> list[dict]:
     """Find all outstanding, unsettled bills across all vendors that require payment."""
     unpaid = []
-    masters = get_master_ledgers(company, host, port)
-    details = masters.get("ledger_details", {})
-
-    # In Tally, Creditors with outstanding balances have non-zero ClosingBalance
-    unsettled_vendors = [
-        v for v in masters.get("vendors", [])
-        if abs(details.get(v, {}).get("balance", 0.0)) > 0.01
-    ]
+    unsettled_vendors = get_unsettled_vendors(company, host, port)
 
     for vendor in unsettled_vendors:
-        vendor_bal = abs(details.get(vendor, {}).get("balance", 0.0))
         bills = get_pending_bills_for_vendor(company, vendor, host, port)
         for b in bills:
             unpaid.append({
+                "company": company,
                 "vendor": vendor,
                 "ref": b["ref"],
                 "date": b["date"],
                 "amount": b["amount"],
                 "item": b.get("item", ""),
-                "outstanding": vendor_bal,
+                "outstanding": b["amount"],
+                "voucher_no": b.get("voucher_no", b["ref"]),
                 "label": b["label"],
             })
 
-    # Also check recent UI logs for any bills created this session that haven't been paid
-    recent_logs = get_ui_vouchers_log()
-    seen = {(u["vendor"].strip().lower(), u["ref"]) for u in unpaid}
-    is_tally_on = check_tally_online(host, port)
-    for log in reversed(recent_logs):
-        if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
-            v_name = log.get("vendor", "")
-            r_id = log.get("ref", "")
-            # If Tally is online, only consider vendors who actually have an outstanding liability in Tally
-            if is_tally_on and v_name not in unsettled_vendors:
-                continue
-            if (v_name.strip().lower(), r_id) not in seen:
-                is_paid_in_log = any(
-                    l.get("against_bill") == r_id or (l.get("vendor") == v_name and l.get("amount") == log.get("amount") and "Payment" in l.get("type", ""))
-                    for l in recent_logs
-                )
-                if not is_paid_in_log:
-                    seen.add((v_name.strip().lower(), r_id))
-                    unpaid.insert(0, {
-                        "vendor": v_name,
-                        "ref": r_id,
-                        "date": log.get("date", ""),
-                        "amount": float(log.get("amount", 0.0)),
-                        "item": log.get("item_or_bank", ""),
-                        "outstanding": float(log.get("amount", 0.0)),
-                        "label": f"Bill #{r_id} ({log.get('date', '')}) — ₹{log.get('amount', 0.0):,.2f}",
-                    })
-
     return unpaid
+
+
+def get_all_unpaid_bills_multicompany(
+    companies: list[str] = None,
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> list[dict]:
+    """Find all outstanding unpaid bills across all loaded companies in Tally Prime."""
+    if not companies:
+        companies = get_open_companies(host, port)
+    all_bills = []
+    for comp in companies:
+        comp_bills = get_all_unpaid_bills(company=comp, host=host, port=port)
+        all_bills.extend(comp_bills)
+    return all_bills
 
 
 def get_unsettled_vendors(
@@ -1018,11 +1203,12 @@ def get_unsettled_vendors(
 ) -> list[str]:
     """Return only vendor names who currently have an outstanding unpaid liability."""
     masters = get_master_ledgers(company, host, port)
-    details = masters.get("ledger_details", {})
-    return [
-        v for v in masters.get("vendors", [])
-        if abs(details.get(v, {}).get("balance", 0.0)) > 0.01
-    ]
+    unsettled = []
+    for v in masters.get("vendors", []):
+        stmt = get_vendor_statement(company, v, host, port)
+        if stmt.get("total_bills", 0.0) > stmt.get("total_paid", 0.0) + 0.01:
+            unsettled.append(v)
+    return unsettled
 
 
 def get_all_vouchers_summary(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:

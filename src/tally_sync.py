@@ -139,8 +139,15 @@ def launch_tally(
         return None
 
     print(f"Auto-launching Tally Prime: '{tally_exe}'...")
+    proc = None
     try:
-        proc = subprocess.Popen([str(tally_exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if sys.platform == "win32":
+            subprocess.run([
+                "powershell", "-NoProfile", "-Command",
+                f'Invoke-WmiMethod -Class Win32_Process -Name Create -ArgumentList "{tally_exe}", "{tally_exe.parent}"'
+            ], capture_output=True, text=True, timeout=10)
+        else:
+            proc = subprocess.Popen([str(tally_exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as exc:
         print(f"Failed to launch Tally: {exc}", file=sys.stderr)
         return None

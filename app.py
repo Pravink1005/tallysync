@@ -11,6 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal
 import os
 import sys
+import time
 from pathlib import Path
 import pandas as pd
 import streamlit as st
@@ -36,6 +37,7 @@ from src.tally_service import (
     check_tally_online,
     ensure_tally_running,
     stop_tally_prime,
+    get_open_companies,
     get_master_ledgers,
     ensure_master_ledger,
     post_single_bill,
@@ -46,7 +48,10 @@ from src.tally_service import (
     get_ui_vouchers_log,
     get_pending_bills_for_vendor,
     get_all_unpaid_bills,
+    get_all_unpaid_bills_multicompany,
     get_unsettled_vendors,
+    delete_bill_record,
+    update_bill_record,
     append_bill_to_excel,
     append_payment_to_excel,
     get_excel_kpi_summary,
@@ -987,12 +992,23 @@ st.iframe(
 )
 
 # Session State
-if "company" not in st.session_state:
-    st.session_state.company = "Demo"
 if "host" not in st.session_state:
     st.session_state.host = "127.0.0.1"
 if "port" not in st.session_state:
     st.session_state.port = 9000
+
+# Discover loaded companies from Tally Prime
+open_comps = get_open_companies(host=st.session_state.host, port=st.session_state.port)
+if "known_companies" not in st.session_state:
+    st.session_state.known_companies = list(open_comps) if open_comps else ["Demo", "ThoorigAi"]
+else:
+    for oc in open_comps:
+        if oc not in st.session_state.known_companies:
+            st.session_state.known_companies.append(oc)
+
+if "company" not in st.session_state or not st.session_state.company:
+    st.session_state.company = st.session_state.known_companies[0] if st.session_state.known_companies else "Demo"
+
 if "pay_target_vendor" not in st.session_state:
     st.session_state.pay_target_vendor = ""
 if "pay_target_ref" not in st.session_state:
@@ -1006,20 +1022,37 @@ if "auto_close_tally" not in st.session_state:
 
 # Check Tally Status
 is_online = check_tally_online(host=st.session_state.host, port=st.session_state.port)
+# Safety Guard: Ensure st.session_state.company is a verified loaded company
+if is_online and open_comps and st.session_state.company not in open_comps:
+    st.session_state.company = open_comps[0]
+
 masters = get_master_ledgers(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
-unpaid_bills = get_all_unpaid_bills(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+unpaid_bills = get_all_unpaid_bills_multicompany(open_comps, host=st.session_state.host, port=st.session_state.port) if open_comps else get_all_unpaid_bills(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
 unsettled_vendors = get_unsettled_vendors(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
 
 # Settings Dialog (Top-Right Header Modal)
 @st.dialog("⚙️ System & Connection Settings")
 def open_settings_dialog():
     st.markdown("#### 🌐 Tally Prime Connection")
-    new_company = st.text_input("Tally Company Name", value=st.session_state.company)
+    c_opts = list(st.session_state.known_companies)
+    if st.session_state.company not in c_opts:
+        c_opts.insert(0, st.session_state.company)
+    curr_c_idx = c_opts.index(st.session_state.company) if st.session_state.company in c_opts else 0
+    new_company = st.selectbox("Active Company Name", options=c_opts, index=curr_c_idx, help="Choose active company in Tally Prime")
+    custom_c = st.text_input("Or Type / Add New Company Name", placeholder="e.g. ABC Enterprises", help="Type exact company name as shown in Tally Prime")
     col_s1, col_s2 = st.columns(2)
     with col_s1:
         new_host = st.text_input("Tally Host Address", value=st.session_state.host)
     with col_s2:
         new_port = st.number_input("Tally Port", value=int(st.session_state.port), step=1)
+
+    if st.button("🔄 Scan Open Companies from Tally Prime", use_container_width=True):
+        scanned = get_open_companies(host=st.session_state.host, port=int(new_port))
+        for sc in scanned:
+            if sc not in st.session_state.known_companies:
+                st.session_state.known_companies.append(sc)
+        st.success(f"Detected {len(scanned)} open company(ies): {', '.join(scanned)}")
+        st.rerun()
 
     st.write("")
     st.markdown("#### ⚙️ Process Management (Owner Rule)")
@@ -1039,7 +1072,11 @@ def open_settings_dialog():
     col_save1, col_save2 = st.columns(2)
     with col_save1:
         if st.button("💾 Save Settings", type="primary", use_container_width=True):
-            st.session_state.company = new_company.strip() or "Demo"
+            target_c = custom_c.strip() if custom_c.strip() else new_company.strip()
+            if target_c:
+                if target_c not in st.session_state.known_companies:
+                    st.session_state.known_companies.append(target_c)
+                st.session_state.company = target_c
             st.session_state.host = new_host.strip() or "127.0.0.1"
             st.session_state.port = int(new_port)
             st.session_state.auto_close_tally = auto_close_val
@@ -1080,12 +1117,13 @@ def show_bill_saved_dialog(info: dict):
     amt = info.get("amount", 0.0)
     i_name = info.get("item", "")
     grp = info.get("group", "")
+    comp = info.get("company", st.session_state.company)
 
     st.markdown(
         f"""
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
                 <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--success); margin-bottom: 8px;">
-                ● Recorded in Tally Prime
+                ● Recorded in Tally Prime ({comp})
             </div>
             <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
                 {v_name}
@@ -1113,12 +1151,13 @@ def show_payment_saved_dialog(info: dict):
     amt = info.get("amount", 0.0)
     mode = info.get("mode", "")
     acct = info.get("account", "")
+    comp = info.get("company", st.session_state.company)
 
     st.markdown(
         f"""
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">
-                ● 100% Settled in Tally Prime
+                ● 100% Settled in Tally Prime ({comp})
             </div>
             <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
                 {v_name}
@@ -1137,6 +1176,171 @@ def show_payment_saved_dialog(info: dict):
     if st.button("✔ Done", type="primary", use_container_width=True):
         st.session_state.target_tab = "💵 2. Pay Bill"
         st.rerun()
+
+
+@st.dialog("🏢 Create New Company in Tally Prime")
+def show_create_company_dialog():
+    st.markdown(
+        """
+        <div style="font-size: 13px; color: var(--muted); margin-bottom: 14px;">
+            Creates a genuine company database directly inside Tally Prime with location and financial year settings.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+    
+    c1, c2 = st.columns(2)
+    with c1:
+        new_comp_name = st.text_input("Company Name *", placeholder="e.g. ThoorigAi Retail Pvt Ltd", key="dlg_new_comp_name")
+        new_pincode = st.text_input("Pincode (Optional)", placeholder="e.g. 600001", key="dlg_new_pincode")
+    
+    with c2:
+        from src.tally_rpa import INDIAN_STATES
+        default_st_idx = INDIAN_STATES.index("Tamil Nadu") if "Tamil Nadu" in INDIAN_STATES else 0
+        new_state = st.selectbox("State (Location for GST) *", options=INDIAN_STATES, index=default_st_idx, key="dlg_new_state")
+        new_fy = st.date_input("Financial Year Beginning *", value=date(2026, 4, 1), key="dlg_new_fy")
+    
+    with st.expander("➕ Additional Details (Address)", expanded=False):
+        new_address = st.text_area("Company Address", placeholder="Building / Street / Area", key="dlg_new_address", height=65)
+        
+    st.write("")
+    if st.button("🚀 Create Company in Tally", type="primary", use_container_width=True, key="btn_exec_create_comp"):
+        if not new_comp_name.strip():
+            st.error("Please provide a Company Name.")
+        else:
+            with st.spinner(f"Creating '{new_comp_name.strip()}' in Tally Prime..."):
+                from src.tally_rpa import create_company_via_rpa
+                success, msg = create_company_via_rpa(
+                    company_name=new_comp_name.strip(),
+                    state=new_state,
+                    pincode=new_pincode.strip() if new_pincode else None,
+                    address=new_address.strip() if new_address else None
+                )
+                if success:
+                    st.success(f"✅ {msg}")
+                    st.session_state.company = new_comp_name.strip()
+                    time.sleep(1.2)
+                    st.rerun()
+                else:
+                    st.error(f"❌ {msg}")
+
+
+@st.dialog("🗑️ Confirm Delete Bill")
+def show_delete_bill_dialog(bill: dict):
+    b_ref = bill.get("ref", "")
+    v_name = bill.get("vendor", "")
+    b_amt = float(bill.get("amount", 0.0))
+    comp = bill.get("company", st.session_state.company)
+    vch_no = bill.get("voucher_no", b_ref)
+    vch_date = bill.get("date", "")
+
+    st.markdown(
+        f"""
+        <div style="background: color-mix(in srgb, var(--error) 10%, transparent); border: 1px solid var(--error); border-radius: 8px; padding: 14px; margin-bottom: 14px;">
+            <div style="font-size: 13px; font-weight: 700; color: var(--error); margin-bottom: 6px;">
+                ⚠️ Permanent Action in Tally Prime
+            </div>
+            <div style="font-size: 14px; color: var(--text);">
+                Are you sure you want to permanently delete <b>Bill #{b_ref}</b> for <b>{v_name}</b> (<b>₹{b_amt:,.2f}</b>) from company <b style="color: var(--primary);">{comp}</b>?
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    col_d1, col_d2 = st.columns(2)
+    with col_d1:
+        if st.button("❌ Yes, Delete from Tally", type="primary", use_container_width=True, key=f"dlg_del_confirm_{b_ref}"):
+            with st.spinner(f"Deleting Bill #{b_ref} from Tally Prime..."):
+                success, msg = delete_bill_record(
+                    company=comp,
+                    bill_ref=b_ref,
+                    vch_date=vch_date,
+                    vch_no=vch_no,
+                    host=st.session_state.host,
+                    port=st.session_state.port
+                )
+                if success:
+                    st.success(f"✅ {msg}")
+                    time.sleep(1.0)
+                    st.rerun()
+                else:
+                    st.error(f"❌ {msg}")
+    with col_d2:
+        if st.button("Cancel", use_container_width=True, key=f"dlg_del_cancel_{b_ref}"):
+            st.rerun()
+
+
+@st.dialog("✏️ Edit Unpaid Bill")
+def show_edit_bill_dialog(bill: dict):
+    b_ref = bill.get("ref", "")
+    v_name = bill.get("vendor", "")
+    b_amt = float(bill.get("amount", 0.0))
+    comp = bill.get("company", st.session_state.company)
+    vch_no = bill.get("voucher_no", b_ref)
+    vch_date = bill.get("date", "")
+    curr_item = bill.get("item", "Goods/Services")
+
+    st.markdown(
+        f"""
+        <div style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
+            Editing <b>Bill #{b_ref}</b> in company <b style="color: var(--primary);">{comp}</b>. Tally Prime will be updated directly.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    masters = get_master_ledgers(comp, host=st.session_state.host, port=st.session_state.port)
+    vendor_list = masters.get("vendors", [])
+    if v_name not in vendor_list:
+        vendor_list = [v_name] + vendor_list
+    v_idx = vendor_list.index(v_name) if v_name in vendor_list else 0
+
+    e_vendor = st.selectbox("Supplier / Vendor Name", options=vendor_list, index=v_idx, key=f"e_v_{b_ref}")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        e_amt = st.number_input("Bill Amount (₹) *", value=b_amt, min_value=0.01, step=500.0, format="%.2f", key=f"e_amt_{b_ref}")
+        e_item = st.text_input("Product / Expense Item", value=curr_item, key=f"e_itm_{b_ref}")
+    with c2:
+        try:
+            parsed_dt = datetime.strptime(vch_date.replace("-", "").replace("/", ""), "%Y%m%d").date()
+        except Exception:
+            parsed_dt = date.today()
+        e_date = st.date_input("Bill Date", value=parsed_dt, key=f"e_dt_{b_ref}")
+        e_ref = st.text_input("Bill / Invoice Number", value=b_ref, key=f"e_ref_{b_ref}")
+
+    st.write("")
+    col_s1, col_s2 = st.columns(2)
+    with col_s1:
+        if st.button("💾 Save Changes to Tally", type="primary", use_container_width=True, key=f"dlg_edit_save_{b_ref}"):
+            if e_amt <= 0:
+                st.error("Amount must be greater than zero.")
+            else:
+                with st.spinner("Updating bill in Tally Prime..."):
+                    success, msg = update_bill_record(
+                        company=comp,
+                        old_bill_ref=b_ref,
+                        old_vch_date=vch_date,
+                        old_vch_no=vch_no,
+                        new_vendor=e_vendor,
+                        new_item=e_item,
+                        new_category="Purchase Accounts",
+                        new_amount=e_amt,
+                        new_date=e_date.strftime("%Y%m%d"),
+                        new_bill_ref=e_ref,
+                        host=st.session_state.host,
+                        port=st.session_state.port
+                    )
+                    if success:
+                        st.success(f"✅ {msg}")
+                        time.sleep(1.0)
+                        st.rerun()
+                    else:
+                        st.error(f"❌ {msg}")
+    with col_s2:
+        if st.button("Cancel", use_container_width=True, key=f"dlg_edit_cancel_{b_ref}"):
+            st.rerun()
 
 
 # Top Header
@@ -1170,7 +1374,7 @@ with col_h2:
         with col_c1:
             st.markdown(
                 f'<div style="text-align: right; margin-top: 6px;">'
-                f'<span class="status-badge-green">● Connected ({st.session_state.company})</span>'
+                f'<span class="status-badge-green">● Connected</span>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -1184,7 +1388,7 @@ with col_h2:
             if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                 open_settings_dialog()
     else:
-        col_c1, col_c2 = st.columns([5, 3])
+        col_c1, col_c2 = st.columns([6, 4])
         with col_c1:
             st.markdown(
                 f'<div style="text-align: right; margin-top: 6px;">'
@@ -1346,6 +1550,32 @@ with tab_new_bill:
         st.session_state.excel_locked_warning = None
 
     with st.container(border=True):
+        # Target Company Selector for Bill Entry (Auto-detected from open companies in Tally Prime)
+        col_comp_1, col_comp_add, col_comp_2 = st.columns([3, 1.2, 0.8])
+        with col_comp_1:
+            open_comps = get_open_companies(st.session_state.host, st.session_state.port)
+            curr_b_idx = open_comps.index(st.session_state.company) if st.session_state.company in open_comps else 0
+            selected_bill_comp = st.selectbox(
+                "🏢 Target Company (Recording in Tally)",
+                options=open_comps,
+                index=curr_b_idx,
+                key="bill_target_comp_select",
+                help="Select which company in Tally Prime this supplier bill belongs to."
+            )
+            if selected_bill_comp != st.session_state.company:
+                st.session_state.company = selected_bill_comp
+                st.rerun()
+        with col_comp_add:
+            st.write("")
+            if st.button("➕ New Company", help="Create a new company directly in Tally Prime", use_container_width=True, key="btn_open_create_dlg"):
+                show_create_company_dialog()
+        with col_comp_2:
+            st.write("")
+            if st.button("🔄 Refresh", help="Check Tally Prime for newly opened companies", use_container_width=True, key="btn_refresh_comps_bill"):
+                st.rerun()
+
+        st.divider()
+
         col_b1, col_b2 = st.columns(2)
 
         with col_b1:
@@ -1439,7 +1669,7 @@ with tab_new_bill:
                 unsafe_allow_html=True,
             )
 
-        if st.button("💾 Save Bill to Tally Prime", type="primary", use_container_width=True):
+        if st.button(f"💾 Save Bill to {st.session_state.company}", type="primary", use_container_width=True):
             if is_excel_file_locked("data/input/Bill_Entry.xlsx"):
                 st.error("🚫 **Cannot Add Bill:** `data/input/Bill_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then click Save.")
             elif not v_name:
@@ -1515,7 +1745,7 @@ with tab_pay_bill:
     with st.container(border=True):
         if unpaid_bills:
             unpaid_labels = [
-                f"{b['vendor']} — ₹{b['amount']:,.2f} [Bill #{b['ref']}]"
+                f"[{b.get('company', st.session_state.company)}] {b['vendor']} — ₹{b['amount']:,.2f} [Bill #{b['ref']}]"
                 for b in unpaid_bills
             ] + ["-- Pay Other / On Account --"]
 
@@ -1536,15 +1766,22 @@ with tab_pay_bill:
 
             if chosen_bill_label != "-- Pay Other / On Account --":
                 chosen_b = unpaid_bills[unpaid_labels.index(chosen_bill_label)]
+                pay_company = chosen_b.get("company", st.session_state.company)
                 pay_vendor = chosen_b["vendor"]
                 pay_ref = chosen_b["ref"]
                 pay_suggested_amt = chosen_b["amount"]
             else:
+                pay_company = st.session_state.company
                 pay_vendor = ""
                 pay_ref = ""
                 pay_suggested_amt = 0.0
 
+            # Dynamic masters specifically for the auto-detected company
+            pay_masters = get_master_ledgers(company=pay_company, host=st.session_state.host, port=st.session_state.port)
+            pay_banks = sorted(set(pay_masters.get("banks", [])) | set(DEFAULT_BANKS))
+
             with col_p1:
+                st.markdown(f"<div style='font-size: 13px; color: var(--muted); margin-bottom: 6px;'>Target Company: <b style='color: var(--primary); font-size: 14px;'>{pay_company}</b> <span style='font-size: 11px; opacity: 0.8;'>(Auto-detected)</span></div>", unsafe_allow_html=True)
                 st.text_input("Supplier Name", value=pay_vendor, disabled=bool(pay_vendor))
                 if pay_ref:
                     st.text_input("Bill Reference", value=pay_ref, disabled=True)
@@ -1571,12 +1808,11 @@ with tab_pay_bill:
                     p_chq_date = p_date
                     p_upi_app = ""
                 elif "UPI" in p_mode:
-                    bank_options = sorted(set(masters.get("banks", [])) | set(DEFAULT_BANKS))
                     p_account = st.selectbox(
                         "Pay From Bank Account",
-                        options=bank_options,
+                        options=pay_banks,
                         index=0,
-                        help="Select which company bank account the UPI payment was debited from in Tally.",
+                        help=f"Select which bank account in {pay_company} the payment was debited from in Tally.",
                     )
                     col_u1, col_u2 = st.columns(2)
                     with col_u1:
@@ -1601,8 +1837,7 @@ with tab_pay_bill:
                     p_chq_date = p_date
                     st.caption(f"📱 Paying from **{p_account}** via UPI [UTR: `{p_inst_no or 'Pending'}`]" + (f" using **{p_upi_app}**." if p_upi_app else "."))
                 else:
-                    bank_options = sorted(set(masters.get("banks", [])) | set(DEFAULT_BANKS))
-                    p_account = st.selectbox("Pay From Bank Account", options=bank_options, index=0)
+                    p_account = st.selectbox("Pay From Bank Account", options=pay_banks, index=0)
                     p_upi_app = ""
 
                     if "Cheque" in p_mode:
@@ -1631,7 +1866,7 @@ with tab_pay_bill:
                     unsafe_allow_html=True,
                 )
 
-            if st.button("✅ Record Payment in Tally", type="primary", use_container_width=True):
+            if st.button(f"✅ Record Payment in {pay_company}", type="primary", use_container_width=True):
                 if is_excel_file_locked("data/input/Payment_Entry.xlsx"):
                     st.error("🚫 **Cannot Record Payment:** `data/input/Payment_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
                 elif not pay_vendor:
@@ -1644,7 +1879,7 @@ with tab_pay_bill:
                     with st.spinner("Recording payment in Tally Prime..."):
                         clean_mode = "Cash" if "Cash" in p_mode else ("UPI" if "UPI" in p_mode else ("Cheque" if "Cheque" in p_mode else "Net Banking"))
                         res = post_single_payment(
-                            company=st.session_state.company,
+                            company=pay_company,
                             date_str=p_date.strftime("%Y%m%d"),
                             vendor_name=pay_vendor,
                             amount=p_amt,
@@ -1671,6 +1906,7 @@ with tab_pay_bill:
                                 xl_note = f"📁 Excel Auto-Save: Appended to <code>data/input/Payment_Entry.xlsx</code>{sheet_note}"
 
                             st.session_state.saved_payment_info = {
+                                "company": pay_company,
                                 "vendor": pay_vendor,
                                 "ref": pay_ref or "General",
                                 "amount": float(p_amt),
@@ -1733,7 +1969,7 @@ with tab_overview:
                     <div class="bill-item-card">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
-                                <div style="font-size: 16px; font-weight: 700;">{b['vendor']}</div>
+                                <div style="font-size: 16px; font-weight: 700;">{b['vendor']} <span style="font-size: 11px; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary-text); padding: 2px 7px; border-radius: 6px; font-weight: 600; vertical-align: middle; margin-left: 6px;">🏢 {b.get('company', st.session_state.company)}</span></div>
                                 <div style="font-size: 13px; opacity: 0.75;">Bill #{b['ref']} &nbsp;|&nbsp; Date: {b['date']} &nbsp;|&nbsp; {b.get('item', 'Goods/Services')}</div>
                             </div>
                             <div style="text-align: right;">
@@ -1746,13 +1982,22 @@ with tab_overview:
                     unsafe_allow_html=True,
                 )
 
-                # Toggle inline quick settlement
+                # Action Buttons: Settle | Edit | Delete
                 is_settling = st.session_state.get(f"settle_active_{idx}", False)
-                btn_label = "✖ Close Settlement Box" if is_settling else "💳 Settle This Bill Now"
+                btn_label = "✖ Close Settlement" if is_settling else "💳 Settle This Bill"
                 btn_type = "secondary" if is_settling else "primary"
-                if st.button(btn_label, key=f"pay_btn_{idx}", type=btn_type, use_container_width=True):
-                    st.session_state[f"settle_active_{idx}"] = not is_settling
-                    st.rerun()
+
+                col_b_act1, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
+                with col_b_act1:
+                    if st.button(btn_label, key=f"pay_btn_{idx}", type=btn_type, use_container_width=True):
+                        st.session_state[f"settle_active_{idx}"] = not is_settling
+                        st.rerun()
+                with col_b_act2:
+                    if st.button("✏️ Edit", key=f"edit_btn_{idx}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
+                        show_edit_bill_dialog(b)
+                with col_b_act3:
+                    if st.button("🗑️ Delete", key=f"del_btn_{idx}", type="secondary", use_container_width=True, help="Delete this bill permanently from Tally Prime"):
+                        show_delete_bill_dialog(b)
 
                 if is_settling:
                     with st.container(border=True):
@@ -1830,16 +2075,17 @@ with tab_overview:
                                 unsafe_allow_html=True,
                             )
 
-                        if st.button(f"✅ Confirm & Record ₹{q_amt:,.2f} Payment in Tally", type="primary", key=f"q_sub_{idx}", use_container_width=True):
+                        target_comp = b.get("company", st.session_state.company)
+                        if st.button(f"✅ Confirm & Record ₹{q_amt:,.2f} Payment in {target_comp}", type="primary", key=f"q_sub_{idx}", use_container_width=True):
                             if is_excel_file_locked("data/input/Payment_Entry.xlsx"):
                                 st.error("🚫 **Cannot Record Payment:** `data/input/Payment_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
                             elif "Cheque" in q_mode and not (q_inst and q_inst.strip()):
                                 st.error("⚠️ Cheque Number is mandatory! You cannot record a cheque payment without entering the cheque number.")
                             else:
-                                with st.spinner(f"Recording payment of ₹{q_amt:,.2f} for {b['vendor']} in Tally..."):
+                                with st.spinner(f"Recording payment of ₹{q_amt:,.2f} for {b['vendor']} in {target_comp}..."):
                                     clean_mode = "Cash" if "Cash" in q_mode else ("UPI" if "UPI" in q_mode else ("Cheque" if "Cheque" in q_mode else "Net Banking"))
                                     res = post_single_payment(
-                                        company=st.session_state.company,
+                                        company=target_comp,
                                         date_str=q_date.strftime("%Y%m%d"),
                                         vendor_name=b["vendor"],
                                         amount=q_amt,
