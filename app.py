@@ -68,12 +68,13 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Custom Modern Theme: FinTech Dark Executive (Deep Obsidian & Sapphire Dock)
+# Custom Modern Theme: Sage & Warm Ivory FinTech Executive
 st.markdown(
     """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
+<<<<<<< HEAD
     /* Deep Obsidian Dark Background */
     .stApp {
         background: var(--background) !important;
@@ -288,6 +289,8 @@ st.markdown(
         border-color: var(--primary);
     }
 
+=======
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
     :root {
         --space-1: 8px;
         --space-2: 16px;
@@ -381,6 +384,51 @@ st.markdown(
         padding: var(--space-2) !important;
         box-shadow: 0 2px 8px rgba(var(--shadow-rgb), 0.08) !important;
         transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+
+    .summary-kpi-card {
+        height: 160px;
+        min-height: 160px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+
+    .summary-kpi-card > div:first-child {
+        display: flex !important;
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: 4px;
+        margin-bottom: 0 !important;
+    }
+
+    .summary-kpi-card .kpi-label {
+        font-size: 13px !important;
+        font-weight: 700 !important;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .summary-kpi-card > div:first-child > div:last-child {
+        font-size: 10px !important;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .summary-kpi-card .kpi-value {
+        font-size: 24px !important;
+        line-height: 1.2;
+        margin: 0;
+    }
+
+    .summary-kpi-card .kpi-sub {
+        min-height: 2.6em;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
     }
 
     .kpi-card:hover {
@@ -776,6 +824,37 @@ st.markdown(
             overflow-wrap: anywhere;
         }
     }
+    /* Clean Sage/White Modal & Dialog Theme */
+    div[role="dialog"],
+    [data-testid="stDialog"] div[role="dialog"] {
+        background: #ffffff !important;
+        border: 1px solid var(--line) !important;
+        border-radius: 12px !important;
+        color: var(--ink) !important;
+        box-shadow: 0 20px 45px rgba(32, 43, 37, 0.15) !important;
+    }
+    div[role="dialog"] h4,
+    div[role="dialog"] h3,
+    div[role="dialog"] h2,
+    div[role="dialog"] [data-testid="stWidgetLabel"] p,
+    div[role="dialog"] label p,
+    div[role="dialog"] label {
+        color: var(--ink) !important;
+        font-weight: 600 !important;
+    }
+    div[role="dialog"] input {
+        background: #ffffff !important;
+        color: var(--ink) !important;
+        border: 1px solid var(--line) !important;
+        border-radius: 6px !important;
+    }
+    div[role="dialog"] input:focus {
+        border-color: var(--green) !important;
+        box-shadow: 0 0 0 1px var(--green) !important;
+    }
+    div[role="dialog"] [data-testid="stCheckbox"] label span {
+        color: var(--ink) !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -983,12 +1062,21 @@ def open_settings_dialog():
     )
     st.markdown(
         f"""
+<<<<<<< HEAD
         <div style="text-align: center; padding: 16px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 5%, transparent); border: 1px solid color-mix(in srgb, var(--border) 35%, transparent); margin-top: 8px;">
             {logo_img_tag}
             <div style="font-size: 18px; font-weight: 700; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: var(--primary); color: var(--on-primary); padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
             <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--primary-text);">Developed by ThoorigAi</div>
             <div style="font-size: 12px; font-style: italic; opacity: 0.8; margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
             <div style="font-size: 11px; opacity: 0.6; margin-top: 8px; line-height: 1.4;">
+=======
+        <div style="text-align: center; padding: 14px 16px; border-radius: 12px; background: var(--green-soft); border: 1px solid #bdd9c8; margin-top: 6px;">
+            {logo_img_tag}
+            <div style="font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: var(--green); color: white; padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
+            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--green);">Developed by ThoorigAi</div>
+            <div style="font-size: 12px; font-style: italic; color: var(--muted); margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
+            <div style="font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.4;">
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                 Enterprise-grade two-way synchronization between Excel spreadsheets and Tally Prime accounting software.
             </div>
         </div>
@@ -1008,6 +1096,7 @@ def show_bill_saved_dialog(info: dict):
 
     st.markdown(
         f"""
+<<<<<<< HEAD
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
                 <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--success); margin-bottom: 8px;">
                 ● Recorded in Tally Prime
@@ -1020,6 +1109,20 @@ def show_bill_saved_dialog(info: dict):
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: var(--text);">{i_name}</b></div>
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: var(--text);">{grp}</b></div>
+=======
+        <div style="background: #ffffff; border: 1px solid var(--line); border-top: 3.5px solid var(--green); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(32, 43, 37, 0.08);">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--green); margin-bottom: 8px;">
+                ● Recorded in Tally Prime
+            </div>
+            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: var(--ink);">
+                {v_name}
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill #:</span><br><b style="color: var(--ink);"><code>{b_ref}</code></b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: var(--green); font-size: 17px;">₹ {amt:,.2f}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: var(--ink);">{i_name}</b></div>
+                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: var(--ink);">{grp}</b></div>
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
             </div>
         </div>
         """,
@@ -1041,8 +1144,13 @@ def show_payment_saved_dialog(info: dict):
 
     st.markdown(
         f"""
+<<<<<<< HEAD
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">
+=======
+        <div style="background: #ffffff; border: 1px solid var(--line); border-top: 3.5px solid var(--green); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(32, 43, 37, 0.08);">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--green); margin-bottom: 8px;">
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                 ● 100% Settled in Tally Prime
             </div>
             <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
@@ -1077,8 +1185,13 @@ with col_h1:
                     <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: var(--text);">
                         TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary-text); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
                     </div>
+<<<<<<< HEAD
                     <div style="font-size: 12.5px; color: var(--muted); margin-top: 3px;">
                         Smart Bill &amp; Payment Automation for Tally Prime &nbsp;&bull;&nbsp; <i>Colour Your Future</i>
+=======
+                    <div style="font-size: 12.5px; color: #64736a; margin-top: 3px;">
+                        Smart Bill &amp; Payment Automation for Tally Prime
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                     </div>
                 </div>
             </div>
@@ -1178,7 +1291,7 @@ with col_k1:
     kpi_accent = "kpi-card-amber" if unpaid_count > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
-        <div class="kpi-card {kpi_accent}">
+        <div class="kpi-card summary-kpi-card {kpi_accent}">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Bills to Pay</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
@@ -1195,7 +1308,7 @@ with col_k2:
     kpi_accent = "kpi-card-amber" if tot_unpaid_val > 0 else "kpi-card-spectrum"
     st.markdown(
         f"""
-        <div class="kpi-card {kpi_accent}">
+        <div class="kpi-card summary-kpi-card {kpi_accent}">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Total Amount to Pay</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>
@@ -1210,7 +1323,7 @@ with col_k2:
 with col_k3:
     st.markdown(
         f"""
-        <div class="kpi-card kpi-card-spectrum">
+        <div class="kpi-card summary-kpi-card kpi-card-spectrum">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div class="kpi-label">Settled Suppliers</div>
                 <div style="font-size: 10px; font-weight: 600; color: {source_badge_color};">{source_badge}</div>

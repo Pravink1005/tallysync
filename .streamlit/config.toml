@@ -1,7 +1,13 @@
 [theme]
+<<<<<<< HEAD
 primaryColor = "#087F8C"
 backgroundColor = "#101820"
 secondaryBackgroundColor = "#182630"
 textColor = "#F4F7F9"
+=======
+primaryColor = "#187653"
+backgroundColor = "#f2f5f1"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#202b25"
+>>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
 font = "sans serif"
-    
