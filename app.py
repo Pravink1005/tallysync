@@ -1528,13 +1528,21 @@ TAB_OPTIONS = [
     "💵 2. Pay Bill",
     "📋 3. Bills & Statements",
 ]
-default_tab = st.session_state.get("target_tab", TAB_OPTIONS[0])
-if default_tab not in TAB_OPTIONS:
-    default_tab = TAB_OPTIONS[0]
+if "active_main_tab" not in st.session_state:
+    st.session_state.active_main_tab = TAB_OPTIONS[0]
+if "tab_nav_key" not in st.session_state:
+    st.session_state.tab_nav_key = 0
+
+# When a programmatic tab switch is requested (e.g. Settle This Bill)
+if st.session_state.get("target_tab"):
+    st.session_state.active_main_tab = st.session_state.target_tab
+    st.session_state.target_tab = None
+    st.session_state.tab_nav_key += 1
 
 tab_new_bill, tab_pay_bill, tab_overview = st.tabs(
     TAB_OPTIONS,
-    default=default_tab,
+    default=st.session_state.active_main_tab,
+    key=f"tabs_container_{st.session_state.tab_nav_key}",
 )
 
 
@@ -1744,32 +1752,76 @@ with tab_pay_bill:
 
     with st.container(border=True):
         if unpaid_bills:
-            unpaid_labels = [
-                f"[{b.get('company', st.session_state.company)}] {b['vendor']} — ₹{b['amount']:,.2f} [Bill #{b['ref']}]"
-                for b in unpaid_bills
-            ] + ["-- Pay Other / On Account --"]
+            # Build Bill Reference lookup
+            ref_to_bill = {str(b["ref"]).strip(): b for b in unpaid_bills}
+            unique_refs = []
+            for b in unpaid_bills:
+                r = str(b["ref"]).strip()
+                if r not in unique_refs:
+                    unique_refs.append(r)
+            unique_refs.append("➕ Advance / Other (No Bill #)")
 
+            # Check if arriving from Settle This Bill or Add Bill
             def_idx = 0
-            if st.session_state.pay_target_ref:
-                for idx, b in enumerate(unpaid_bills):
-                    if b["ref"] == st.session_state.pay_target_ref:
+            if st.session_state.get("pay_target_ref"):
+                tgt_ref = str(st.session_state.pay_target_ref).strip().lower()
+                for idx, r in enumerate(unique_refs):
+                    if r.lower() == tgt_ref:
                         def_idx = idx
                         break
 
-            chosen_bill_label = st.selectbox(
-                "1. Choose the Unpaid Bill to Pay",
-                options=unpaid_labels,
+            chosen_ref = st.selectbox(
+                "🧾 Select or Search Bill / Invoice Number",
+                options=unique_refs,
                 index=def_idx,
+                format_func=lambda r: f"{r}  —  {ref_to_bill[r]['vendor']}" if r in ref_to_bill else r,
+                help="Type or select the Bill / Invoice Number printed on the supplier bill."
             )
 
-            col_p1, col_p2 = st.columns(2)
-
-            if chosen_bill_label != "-- Pay Other / On Account --":
-                chosen_b = unpaid_bills[unpaid_labels.index(chosen_bill_label)]
+            if chosen_ref != "➕ Advance / Other (No Bill #)":
+                chosen_b = ref_to_bill[chosen_ref]
                 pay_company = chosen_b.get("company", st.session_state.company)
                 pay_vendor = chosen_b["vendor"]
                 pay_ref = chosen_b["ref"]
-                pay_suggested_amt = chosen_b["amount"]
+                pay_suggested_amt = float(chosen_b["amount"])
+                raw_b_date = chosen_b.get("date", "")
+                try:
+                    if len(raw_b_date) == 8 and raw_b_date.isdigit():
+                        disp_b_date = datetime.strptime(raw_b_date, "%Y%m%d").strftime("%d-%b-%Y")
+                    else:
+                        disp_b_date = raw_b_date
+                except Exception:
+                    disp_b_date = raw_b_date
+
+                # Visual Bill Found Card
+                st.markdown(
+                    f"""
+                    <div style="background: color-mix(in srgb, var(--primary) 8%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent); border-radius: 8px; padding: 12px 18px; margin-top: 4px; margin-bottom: 16px;">
+                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--primary); margin-bottom: 6px;">
+                            ✨ Bill Identified in Tally Prime
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600;">Supplier / Vendor</span>
+                                <div style="font-size: 15px; font-weight: 700; color: var(--text);">{pay_vendor}</div>
+                            </div>
+                            <div>
+                                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600;">Target Company</span>
+                                <div style="font-size: 14px; font-weight: 600; color: var(--primary);">🏢 {pay_company}</div>
+                            </div>
+                            <div>
+                                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600;">Bill Date</span>
+                                <div style="font-size: 14px; font-weight: 600; color: var(--text);">{disp_b_date or 'N/A'}</div>
+                            </div>
+                            <div>
+                                <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600;">Outstanding Due</span>
+                                <div style="font-size: 17px; font-weight: 800; color: var(--primary);">₹{pay_suggested_amt:,.2f}</div>
+                            </div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
             else:
                 pay_company = st.session_state.company
                 pay_vendor = ""
@@ -1780,18 +1832,27 @@ with tab_pay_bill:
             pay_masters = get_master_ledgers(company=pay_company, host=st.session_state.host, port=st.session_state.port)
             pay_banks = sorted(set(pay_masters.get("banks", [])) | set(DEFAULT_BANKS))
 
+            col_p1, col_p2 = st.columns(2)
+
             with col_p1:
                 st.markdown(f"<div style='font-size: 13px; color: var(--muted); margin-bottom: 6px;'>Target Company: <b style='color: var(--primary); font-size: 14px;'>{pay_company}</b> <span style='font-size: 11px; opacity: 0.8;'>(Auto-detected)</span></div>", unsafe_allow_html=True)
-                st.text_input("Supplier Name", value=pay_vendor, disabled=bool(pay_vendor))
-                if pay_ref:
-                    st.text_input("Bill Reference", value=pay_ref, disabled=True)
-                p_date = st.date_input("Payment Date", value=date.today())
+                if pay_vendor:
+                    st.text_input("Supplier Name", value=pay_vendor, disabled=True, key=f"p_v_{chosen_ref}")
+                else:
+                    v_opts = ["-- Select Supplier --"] + pay_masters.get("vendors", [])
+                    sel_v = st.selectbox("Supplier Name *", options=v_opts, index=0, key="p_v_sel_custom")
+                    pay_vendor = sel_v if sel_v != "-- Select Supplier --" else ""
+
+                if not pay_ref and chosen_ref == "➕ Advance / Other (No Bill #)":
+                    pay_ref = st.text_input("Bill Reference / Note (Optional)", placeholder="e.g. ADV-001", key="p_ref_custom")
+                p_date = st.date_input("Payment Date", value=date.today(), key=f"p_dt_{chosen_ref}")
                 p_amt = st.number_input(
-                    "Payment Amount (₹)",
+                    "Payment Amount (₹) *",
                     min_value=0.0,
                     value=float(pay_suggested_amt),
                     step=500.0,
                     format="%.2f",
+                    key=f"p_amt_{chosen_ref}"
                 )
 
             with col_p2:
@@ -1983,14 +2044,11 @@ with tab_overview:
                 )
 
                 # Action Buttons: Settle | Edit | Delete
-                is_settling = st.session_state.get(f"settle_active_{idx}", False)
-                btn_label = "✖ Close Settlement" if is_settling else "💳 Settle This Bill"
-                btn_type = "secondary" if is_settling else "primary"
-
                 col_b_act1, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
                 with col_b_act1:
-                    if st.button(btn_label, key=f"pay_btn_{idx}", type=btn_type, use_container_width=True):
-                        st.session_state[f"settle_active_{idx}"] = not is_settling
+                    if st.button("💳 Settle This Bill", key=f"pay_btn_{idx}", type="primary", use_container_width=True, help="Pay and settle this bill in Pay Bill"):
+                        st.session_state.target_tab = "💵 2. Pay Bill"
+                        st.session_state.pay_target_ref = b["ref"]
                         st.rerun()
                 with col_b_act2:
                     if st.button("✏️ Edit", key=f"edit_btn_{idx}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
@@ -1998,137 +2056,6 @@ with tab_overview:
                 with col_b_act3:
                     if st.button("🗑️ Delete", key=f"del_btn_{idx}", type="secondary", use_container_width=True, help="Delete this bill permanently from Tally Prime"):
                         show_delete_bill_dialog(b)
-
-                if is_settling:
-                    with st.container(border=True):
-                        st.markdown(f"**⚡ Instant Settlement for Bill #{b['ref']} — {b['vendor']}**")
-                        col_q1, col_q2 = st.columns(2)
-                        with col_q1:
-                            st.text_input("Supplier Name", value=b["vendor"], disabled=True, key=f"q_v_{idx}")
-                            st.text_input("Bill Reference", value=b["ref"], disabled=True, key=f"q_r_{idx}")
-                            q_amt = st.number_input("Amount to Pay (₹)", value=float(b["amount"]), min_value=0.01, step=500.0, format="%.2f", key=f"q_amt_{idx}")
-                            q_date = st.date_input("Payment Date", value=date.today(), key=f"q_dt_{idx}")
-
-                        with col_q2:
-                            q_mode = st.radio(
-                                "How are you paying?",
-                                options=["💵 Cash", "📱 UPI App", "🏦 Bank Cheque", "💻 Net Banking (NEFT)"],
-                                horizontal=True,
-                                key=f"q_mod_{idx}",
-                            )
-                            if "Cash" in q_mode:
-                                q_account = "Cash"
-                                q_inst = ""
-                                q_chq_date = q_date
-                                q_upi_app = ""
-                                st.info("💵 Cash payment. Ledger `Cash` will be credited in Tally.")
-                            elif "UPI" in q_mode:
-                                bank_options = sorted(set(masters.get("banks", [])) | set(DEFAULT_BANKS))
-                                q_account = st.selectbox("Pay From Bank Account", options=bank_options, index=0, key=f"q_bnk_upi_{idx}", help="Bank linked to UPI that payment was debited from.")
-                                col_u1, col_u2 = st.columns(2)
-                                with col_u1:
-                                    q_inst = st.text_input("UPI Transaction ID / UTR", placeholder="e.g. 12-digit UTR (431289561234)", key=f"q_uref_{idx}")
-                                with col_u2:
-                                    q_uapp_choice = st.selectbox(
-                                        "UPI App (Optional)",
-                                        options=["(Not Specified)", "Google Pay (GPay)", "PhonePe", "Paytm", "BHIM UPI", "Cred UPI", "Amazon Pay", "➕ Other..."],
-                                        index=0,
-                                        key=f"q_uapp_{idx}",
-                                        help="Optional: Record which app was used in the payment narration note.",
-                                    )
-                                    if q_uapp_choice == "➕ Other...":
-                                        q_upi_app = st.text_input("Other App Name", placeholder="e.g. WhatsApp Pay", key=f"q_cu_{idx}")
-                                    elif q_uapp_choice != "(Not Specified)":
-                                        q_upi_app = q_uapp_choice.split("(")[0].strip()
-                                    else:
-                                        q_upi_app = ""
-                                q_chq_date = q_date
-                                st.caption(f"📱 Paying from **{q_account}** via UPI [UTR: `{q_inst or 'Pending'}`]" + (f" using **{q_upi_app}**." if q_upi_app else "."))
-                            else:
-                                bank_options = sorted(set(masters.get("banks", [])) | set(DEFAULT_BANKS))
-                                q_account = st.selectbox("Pay From Bank Account", options=bank_options, index=0, key=f"q_bnk_{idx}")
-                                q_upi_app = ""
-                                if "Cheque" in q_mode:
-                                    col_cq1, col_cq2 = st.columns(2)
-                                    with col_cq1:
-                                        q_inst = st.text_input("Cheque Number *", placeholder="e.g. 6-digit cheque number (Required)", key=f"q_chq_{idx}")
-                                    with col_cq2:
-                                        q_chq_date = st.date_input(
-                                            "Cheque Date (Date on Cheque)",
-                                            value=q_date,
-                                            key=f"q_chq_dt_{idx}",
-                                            help="Date written on the physical cheque leaf. Can be a future date for Post-Dated Cheques (PDC).",
-                                        )
-                                else:
-                                    q_inst = st.text_input("UTR Reference", placeholder="e.g. 16-digit UTR", key=f"q_utr_{idx}")
-                                    q_chq_date = q_date
-
-                        st.write("")
-                        excel_locked_pay = is_excel_file_locked("data/input/Payment_Entry.xlsx")
-                        if excel_locked_pay:
-                            st.markdown(
-                                """
-                                <div style="background: color-mix(in srgb, var(--error) 15%, transparent); border: 1px solid var(--error); border-radius: 8px; padding: 8px 16px; margin-bottom: 16px; color: var(--error); font-size: 13px; font-weight: 500;">
-                                    ⚠️ <b>Microsoft Excel is open:</b> <code>data/input/Payment_Entry.xlsx</code> is open on your desktop. Close Excel to record payments.
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-
-                        target_comp = b.get("company", st.session_state.company)
-                        if st.button(f"✅ Confirm & Record ₹{q_amt:,.2f} Payment in {target_comp}", type="primary", key=f"q_sub_{idx}", use_container_width=True):
-                            if is_excel_file_locked("data/input/Payment_Entry.xlsx"):
-                                st.error("🚫 **Cannot Record Payment:** `data/input/Payment_Entry.xlsx` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
-                            elif "Cheque" in q_mode and not (q_inst and q_inst.strip()):
-                                st.error("⚠️ Cheque Number is mandatory! You cannot record a cheque payment without entering the cheque number.")
-                            else:
-                                with st.spinner(f"Recording payment of ₹{q_amt:,.2f} for {b['vendor']} in {target_comp}..."):
-                                    clean_mode = "Cash" if "Cash" in q_mode else ("UPI" if "UPI" in q_mode else ("Cheque" if "Cheque" in q_mode else "Net Banking"))
-                                    res = post_single_payment(
-                                        company=target_comp,
-                                        date_str=q_date.strftime("%Y%m%d"),
-                                        vendor_name=b["vendor"],
-                                        amount=q_amt,
-                                        payment_mode=clean_mode,
-                                        bank_or_cash_ledger=q_account,
-                                        cheque_no=q_inst,
-                                        cheque_date_str=q_chq_date.strftime("%Y%m%d") if "Cheque" in q_mode else q_date.strftime("%Y%m%d"),
-                                        linked_bill_ref=b["ref"],
-                                        upi_app=q_upi_app,
-                                        host=st.session_state.host,
-                                        port=st.session_state.port,
-                                    )
-                                    if res.get("success"):
-                                        xl_res = append_payment_to_excel(
-                                            date_val=q_date,
-                                            vendor_name=b["vendor"],
-                                            bank_or_cash=q_account,
-                                            amount=q_amt,
-                                        )
-                                        xl_note = ""
-                                        if xl_res.get("success"):
-                                            sheet_note = f" (Sheet: `{xl_res.get('sheet')}`)"
-                                            xl_note = f"📁 Excel Auto-Save: Appended to <code>data/input/Payment_Entry.xlsx</code>{sheet_note}"
-
-                                        st.session_state.saved_payment_info = {
-                                            "vendor": b["vendor"],
-                                            "ref": b["ref"],
-                                            "amount": float(q_amt),
-                                            "mode": clean_mode,
-                                            "account": q_account,
-                                            "xl_note": xl_note,
-                                        }
-                                        if xl_res.get("locked"):
-                                            st.session_state.excel_locked_warning = f"⚠️ File '{Path(xl_res.get('file', 'Payment_Entry.xlsx')).name}' is open in Excel."
-                                        st.session_state[f"settle_active_{idx}"] = False
-
-                                        if st.session_state.get("auto_close_tally") and st.session_state.get("app_launched_tally"):
-                                            stop_tally_prime()
-                                            st.session_state.app_launched_tally = False
-
-                                        st.rerun()
-                                    else:
-                                        st.error(f"Could not record payment: {res.get('line_error') or res.get('message') or 'Check Tally connection'}")
         else:
             st.markdown(
                 """
