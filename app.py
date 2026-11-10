@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 # Add workspace root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,7 +73,6 @@ st.markdown(
     <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
-<<<<<<< HEAD
     /* Deep Obsidian Dark Background */
     .stApp {
         background: var(--background) !important;
@@ -289,8 +287,6 @@ st.markdown(
         border-color: var(--primary);
     }
 
-=======
->>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
     :root {
         --space-1: 8px;
         --space-2: 16px;
@@ -860,7 +856,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-components.html(
+st.iframe(
     """
     <script>
     (() => {
@@ -987,7 +983,7 @@ components.html(
     })();
     </script>
     """,
-    height=0,
+    height=1,
 )
 
 # Session State
@@ -1062,21 +1058,12 @@ def open_settings_dialog():
     )
     st.markdown(
         f"""
-<<<<<<< HEAD
         <div style="text-align: center; padding: 16px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 5%, transparent); border: 1px solid color-mix(in srgb, var(--border) 35%, transparent); margin-top: 8px;">
             {logo_img_tag}
             <div style="font-size: 18px; font-weight: 700; letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: var(--primary); color: var(--on-primary); padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
             <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--primary-text);">Developed by ThoorigAi</div>
             <div style="font-size: 12px; font-style: italic; opacity: 0.8; margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
             <div style="font-size: 11px; opacity: 0.6; margin-top: 8px; line-height: 1.4;">
-=======
-        <div style="text-align: center; padding: 14px 16px; border-radius: 12px; background: var(--green-soft); border: 1px solid #bdd9c8; margin-top: 6px;">
-            {logo_img_tag}
-            <div style="font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: 0.5px;">TallyFlow <span style="font-size: 11px; background: var(--green); color: white; padding: 2px 8px; border-radius: 10px; vertical-align: middle; margin-left: 4px;">v1.0</span></div>
-            <div style="font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--green);">Developed by ThoorigAi</div>
-            <div style="font-size: 12px; font-style: italic; color: var(--muted); margin-top: 3px;">"Colour Your Future through Intelligent Automation"</div>
-            <div style="font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.4;">
->>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                 Enterprise-grade two-way synchronization between Excel spreadsheets and Tally Prime accounting software.
             </div>
         </div>
@@ -1096,7 +1083,6 @@ def show_bill_saved_dialog(info: dict):
 
     st.markdown(
         f"""
-<<<<<<< HEAD
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
                 <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--success); margin-bottom: 8px;">
                 ● Recorded in Tally Prime
@@ -1109,20 +1095,6 @@ def show_bill_saved_dialog(info: dict):
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: var(--text);">{i_name}</b></div>
                 <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: var(--text);">{grp}</b></div>
-=======
-        <div style="background: #ffffff; border: 1px solid var(--line); border-top: 3.5px solid var(--green); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(32, 43, 37, 0.08);">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--green); margin-bottom: 8px;">
-                ● Recorded in Tally Prime
-            </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 14px; color: var(--ink);">
-                {v_name}
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px;">
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill #:</span><br><b style="color: var(--ink);"><code>{b_ref}</code></b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Amount:</span><br><b style="color: var(--green); font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Item / Expense:</span><br><b style="color: var(--ink);">{i_name}</b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Category:</span><br><b style="color: var(--ink);">{grp}</b></div>
->>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
             </div>
         </div>
         """,
@@ -1144,13 +1116,8 @@ def show_payment_saved_dialog(info: dict):
 
     st.markdown(
         f"""
-<<<<<<< HEAD
         <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">
-=======
-        <div style="background: #ffffff; border: 1px solid var(--line); border-top: 3.5px solid var(--green); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(32, 43, 37, 0.08);">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--green); margin-bottom: 8px;">
->>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                 ● 100% Settled in Tally Prime
             </div>
             <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
@@ -1185,13 +1152,8 @@ with col_h1:
                     <div style="font-size: 24px; font-weight: 800; line-height: 1.2; color: var(--text);">
                         TallyFlow <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary-text); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); padding: 2px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px;">by ThoorigAi</span>
                     </div>
-<<<<<<< HEAD
                     <div style="font-size: 12.5px; color: var(--muted); margin-top: 3px;">
                         Smart Bill &amp; Payment Automation for Tally Prime &nbsp;&bull;&nbsp; <i>Colour Your Future</i>
-=======
-                    <div style="font-size: 12.5px; color: #64736a; margin-top: 3px;">
-                        Smart Bill &amp; Payment Automation for Tally Prime
->>>>>>> 27ea69467624b696252da4e88de8bc7aedeb3a50
                     </div>
                 </div>
             </div>
