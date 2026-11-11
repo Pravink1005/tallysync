@@ -1293,22 +1293,47 @@ def parse_date_to_sheet_and_str(date_val: date | datetime | str) -> tuple[str, s
     return sheet_name, date_str
 
 
+def sanitize_company_folder_name(company: str) -> str:
+    """Sanitize company name for use as a folder name on Windows/Linux."""
+    if not company or not company.strip():
+        return "Default_Company"
+    clean = re.sub(r'[\\/*?:"<>|]', "_", company.strip())
+    clean = clean.strip(". ")
+    return clean or "Default_Company"
+
+
+def get_company_excel_path(company: str | None = None, file_type: str = "bill") -> Path:
+    """Return company-specific Excel path (e.g. data/input/Demo_new/Bill_Entry.xlsx)."""
+    fname = "Bill_Entry.xlsx" if file_type.lower() == "bill" else "Payment_Entry.xlsx"
+    if company and company.strip():
+        c_folder = sanitize_company_folder_name(company)
+        return Path("data/input") / c_folder / fname
+    return Path("data/input") / fname
+
+
 def append_bill_to_excel(
     date_val: date | datetime | str,
     item_name: str,
     vendor_name: str,
     amount: float | Decimal,
-    file_path: str | Path = "data/input/Bill_Entry.xlsx",
+    file_path: str | Path | None = None,
+    company: str | None = None,
 ) -> dict:
     """Safely append a bill transaction to Bill_Entry.xlsx under its monthly worksheet.
     
+    If company is provided, saves to data/input/<company>/Bill_Entry.xlsx.
     If the worksheet for the month (e.g. 'Apr-2026') does not exist, it is created automatically!
     """
     import openpyxl
     from openpyxl.styles import Font
 
     sheet_name, date_str = parse_date_to_sheet_and_str(date_val)
-    f_path = Path(file_path)
+    if file_path is not None:
+        f_path = Path(file_path)
+    elif company:
+        f_path = get_company_excel_path(company, "bill")
+    else:
+        f_path = Path("data/input/Bill_Entry.xlsx")
     f_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not f_path.exists():
@@ -1377,17 +1402,24 @@ def append_payment_to_excel(
     vendor_name: str,
     bank_or_cash: str,
     amount: float | Decimal,
-    file_path: str | Path = "data/input/Payment_Entry.xlsx",
+    file_path: str | Path | None = None,
+    company: str | None = None,
 ) -> dict:
     """Safely append a payment transaction to Payment_Entry.xlsx under its monthly worksheet.
     
+    If company is provided, saves to data/input/<company>/Payment_Entry.xlsx.
     If the worksheet for the month (e.g. 'Apr-2026') does not exist, it is created automatically!
     """
     import openpyxl
     from openpyxl.styles import Font
 
     sheet_name, date_str = parse_date_to_sheet_and_str(date_val)
-    f_path = Path(file_path)
+    if file_path is not None:
+        f_path = Path(file_path)
+    elif company:
+        f_path = get_company_excel_path(company, "payment")
+    else:
+        f_path = Path("data/input/Payment_Entry.xlsx")
     f_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not f_path.exists():
