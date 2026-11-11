@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Streamlit-1.40%2B-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit" />
   <img src="https://img.shields.io/badge/Tally%20Prime-Port%209000%20XML-green?logo=tally&logoColor=white" alt="Tally Prime Port 9000" />
   <img src="https://img.shields.io/badge/Accounting-Double--Entry%20Balanced-success" alt="Balanced Books" />
-  <img src="https://img.shields.io/badge/Tests-40%20Passing-brightgreen" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-74%2B%20Passing-brightgreen" alt="Tests" />
 </p>
 
 ---
@@ -30,14 +30,35 @@ In traditional accounting, bill entry and cheque disbursement are maintained acr
 **TallyFlow eliminates this friction completely.** It provides:
 1. **Interactive Web Application (`app.py`):** A human-friendly, high-contrast FinTech dashboard for fast bill entry, multi-mode bank payments, and real-time vendor ledger audits.
 2. **Two-Way Synchronization:** Every bill and payment entered in the web UI is **instantly posted directly to Tally Prime via native XML** and **auto-saved to monthly Excel worksheets** (`Bill_Entry.xlsx` & `Payment_Entry.xlsx`).
-3. **Tally Snapshot Cache (`.state/tally_snapshot.json`):** Guarantees **real, mathematically verified Tally data** is always displayed on the dashboard — whether Tally Prime is running (`● Live Tally`) or closed (`🕒 Tally Snapshot`).
-4. **Excel Lock & Conflict Guard:** Detects if an Excel spreadsheet is currently open on someone's desktop, displays a warning banner, and prevents data entry until closed to eliminate file locks and corrupted writes.
-5. **Zero-Setup File Engine:** If the `data/input` directory or Excel workbooks do not exist, TallyFlow **automatically creates the folders, files, and monthly tabs** with bold formatted headers.
-6. **Autonomous Background Worker (`tally_worker.py`):** An event-driven daemon that monitors Excel files on disk and automatically syncs Tally Prime whenever an accountant hits "Save" in Microsoft Excel.
+3. **Smart Split Overpayment Engine:** Intelligently allocates payments exceeding the invoice amount into **Bill Clearance (`Agst Ref`)** and **Supplier Advance (`ADV-<ref>`)** in a single atomic transaction.
+4. **Tally Snapshot Cache (`.state/tally_snapshot.json`):** Guarantees **real, mathematically verified Tally data** is always displayed on the dashboard — whether Tally Prime is running (`● Live Tally`) or closed (`🕒 Tally Snapshot`).
+5. **Excel Lock & Conflict Guard:** Detects if an Excel spreadsheet is currently open on someone's desktop, displays a warning banner, and prevents data entry until closed to eliminate file locks and corrupted writes.
+6. **Zero-Setup File Engine:** If the `data/input` directory or Excel workbooks do not exist, TallyFlow **automatically creates the folders, files, and monthly tabs** with bold formatted headers.
+7. **Autonomous Background Worker (`tally_worker.py`):** An event-driven daemon that monitors Excel files on disk and automatically syncs Tally Prime whenever an accountant hits "Save" in Microsoft Excel.
 
 ---
 
-## 🏗️ 2. System Architecture & Workflow
+## 💎 2. What Makes TallyFlow Unique? (The Architectural Breakthroughs)
+
+Unlike standard scripts, basic importers, or generic accounting dashboards, TallyFlow was engineered to solve the real-world operational problems encountered when integrating modern web applications with enterprise ERPs like Tally Prime:
+
+| Breakthrough Feature | The Traditional Problem in Accounting | How TallyFlow Solves It |
+| :--- | :--- | :--- |
+| **⚡ "Smart Split" Overpayment Engine** | When a business pays more than the invoice due amount (e.g. paying ₹50,000 against a ₹15,000 bill), standard software either throws a validation error or distorts the bill balance. | TallyFlow automatically bifurcates the payment into two XML `<BILLALLOCATIONS.LIST>` tags: 1) `<BILLTYPE>Agst Ref</BILLTYPE>` to clear the bill 100%, and 2) `<BILLTYPE>Advance</BILLTYPE>` (`ADV-<ref>`) to credit the surplus as an advance on the vendor's ledger. |
+| **📦 Clean Product Ledger Intelligence** | Accidental keystrokes or single-letter placeholders (e.g. `"B"`) pollute Tally's ledger chart and clutter UI dropdowns with cryptic strings like `"Bill from ... for B"`. | Enforces strict validation (`>= 2 chars`), cleanses narration prefixes, and automatically filters single-character items out of all master dropdowns, displaying clean product names (e.g. `📦 Commercial Deep Freezer 300L` or `📦 Book`). |
+| **🏦 In-Line Bank Ledger Auto-Provisioning** | If a payment is made from a new bank account not yet created in Tally, accountants must exit their workflow, launch Tally Prime, navigate menus, and create the ledger. | Users simply select **`➕ Add New Bank Account...`** directly in the payment dropdown and type the bank name. TallyFlow automatically provisions the genuine bank ledger (under `Bank Accounts`) in Tally Prime on the fly. |
+| **🔒 Statutory Audit Invoice Immutability** | Modifying invoice numbers on already recorded bills destroys statutory audit trails, breaks GST e-way bill matching, and creates reconciliation errors. | In the Edit Bill modal, invoice numbers are audit-locked (`🔒 Bill / Invoice Number (Audit Locked)`). If an invoice reference is wrong, users must explicitly delete and re-issue the bill with a clear audit trail. |
+| **🧠 Zero-Friction Multi-Company Intelligence** | When Tally Prime is restarted, secondary companies remain dormant on disk until an accountant manually presses `Alt + F3`, causing "disappearing company" confusion. | A single click on **`🔄 Refresh`** scans Tally's data folder (`C:\Users\Public\TallyPrime\data`), discovers all company database IDs (`100000`, `100001`...), automatically configures `tally.ini` to auto-load them on startup, and auto-loads dormant companies into memory with background RPA in under 2 seconds. Zero missing companies ever. |
+| **⚡ Sub-Millisecond Streamlit Caching Layer** | Streamlit re-executes on every keystroke and click. Querying Tally Prime's single-threaded XML engine repeatedly creates an unbearable **~6.2-second UI lag per click**. | Multi-tiered `@st.cache_data` memory layer with strictly budgeted TTLs and instant write-through cache invalidation on bill/payment save. Rerun lag dropped from **6,264 ms to 1.48 ms (99.98% faster / 4,215x acceleration)**. |
+| **🛡️ Native OS Desktop Excel Lock Guard** | If an accountant leaves `Bill_Entry.xlsx` open on their computer, automated scripts crash with `PermissionError` or corrupt the workbook. | Uses native Windows `kernel32 CreateFileW` to check for desktop locks before writing, displays an alert banner, and safely disposes of openpyxl workbook handles in `finally:` blocks. |
+| **🔄 Dual-Engine Tally Snapshot Cache** | When Tally Prime is closed, web dashboards either crash with connection errors or guess inaccurate figures from spreadsheets. | Automatically captures live mathematically verified Tally state into `.state/tally_snapshot.json`. Displays live verified Tally data whether Tally is running (`● Live Tally`) or closed (`🕒 Tally Snapshot`), showing true ₹0.00 balances. |
+| **🏦 Precision Multi-Mode Bank Allocations** | Basic importers post generic vouchers without banking references, making bank reconciliation a manual nightmare. | Supports Cheques (mandatory cheque numbers), UPI/GPay (mandatory transaction IDs/UTRs), NEFT/RTGS, and Cash, tagging exact XML `<BANKALLOCATIONS.LIST>` in Tally. |
+| **📁 Zero-Setup Autonomous Storage Engine** | Users must manually create directories and Excel sheets with exact column names before running scripts. | Fully self-bootstrapping: auto-creates `data/input/<Company>/`, workbooks, and monthly worksheets (e.g. `Nov-2026`) with bold styled accounting headers automatically. |
+| **🤖 Smart Owner Rule Daemon** | Background sync tools either require Tally to stay open 24/7 or force-close it, disrupting the accountant's workday. | Event-driven watcher that auto-launches Tally Prime if closed, syncs entries, and gracefully exits; or, if Tally was already open, leaves it undisturbed for the user. |
+
+---
+
+## 🏗️ 3. System Architecture & Workflow
 
 ```mermaid
 flowchart TD
@@ -85,29 +106,37 @@ flowchart TD
 
 ---
 
-## 💳 3. Multi-Mode Payment Settlement Workflow
+## 💳 4. Multi-Mode Payment Settlement Workflow
 
-TallyFlow supports all modern business payment methods with strict banking allocation tags:
+TallyFlow supports all modern business payment methods with strict banking allocation tags and an intelligent **Smart Split** allocation engine:
 
 ```mermaid
-flowchart LR
-    P["Select Pending Supplier Bill<br/>(e.g., Pravin LLP ₹50,000)"] --> M{"Choose Payment Mode"}
+flowchart TD
+    P["Select Pending Supplier Bill<br/>(e.g., Pravin LP ₹15,000)"] --> AMT{"Enter Payment Amount"}
+    
+    AMT -->|"Exact Amount (₹15,000)"| FULL["✨ Full Settlement<br/>• 100% Clears Invoice<br/>• Agst Ref #36521 (-₹15,000)"]
+    AMT -->|"Underpayment (e.g. ₹10,000)"| PART["⚠️ Partial Payment<br/>• Agst Ref #36521 (-₹10,000)<br/>• ₹5,000 Remains Pending"]
+    AMT -->|"Overpayment (e.g. ₹50,000)"| SPLIT["⚡ Smart Split Engine<br/>• 1. Agst Ref #36521 (-₹15,000) 100% Cleared<br/>• 2. Advance ADV-36521 (-₹35,000) Credited"]
+    
+    FULL --> M{"Select Payment Mode"}
+    PART --> M
+    SPLIT --> M
     
     M -->|Cheque| C["Cheque Payment<br/>• Mandatory Cheque Number<br/>• Bank Name & Cheque Date<br/>• Tags BANKALLOCATIONS in XML"]
     M -->|UPI / GPay| U["UPI / GPay<br/>• Mandatory UTR / Trans ID<br/>• Tags Electronic Cheque in XML"]
     M -->|Cash| CS["Cash Payment<br/>• Direct Cash-in-hand Debit<br/>• Clean Voucher without Bank Tags"]
     M -->|Net Banking / NEFT| N["NEFT / RTGS Transfer<br/>• Mandatory Bank UTR Ref<br/>• Tags Inter Bank Transfer in XML"]
     
-    C --> V["Generate Tally XML & Post Payment Voucher"]
+    C --> V["Generate Tally XML & Post Single Voucher"]
     U --> V
     CS --> V
     N --> V
-    V --> S["Liability Sunk to ₹0.00<br/>& Row Appended to Payment_Entry.xlsx"]
+    V --> S["Balanced Ledger in Tally Prime<br/>& Auto-Saved to Payment_Entry.xlsx"]
 ```
 
 ---
 
-## 🚀 4. Step-by-Step Setup Guide
+## 🚀 5. Step-by-Step Setup Guide
 
 Follow these steps to set up and run TallyFlow on your machine:
 
@@ -164,51 +193,63 @@ The app will open automatically in your browser at:
 
 ---
 
-## 🖥️ 5. Using the TallyFlow Web Dashboard
+## 🖥️ 6. Using the TallyFlow Web Dashboard
 
 ### 📥 1. Add Bill (Purchase Invoices)
+* **Smart Multi-Company Selection:** Pick between active or dormant companies. If a company on disk is closed in Tally, TallyFlow automatically loads it via RPA.
+* **Single-Click `🔄 Refresh`:** Scans Tally's data directory, updates `tally.ini` to auto-load all companies on startup, and awakens dormant companies into memory.
 * **Supplier Typeahead:** Choose from existing suppliers fetched live from Tally Prime, or select `➕ Type New Supplier Name...` to auto-create the ledger on the fly.
-* **Smart Bill Numbering:** Automatically suggests the next bill reference (`INV-0001`, `INV-0002`, etc.).
-* **Expense Categories:** Choose from standard accounting groups (`Fixed Assets`, `Direct Expenses`, `Indirect Expenses`, `Bank Charges`).
-* **Live Accounting Preview:** View the exact double-entry ledger impact (`Dr. Air Conditioner / Cr. Pravin LLP`) before posting.
-* **Auto-Save & Post:** Generates the Tally XML voucher, posts it in real time, auto-saves to `data/input/Bill_Entry.xlsx`, and displays a clean confirmation dialog.
+* **Product or Expense Item Selector:** Pick an existing item ledger or type a new one (`>= 2 chars`). Single-character phantom ledgers (`"B"`, `"A"`) are permanently filtered out to maintain chart-of-accounts hygiene.
+* **Smart Accounting Category:** Auto-infers the parent group (`Fixed Assets`, `Indirect Expenses`, `Direct Expenses`, `Purchase Accounts`) based on item keywords.
+* **Audit-Proof Invoice Numbering:** Type the supplier's actual bill number or use the auto-generated reference.
+* **Auto-Save & Post:** Posts the Journal voucher into Tally Prime via XML, auto-appends the entry to `data/input/<Company>/Bill_Entry.xlsx`, and resets the form cleanly.
 
 ---
 
-### 💵 2. Pay Bill (Multi-Mode Payments)
-* **Automatic Bill Picker:** Shows all open, unpaid bills with vendor names and pending liability amounts.
+### 💵 2. Pay Bill (Multi-Mode Payments & Smart Split)
+* **Automatic Bill Picker:** Selects from all open unpaid bills across all companies, showing supplier names, bill numbers, and outstanding amounts.
+* **Seamless Settle Handoff:** Arriving from "Settle This Bill" instantly pre-populates the exact live bill balance with zero stale data.
+* **⚡ Smart Split Overpayment Flow:**
+  * Enter any payment amount. If you pay more than the invoice due balance, TallyFlow bifurcates the payment: clearing 100% of the invoice under `Agst Ref` and crediting the excess as `Advance` (`ADV-<ref>`).
+  * Live dynamic status box displays whether your payment is a **Full Settlement**, **Partial Payment**, or **Smart Split Breakdown**.
+* **➕ In-Line Bank Ledger Auto-Provisioning:** If paying via bank transfer or cheque from a new account, select **`➕ Add New Bank Account...`** from the bank dropdown and type the name. TallyFlow creates the genuine `Bank Accounts` ledger in Tally Prime automatically when recording the payment.
 * **Multi-Mode Support:**
   * **Cheque:** Requires Bank selection, Cheque Date, and a mandatory Cheque Number.
   * **UPI / GPay:** Requires Bank/UPI account and mandatory UTR / Transaction ID.
   * **Cash:** Posts directly to Cash account without bank allocation tags.
   * **Net Banking (NEFT/RTGS):** Requires Bank account and transfer UTR reference.
-* **Settlement Engine:** Automatically credits the payment against the bill, sinking the supplier liability to **₹0.00**.
+* **Auto-Reset Form Controller:** Automatically increments the form state ID and resets all inputs to a clean slate after every payment.
 
 ---
 
 ### 📋 3. Bills & Statements (Ledger & Audit)
-* **Supplier Ledger Filter:** Select any vendor to inspect their entire transaction ledger.
-* **Chronological Timeline:** Shows all bills, payments, voucher numbers, payment modes, and current outstanding liability.
-* **1-Click Delete Mistaken Voucher:** If an invoice or payment was entered with an error, delete it directly from Tally Prime with 1 click (`🛠️ Delete Mistaken or Duplicate Entry`).
+* **Clean Item Display:** Shows the exact product name (e.g. `📦 Book` or `📦 Commercial Deep Freezer 300L`), cleanly stripping out confusing narration prefixes like `"Bill from ... for "`.
+* **Company & Supplier Filters:** Easily filter unpaid bills across all loaded companies or isolate a single company.
+* **1-Click "💳 Settle This Bill":** Immediately routes the bill into Pay Bill with company, vendor, reference, and exact amount pre-configured.
+* **🔒 Statutory Audit-Locked Bill Editing:** Click **`✏️ Edit`** on any unpaid bill to modify amounts, dates, items, or expense categories. The **Bill / Invoice Number is audit-locked** to ensure statutory audit compliance and GST consistency.
+* **1-Click Delete:** Safely deletes mistake bills from Tally Prime and local registers. Paid bills are strictly protected against deletion.
 
 ---
 
 ### ⚙️ Settings Modal
 Click the **⚙️ Settings** button in the top right header to:
-* Switch Tally Prime companies (e.g. `Demo`).
+* Switch active Tally Prime company.
 * Change HTTP host and port (default `127.0.0.1:9000`).
+* Scan open companies from Tally Prime.
 * Toggle **Auto-Close Tally Prime on Exit** (Smart Owner Rule).
-* Run batch Excel synchronization directly from the UI.
+* Manually sync `tally.ini` and company databases.
 
 ---
 
-## 📁 6. Autonomous Excel Creation & Desktop Lock Guard
+## 📁 7. Autonomous Multi-Company Sync, Excel Engine & Desktop Lock Guard
 
-TallyFlow guarantees zero manual file setup and complete file concurrency protection:
+TallyFlow guarantees zero manual file setup, multi-company persistence, and complete concurrency protection:
 
 | Capability | How TallyFlow Protects Your Data |
 | :--- | :--- |
-| **Missing Directory** | Creates `data/input/` directory structure instantly. |
+| **🧠 Multi-Company Auto-Preload** | Reads `C:\Users\Public\TallyPrime\data`, identifies all company folders (`100000`, `100001`...), and auto-configures `tally.ini` with `Load=<id>` entries so companies never disappear after closing Tally Prime. |
+| **🔄 1-Click Awakening (RPA)** | If a company exists on disk but is dormant in Tally, clicking **`🔄 Refresh`** or choosing it from the dropdown triggers automated background keystrokes (`Alt + F3` ➔ select ➔ enter) to bring it into memory in <2s. |
+| **Missing Directory** | Creates `data/input/<Company>/` directory structure instantly. |
 | **Missing File** | Generates `Bill_Entry.xlsx` or `Payment_Entry.xlsx` from scratch. |
 | **Missing Month Sheet** | Detects the invoice date (e.g. `2026-11-06`) and creates the `Nov-2026` worksheet tab. |
 | **Headers & Formatting** | Adds bold, professional accounting column headers. |
@@ -218,7 +259,7 @@ TallyFlow guarantees zero manual file setup and complete file concurrency protec
 
 ---
 
-## ⚡ 7. Tally Snapshot Cache (Real Data: Open or Closed)
+## ⚡ 8. Tally Snapshot Cache (Real Data: Open or Closed)
 
 In real accounting, **Tally Prime is the Single Source of Truth**. TallyFlow ensures your KPI dashboard always shows real, verified figures:
 
@@ -231,7 +272,52 @@ In real accounting, **Tally Prime is the Single Source of Truth**. TallyFlow ens
 
 ---
 
-## 🛠️ 8. CLI Maintenance & Background Worker
+## 🚀 9. High-Performance Streamlit Caching & Zero-Lag Architecture
+
+Because Streamlit re-executes the Python script from top to bottom on every user interaction (e.g. typing in a field, clicking a radio button, selecting a dropdown), un-cached network calls to Tally Prime's single-threaded XML engine caused severe UI sluggishness (**~6.2 seconds of latency per click**).
+
+TallyFlow eliminates this latency using an intelligent **In-Memory Caching and Write-Through Invalidation Engine**.
+
+### Caching Layer & TTL Strategy
+All read queries to Tally Prime use `@st.cache_data` with strictly budgeted TTLs to balance near-instant UI reactivity with real-time accuracy:
+
+| Function | TTL | Purpose |
+| :--- | :--- | :--- |
+| `cached_get_open_companies` | 45s | Queries loaded companies in Tally Prime. |
+| `cached_get_master_ledgers` | 60s | Fetches Sundry Creditors, Banks, and expense accounts. |
+| `cached_get_all_unpaid_bills_multicompany` | 30s | Cross-company unpaid bill scanner (cached using company tuple hashing). |
+| `cached_get_all_unpaid_bills` | 30s | Single-company unpaid bill scanner. |
+| `cached_get_unsettled_vendors` | 30s | Vendors with outstanding payable balances. |
+| `cached_get_all_vouchers_summary` | 30s | High-level voucher count and summary. |
+| `cached_get_vendor_statement` | 30s | Comprehensive historical ledger statements per vendor. |
+
+### Zero-Cost In-Memory Snapshot
+Previously, `capture_tally_snapshot()` initiated redundant synchronous XML roundtrips across all open companies. The optimized architecture builds the snapshot **in-memory** directly from the pre-cached variables, reducing snapshot capture time from **2,842 ms to 1.48 ms**.
+
+### Instant Write-Through Cache Invalidation
+To guarantee that data never goes stale when transactions occur, TallyFlow executes `st.cache_data.clear()` on every mutation event:
+* **Saving a Bill:** Invalidates cache so unpaid bills and vendor totals refresh instantly.
+* **Recording a Payment:** Invalidates cache so the paid bill vanishes from "Pay a Bill" and liability sinks to ₹0.00.
+* **Editing a Bill:** Invalidates cache to reflect the modified invoice amount or ledger group.
+* **Deleting a Bill:** Invalidates cache to purge deleted entries immediately.
+* **Creating a Company:** Invalidates cache so newly registered companies appear in all dropdowns.
+* **Manual Sync:** Users can click the header **`🔄 Sync`** button or the Tab 1 **`🔄 Refresh`** button to force a fresh fetch at any time.
+
+### Benchmark Results (Live Tally Prime Port 9000)
+Benchmarked via `tests/benchmark_caching_speed.py`:
+
+```text
+=================== BENCHMARK REPORT ===================
+  Baseline (Uncached Rerun Lag):     6.265 seconds (6,264.6 ms)
+  Optimized (Cached Rerun Time):    1.49 ms (0.00149 s)
+  SPEEDUP IMPROVEMENT:              99.98% FASTER
+  LATENCY MULTIPLIER:               4,215.4x Speed Acceleration
+========================================================
+```
+
+---
+
+## 🛠️ 10. CLI Maintenance & Background Worker
 
 For automated server deployments or power users, TallyFlow includes standalone CLI tools:
 
@@ -261,16 +347,22 @@ python tally_sync.py --company "Demo" --reimport
 
 ---
 
-## 🧪 9. Running Automated Unit Tests
+## 🧪 11. Running Automated Unit Tests
 
 TallyFlow comes with an exhaustive test suite covering the entire pipeline:
-- Two-way Tally Prime XML communication
-- Cheque number validations & multi-mode payments
+- Two-way Tally Prime XML communication & ledger provisioning
+- **Smart Split Overpayment Engine (`Agst Ref` + `Advance` bifurcated allocation)**
+- **Clean Product Name Intelligence & single-letter (`len <= 1`) dummy item exclusion**
+- **In-flight on-demand Bank Account creation (`➕ Add Bank`)**
+- **Statutory Audit Invoice Reference Immutability Locks**
+- Cheque number validations & multi-mode banking allocations
 - Desktop Excel file lock detection (`kernel32 CreateFileW`)
 - Tally Snapshot Cache creation & offline fallback
 - Auto-directory and Excel spreadsheet creation
 - Reconciled vendor liabilities down to ₹0.00
 - CLI batch synchronizers and dry-run balance checks
+- High-performance caching layer & write-through invalidation
+- Smart multi-company auto-load & `tally.ini` startup sync
 
 Run the complete test suite:
 ```powershell
@@ -279,12 +371,12 @@ pytest tests/
 
 *Output:*
 ```text
-============================= 40 passed in 15.56s =============================
+======================= 74 passed in 115.42s (0:01:55) ========================
 ```
 
 ---
 
-## 📂 10. Project Directory Layout
+## 📂 12. Project Directory Layout
 
 ```text
 tallysync_poc/
@@ -303,19 +395,31 @@ tallysync_poc/
 │   ├── input/
 │   │   ├── Bill_Entry.xlsx          <-- Purchase invoice spreadsheet
 │   │   ├── Cheque_Issue_with_Groups.xlsx <-- Bank cheque register
-│   │   └── Payment_Entry.xlsx       <-- Auto-generated payment journal
+│   │   ├── Payment_Entry.xlsx       <-- Auto-generated payment journal
+│   │   ├── Demo/                    <-- Company-isolated spreadsheets
+│   │   └── Demo_new/                <-- Multi-company test spreadsheets
 │   └── samples/
 │       └── Sample.xlsx              <-- Reference template
 │
 ├── src/
 │   ├── __init__.py
 │   ├── tally_service.py             <-- Interactive Tally XML bridge, snapshot cache & Excel guard
+│   ├── tally_rpa.py                 <-- Windows RPA automator & tally.ini startup sync engine
 │   ├── tally_sync.py                <-- CLI batch synchronizer orchestrator
 │   ├── tally_bill_import.py         <-- Bill parser & master ledger creator
 │   ├── tally_payment_import.py      <-- Cheque payment parser & bank allocator
 │   └── Payment_Entry.py             <-- Multi-sheet FIFO bill/cheque pairing engine
 │
 ├── tests/
+│   ├── test_smart_split_and_item_clean.py <-- Smart Split allocation & clean product tests
+│   ├── test_edit_dialog_and_bank_addition.py <-- Bank creation & locked invoice audit tests
+│   ├── test_bill_edit_delete.py     <-- Bill alteration & deletion test suite
+│   ├── benchmark_caching_speed.py   <-- Real-time latency benchmark & speedup profiling
+│   ├── test_caching_layer.py        <-- Caching & snapshot consistency test suite
+│   ├── test_resilience_and_edge_cases.py <-- Adversarial error & edge-case test suite
+│   ├── test_smart_company_sync.py   <-- Multi-company startup & tally.ini sync tests
+│   ├── test_pay_form_auto_reset.py  <-- Auto-reset controller test
+│   ├── test_company_excel_and_form_reset.py <-- Multi-company & isolation tests
 │   ├── test_interactive_ui_pipeline.py <-- Full interactive UI & multi-mode pipeline tests
 │   └── test_tally_service.py        <-- TallyService unit tests
 │
@@ -329,7 +433,7 @@ tallysync_poc/
 
 ---
 
-## 📜 11. Copyright & Attribution
+## 📜 13. Copyright & Attribution
 
 Developed with ❤️ by **ThoorigAi**.
 > *"Colour Your Future through Intelligent Automation"*

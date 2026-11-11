@@ -1004,20 +1004,70 @@ st.iframe(
     height=1,
 )
 
+# ==============================================================================
+# HIGH-PERFORMANCE STREAMLIT CACHING LAYER
+# ==============================================================================
+@st.cache_data(ttl=45, show_spinner=False)
+def cached_get_open_companies(host: str, port: int) -> list[str]:
+    """Cached loaded companies check from Tally Prime."""
+    return get_open_companies(host=host, port=port)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cached_get_master_ledgers(company: str, host: str, port: int) -> dict:
+    """Cached master ledgers (vendors, items, banks) from Tally Prime."""
+    return get_master_ledgers(company=company, host=host, port=port)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_get_all_unpaid_bills_multicompany(comps_tuple: tuple[str, ...], host: str, port: int) -> list[dict]:
+    """Cached multicompany unpaid bills scan."""
+    return get_all_unpaid_bills_multicompany(list(comps_tuple), host=host, port=port)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_get_all_unpaid_bills(company: str, host: str, port: int) -> list[dict]:
+    """Cached single-company unpaid bills."""
+    return get_all_unpaid_bills(company=company, host=host, port=port)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_get_unsettled_vendors(company: str, host: str, port: int) -> list[dict]:
+    """Cached unsettled vendor list."""
+    return get_unsettled_vendors(company=company, host=host, port=port)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_get_all_vouchers_summary(company: str, host: str, port: int) -> dict:
+    """Cached high-level voucher count."""
+    return get_all_vouchers_summary(company=company, host=host, port=port)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_get_vendor_statement(company: str, vendor: str, host: str, port: int) -> dict:
+    """Cached statement and ledger history for vendor."""
+    return get_vendor_statement(company=company, vendor_name=vendor, host=host, port=port)
+
+
 # Session State
 if "host" not in st.session_state:
     st.session_state.host = "127.0.0.1"
 if "port" not in st.session_state:
     st.session_state.port = 9000
 
-# Discover loaded companies from Tally Prime
-open_comps = get_open_companies(host=st.session_state.host, port=st.session_state.port)
+# Discover loaded companies from Tally Prime (Cached)
+open_comps = cached_get_open_companies(host=st.session_state.host, port=st.session_state.port)
 if "known_companies" not in st.session_state:
-    st.session_state.known_companies = list(open_comps) if open_comps else ["Demo", "ThoorigAi"]
+    st.session_state.known_companies = list(open_comps) if open_comps else ["Demo"]
 else:
     for oc in open_comps:
         if oc not in st.session_state.known_companies:
             st.session_state.known_companies.append(oc)
+
+# Auto-discover local multi-company input folders on disk
+for p in Path("data/input").glob("*"):
+    if p.is_dir() and p.name not in ["samples", "output"] and p.name not in st.session_state.known_companies:
+        st.session_state.known_companies.append(p.name)
 
 if "company" not in st.session_state or not st.session_state.company:
     st.session_state.company = st.session_state.known_companies[0] if st.session_state.known_companies else "Demo"
@@ -1035,13 +1085,14 @@ if "auto_close_tally" not in st.session_state:
 
 # Check Tally Status
 is_online = check_tally_online(host=st.session_state.host, port=st.session_state.port)
-# Safety Guard: Ensure st.session_state.company is a verified loaded company
-if is_online and open_comps and st.session_state.company not in open_comps:
-    st.session_state.company = open_comps[0]
 
-masters = get_master_ledgers(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
-unpaid_bills = get_all_unpaid_bills_multicompany(open_comps, host=st.session_state.host, port=st.session_state.port) if open_comps else get_all_unpaid_bills(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
-unsettled_vendors = get_unsettled_vendors(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+masters = cached_get_master_ledgers(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+unpaid_bills = (
+    cached_get_all_unpaid_bills_multicompany(tuple(open_comps), host=st.session_state.host, port=st.session_state.port)
+    if open_comps
+    else cached_get_all_unpaid_bills(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+)
+unsettled_vendors = cached_get_unsettled_vendors(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
 
 # Settings Dialog (Top-Right Header Modal)
 @st.dialog("⚙️ System & Connection Settings")
@@ -1060,6 +1111,7 @@ def open_settings_dialog():
         new_port = st.number_input("Tally Port", value=int(st.session_state.port), step=1)
 
     if st.button("🔄 Scan Open Companies from Tally Prime", use_container_width=True):
+        st.cache_data.clear()
         scanned = get_open_companies(host=st.session_state.host, port=int(new_port))
         for sc in scanned:
             if sc not in st.session_state.known_companies:
@@ -1078,6 +1130,7 @@ def open_settings_dialog():
         if st.button("⏹️ Close Tally Prime Now", type="secondary", use_container_width=True):
             with st.spinner("Closing Tally Prime process..."):
                 stop_tally_prime()
+                st.cache_data.clear()
                 st.session_state.app_launched_tally = False
                 st.rerun()
 
@@ -1093,6 +1146,7 @@ def open_settings_dialog():
             st.session_state.host = new_host.strip() or "127.0.0.1"
             st.session_state.port = int(new_port)
             st.session_state.auto_close_tally = auto_close_val
+            st.cache_data.clear()
             st.rerun()
     with col_save2:
         if st.button("✖ Close", use_container_width=True):
@@ -1165,26 +1219,35 @@ def show_payment_saved_dialog(info: dict):
     mode = info.get("mode", "")
     acct = info.get("account", "")
     comp = info.get("company", st.session_state.company)
+    adv_amt = float(info.get("advance_amount") or 0.0)
+    cleared_amt = float(info.get("bill_cleared_amount") or amt or 0.0)
 
-    st.markdown(
-        f"""
-        <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">
-                ● 100% Settled in Tally Prime ({comp})
-            </div>
-            <div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">
-                {v_name}
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid Amount:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Payment Mode:</span><br><b style="color: var(--text);">{mode}</b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid From:</span><br><b style="color: var(--text);">{acct}</b></div>
-                <div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: var(--text);"><code>{b_ref or 'General'}</code></b></div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    split_html = ""
+    if adv_amt > 0:
+        header_text = f"🌟 Smart Split Payment Applied ({comp})"
+        split_html = (
+            f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: var(--success); font-size: 14px;">#{b_ref} (₹{cleared_amt:,.2f})</b></div>'
+            f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Advance Credited:</span><br><b style="color: var(--primary); font-size: 14px;">₹ {adv_amt:,.2f}</b></div>'
+        )
+    else:
+        header_text = f"● Settled in Tally Prime ({comp})"
+        split_html = (
+            f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Bill Cleared:</span><br><b style="color: var(--text);"><code>{b_ref or "General"}</code></b></div>'
+            f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Payment Mode:</span><br><b style="color: var(--text);">{mode}</b></div>'
+        )
+
+    card_html = (
+        f'<div style="background: var(--surface); border: 1px solid var(--border); border-top: 3.5px solid var(--success); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 10px 25px rgba(var(--shadow-rgb), 0.4);">'
+        f'<div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--success); margin-bottom: 8px;">{header_text}</div>'
+        f'<div style="font-size: 22px; font-weight: 800; letter-spacing: 0; margin-bottom: 16px; color: var(--text);">{v_name}</div>'
+        f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">'
+        f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Total Paid:</span><br><b style="color: var(--success); font-size: 17px;">₹ {amt:,.2f}</b></div>'
+        f'<div><span style="color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0;">Paid From:</span><br><b style="color: var(--text);">{acct}</b></div>'
+        f'{split_html}'
+        f'</div>'
+        f'</div>'
     )
+    st.markdown(card_html, unsafe_allow_html=True)
 
     if st.button("✔ Done", type="primary", use_container_width=True):
         st.session_state.target_tab = "💵 2. Pay Bill"
@@ -1232,6 +1295,7 @@ def show_create_company_dialog():
                 if success:
                     st.success(f"✅ {msg}")
                     st.session_state.company = new_comp_name.strip()
+                    st.cache_data.clear()
                     time.sleep(1.2)
                     st.rerun()
                 else:
@@ -1275,12 +1339,45 @@ def show_delete_bill_dialog(bill: dict):
                 )
                 if success:
                     st.success(f"✅ {msg}")
+                    st.cache_data.clear()
                     time.sleep(1.0)
                     st.rerun()
                 else:
                     st.error(f"❌ {msg}")
     with col_d2:
         if st.button("Cancel", use_container_width=True, key=f"dlg_del_cancel_{b_ref}"):
+            st.rerun()
+
+
+@st.dialog("🏦 Add New Bank Account to Tally Prime")
+def show_create_bank_dialog(company: str):
+    st.markdown(
+        f"""
+        <div style="font-size: 13px; color: var(--muted); margin-bottom: 14px;">
+            Creates a genuine Bank Ledger under <b>'Bank Accounts'</b> directly inside company <b style="color: var(--primary);">{company}</b> in Tally Prime.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+    new_b_name = st.text_input("Bank Name *", placeholder="e.g. State Bank of India (SBI)", key="dlg_new_bank_name")
+    st.write("")
+    col_sb1, col_sb2 = st.columns(2)
+    with col_sb1:
+        if st.button("💾 Create Bank in Tally", type="primary", use_container_width=True, key="dlg_btn_create_bank"):
+            if not new_b_name.strip():
+                st.error("Please enter a valid Bank Name.")
+            else:
+                with st.spinner(f"Creating '{new_b_name.strip()}' in Tally Prime..."):
+                    res = ensure_master_ledger(company, new_b_name.strip(), "Bank Accounts", host=st.session_state.host, port=st.session_state.port)
+                    if res.get("success") or res.get("errors") == 0:
+                        st.success(f"✅ Bank Account '{new_b_name.strip()}' created successfully in Tally Prime!")
+                        st.cache_data.clear()
+                        time.sleep(1.0)
+                        st.rerun()
+                    else:
+                        st.error(f"❌ Failed to create bank in Tally: {res.get('line_error') or res.get('raw')}")
+    with col_sb2:
+        if st.button("Cancel", use_container_width=True, key="dlg_btn_cancel_bank"):
             st.rerun()
 
 
@@ -1292,7 +1389,23 @@ def show_edit_bill_dialog(bill: dict):
     comp = bill.get("company", st.session_state.company)
     vch_no = bill.get("voucher_no", b_ref)
     vch_date = bill.get("date", "")
-    curr_item = bill.get("item", "Goods/Services")
+    raw_item = bill.get("item", "Goods/Services")
+
+    # Smart parse clean item name from narration if needed
+    clean_item = raw_item
+    if " for " in raw_item:
+        part = raw_item.split(" for ")[1]
+        if " [Inv:" in part:
+            clean_item = part.split(" [Inv:")[0].strip()
+        elif " [" in part:
+            clean_item = part.split(" [")[0].strip()
+        else:
+            clean_item = part.strip()
+    elif raw_item.startswith("Bill from "):
+        clean_item = raw_item.replace("Bill from ", "").strip()
+
+    if len(clean_item) <= 1 or clean_item.lower() in ["b", "a", "c", "x", "y", "z"]:
+        clean_item = ""
 
     st.markdown(
         f"""
@@ -1303,7 +1416,7 @@ def show_edit_bill_dialog(bill: dict):
         unsafe_allow_html=True
     )
 
-    masters = get_master_ledgers(comp, host=st.session_state.host, port=st.session_state.port)
+    masters = cached_get_master_ledgers(comp, host=st.session_state.host, port=st.session_state.port)
     vendor_list = masters.get("vendors", [])
     if v_name not in vendor_list:
         vendor_list = [v_name] + vendor_list
@@ -1311,17 +1424,62 @@ def show_edit_bill_dialog(bill: dict):
 
     e_vendor = st.selectbox("Supplier / Vendor Name", options=vendor_list, index=v_idx, key=f"e_v_{b_ref}")
 
+    # Build Product / Expense options matching Tab 1 (clean & exclude single-character dummy items)
+    item_list = [itm for itm in masters.get("items", []) if len(itm) > 1 and itm.lower() not in ["b", "a", "c", "x", "y", "z"]]
+    if clean_item and clean_item not in item_list:
+        item_list = [clean_item] + item_list
+    dropdown_items = ["-- Select Product / Expense --"] + item_list + ["➕ Type New Product / Expense..."]
+    def_item_idx = dropdown_items.index(clean_item) if clean_item in dropdown_items else 0
+
     c1, c2 = st.columns(2)
     with c1:
         e_amt = st.number_input("Bill Amount (₹) *", value=b_amt, min_value=0.01, step=500.0, format="%.2f", key=f"e_amt_{b_ref}")
-        e_item = st.text_input("Product / Expense Item", value=curr_item, key=f"e_itm_{b_ref}")
+
+        # Product / Expense Item Selector Dropdown
+        e_i_choice = st.selectbox(
+            "📦 Product or Expense Item *",
+            options=dropdown_items,
+            index=def_item_idx,
+            key=f"e_i_choice_{b_ref}",
+            help="Choose an existing product/expense ledger from Tally Prime, or type a new one."
+        )
+        if e_i_choice == "➕ Type New Product / Expense...":
+            e_item = st.text_input("New Product / Expense Name *", placeholder="e.g. Commercial Deep Freezer 300L", key=f"e_i_custom_{b_ref}").strip()
+        elif e_i_choice != "-- Select Product / Expense --":
+            e_item = e_i_choice
+        else:
+            e_item = ""
+
+        # Accounting Category / Group
+        cat_options = STANDARD_ITEM_GROUPS + ["➕ Type Group / Category..."]
+        e_g_choice = st.selectbox(
+            "🏷️ Accounting Group / Category",
+            options=cat_options,
+            index=0,
+            key=f"e_g_choice_{b_ref}",
+            help="Tally accounting parent group for this expense or asset."
+        )
+        if e_g_choice == "➕ Type Group / Category...":
+            e_cat = st.text_input("Custom Group Name *", placeholder="e.g. Office Equipment", key=f"e_g_custom_{b_ref}").strip()
+        else:
+            e_cat = e_g_choice
+
     with c2:
         try:
             parsed_dt = datetime.strptime(vch_date.replace("-", "").replace("/", ""), "%Y%m%d").date()
         except Exception:
             parsed_dt = date.today()
         e_date = st.date_input("Bill Date", value=parsed_dt, key=f"e_dt_{b_ref}")
-        e_ref = st.text_input("Bill / Invoice Number", value=b_ref, key=f"e_ref_{b_ref}")
+
+        # Choice 2: Read-Only (Locked) Bill / Invoice Number for Audit Integrity
+        st.text_input(
+            "🔒 Bill / Invoice Number (Audit Locked)",
+            value=b_ref,
+            disabled=True,
+            key=f"e_ref_disp_{b_ref}",
+            help="To preserve statutory audit integrity in Tally Prime, the invoice reference is locked once created. If the invoice number is incorrect, click Delete and create a new bill."
+        )
+        e_ref = b_ref
 
     st.write("")
     col_s1, col_s2 = st.columns(2)
@@ -1329,6 +1487,10 @@ def show_edit_bill_dialog(bill: dict):
         if st.button("💾 Save Changes to Tally", type="primary", use_container_width=True, key=f"dlg_edit_save_{b_ref}"):
             if e_amt <= 0:
                 st.error("Amount must be greater than zero.")
+            elif not e_item or len(e_item.strip()) < 2:
+                st.error("Please enter or select a valid Product or Expense Item (at least 2 characters).")
+            elif e_g_choice == "➕ Type Group / Category..." and not e_cat:
+                st.error("Please enter a valid Group / Category Name.")
             else:
                 with st.spinner("Updating bill in Tally Prime..."):
                     success, msg = update_bill_record(
@@ -1338,7 +1500,7 @@ def show_edit_bill_dialog(bill: dict):
                         old_vch_no=vch_no,
                         new_vendor=e_vendor,
                         new_item=e_item,
-                        new_category="Purchase Accounts",
+                        new_category=e_cat or "Purchase Accounts",
                         new_amount=e_amt,
                         new_date=e_date.strftime("%Y%m%d"),
                         new_bill_ref=e_ref,
@@ -1347,6 +1509,7 @@ def show_edit_bill_dialog(bill: dict):
                     )
                     if success:
                         st.success(f"✅ {msg}")
+                        st.cache_data.clear()
                         time.sleep(1.0)
                         st.rerun()
                     else:
@@ -1383,7 +1546,7 @@ with col_h1:
 
 with col_h2:
     if is_online:
-        col_c1, col_c2, col_c3 = st.columns([4, 3, 3])
+        col_c1, col_c2, col_c3, col_c4 = st.columns([3.5, 2.2, 2.1, 2.2])
         with col_c1:
             st.markdown(
                 f'<div style="text-align: right; margin-top: 6px;">'
@@ -1392,12 +1555,19 @@ with col_h2:
                 unsafe_allow_html=True,
             )
         with col_c2:
-            if st.button("⏹️ Close Tally", help="Gracefully close Tally Prime (Owner Rule)", use_container_width=True):
+            if st.button("🔄 Sync", help="Clear cache, sync company config, and fetch fresh live data from Tally Prime", use_container_width=True):
+                from src.tally_rpa import sync_tally_ini_companies
+                sync_tally_ini_companies()
+                st.cache_data.clear()
+                st.rerun()
+        with col_c3:
+            if st.button("⏹️ Close", help="Gracefully close Tally Prime (Owner Rule)", use_container_width=True):
                 with st.spinner("Closing Tally Prime..."):
                     stop_tally_prime()
+                    st.cache_data.clear()
                     st.session_state.app_launched_tally = False
                     st.rerun()
-        with col_c3:
+        with col_c4:
             if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                 open_settings_dialog()
     else:
@@ -1415,9 +1585,7 @@ with col_h2:
 
 # Dual-Engine KPI Summary Bar (Live Tally when Online, Tally Snapshot Cache when Offline)
 if is_online:
-    # Auto-update the live snapshot cache
-    capture_tally_snapshot(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
-    vch_summary = get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
+    vch_summary = cached_get_all_vouchers_summary(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
     total_vchs = vch_summary.get("total_vouchers", 0)
     unpaid_count = len(unpaid_bills)
     tot_unpaid_val = sum(b.get("amount", 0.0) for b in unpaid_bills)
@@ -1434,6 +1602,22 @@ if is_online:
     source_badge = "● Live Tally"
     source_badge_color = "var(--success)"
     settled_color = "var(--success)"
+
+    # Fast in-memory snapshot update (ZERO duplicate HTTP calls!)
+    now_dt = datetime.now()
+    save_tally_snapshot({
+        "timestamp": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        "formatted_time": now_dt.strftime("%I:%M %p"),
+        "company": st.session_state.company,
+        "total_vouchers": total_vchs,
+        "unpaid_count": unpaid_count,
+        "tot_unpaid_val": float(tot_unpaid_val),
+        "settled_vendors_count": settled_vendors_count,
+        "unsettled_vendors": unsettled_vendors,
+        "vendors": masters.get("vendors", []),
+        "unpaid_bills": unpaid_bills,
+        "source": "Tally Snapshot",
+    })
 else:
     # Check if Tally Snapshot Cache exists (Single Source of Truth)
     snap = get_tally_snapshot()
@@ -1555,6 +1739,9 @@ if st.session_state.get("target_tab"):
     st.session_state.active_main_tab = st.session_state.target_tab
     st.session_state.target_tab = None
     st.session_state.tab_nav_key += 1
+    if st.session_state.get("pay_target_ref"):
+        fid = st.session_state.get("pay_form_id", 0)
+        st.session_state[f"p_chosen_ref_{fid}"] = str(st.session_state.pay_target_ref).strip()
 
 tab_new_bill, tab_pay_bill, tab_overview = st.tabs(
     TAB_OPTIONS,
@@ -1575,14 +1762,17 @@ with tab_new_bill:
         st.session_state.excel_locked_warning = None
 
     with st.container(border=True):
-        # Target Company Selector for Bill Entry (Auto-detected from open companies in Tally Prime)
+        # Target Company Selector for Bill Entry (Auto-detected from open & disk companies in Tally Prime)
         col_comp_1, col_comp_add, col_comp_2 = st.columns([3, 1.2, 0.8])
         with col_comp_1:
-            open_comps = get_open_companies(st.session_state.host, st.session_state.port)
-            curr_b_idx = open_comps.index(st.session_state.company) if st.session_state.company in open_comps else 0
+            open_comps = cached_get_open_companies(st.session_state.host, st.session_state.port)
+            available_comps = sorted(list(set(open_comps) | set(st.session_state.get("known_companies", []))))
+            if not available_comps:
+                available_comps = ["Demo"]
+            curr_b_idx = available_comps.index(st.session_state.company) if st.session_state.company in available_comps else 0
             selected_bill_comp = st.selectbox(
                 "🏢 Target Company (Recording in Tally)",
-                options=open_comps,
+                options=available_comps,
                 index=curr_b_idx,
                 key="bill_target_comp_select",
                 help="Select which company in Tally Prime this supplier bill belongs to."
@@ -1596,7 +1786,10 @@ with tab_new_bill:
                 show_create_company_dialog()
         with col_comp_2:
             st.write("")
-            if st.button("🔄 Refresh", help="Check Tally Prime for newly opened companies", use_container_width=True, key="btn_refresh_comps_bill"):
+            if st.button("🔄 Refresh", help="Sync tally.ini company config, clear cache, and refresh", use_container_width=True, key="btn_refresh_comps_bill"):
+                from src.tally_rpa import sync_tally_ini_companies
+                sync_tally_ini_companies()
+                st.cache_data.clear()
                 st.rerun()
 
         st.divider()
@@ -1637,7 +1830,8 @@ with tab_new_bill:
                 v_name = ""
 
         with col_r2_2:
-            item_list = ["-- Select Product / Expense --"] + masters.get("items", []) + ["➕ Type New Product / Expense..."]
+            raw_items = [itm for itm in masters.get("items", []) if len(itm) > 1 and itm.lower() not in ["b", "a", "c", "x", "y", "z"]]
+            item_list = ["-- Select Product / Expense --"] + raw_items + ["➕ Type New Product / Expense..."]
             i_choice = st.selectbox(
                 "📦 Product or Expense Item *",
                 options=item_list,
@@ -1716,13 +1910,26 @@ with tab_new_bill:
                 unsafe_allow_html=True,
             )
 
+        comp_not_open = bool(is_online and open_comps and st.session_state.company not in open_comps)
+        if comp_not_open:
+            st.markdown(
+                f"""
+                <div style="background: color-mix(in srgb, var(--warning) 15%, transparent); border: 1px solid var(--warning); border-radius: 8px; padding: 14px; margin-bottom: 16px; color: var(--warning); font-size: 13.5px; font-weight: 500;">
+                    ⚠️ <b>Company not loaded in Tally Prime:</b> '<b>{st.session_state.company}</b>' exists on disk but is not currently open in Tally Prime (Open: <code>{', '.join(open_comps)}</code>). Please press <b>Alt + F3</b> in Tally Prime to select '<b>{st.session_state.company}</b>' so transactions can sync.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
         if st.button(f"💾 Save Bill to {st.session_state.company}", type="primary", use_container_width=True, key=f"b_save_btn_{st.session_state.bill_form_id}"):
-            if is_excel_file_locked(comp_bill_file):
+            if comp_not_open:
+                st.error(f"🚫 **Company Not Open in Tally Prime:** '{st.session_state.company}' is currently not open in Tally Prime. Please press Alt + F3 in Tally Prime to select '{st.session_state.company}' first, then click Save.")
+            elif is_excel_file_locked(comp_bill_file):
                 st.error(f"🚫 **Cannot Add Bill:** `{comp_bill_file.as_posix()}` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then click Save.")
             elif not v_name:
                 st.error("Please enter or select a Supplier Name.")
-            elif not i_name:
-                st.error("Please specify what was purchased (Item/Expense).")
+            elif not i_name or len(i_name.strip()) < 2:
+                st.error("Please specify a valid Product or Expense Item (at least 2 characters).")
             elif g_choice == "➕ Type Group / Category..." and not custom_grp.strip():
                 st.error("Please enter a valid Group / Category Name.")
             elif bill_amt is None or bill_amt <= 0:
@@ -1773,6 +1980,8 @@ with tab_new_bill:
                         # AUTO-CLEAR FORM: Increment bill_form_id so form is 100% blank on next render!
                         st.session_state.bill_form_id += 1
 
+                        st.cache_data.clear()
+
                         if st.session_state.get("auto_close_tally") and st.session_state.get("app_launched_tally"):
                             stop_tally_prime()
                             st.session_state.app_launched_tally = False
@@ -1812,13 +2021,21 @@ with tab_pay_bill:
                     if r.lower() == tgt_ref:
                         def_idx = idx
                         break
+                # Synchronize widget session state so selectbox and amount don't use old cached values
+                st.session_state[f"p_chosen_ref_{st.session_state.pay_form_id}"] = unique_refs[def_idx]
+                if unique_refs[def_idx] in ref_to_bill:
+                    match_amt = float(ref_to_bill[unique_refs[def_idx]]["amount"])
+                    st.session_state[f"p_amt_{st.session_state.pay_form_id}_{unique_refs[def_idx]}"] = match_amt
+                st.session_state.pay_target_ref = None
 
+            sel_ref_key = f"p_chosen_ref_{st.session_state.pay_form_id}"
+            sel_idx = None if sel_ref_key in st.session_state else def_idx
             chosen_ref = st.selectbox(
                 "🧾 Select or Search Bill / Invoice Number",
                 options=unique_refs,
-                index=def_idx,
+                index=sel_idx,
                 format_func=lambda r: f"{r}  —  {ref_to_bill[r]['vendor']}" if r in ref_to_bill else r,
-                key=f"p_chosen_ref_{st.session_state.pay_form_id}",
+                key=sel_ref_key,
                 help="Type or select the Bill / Invoice Number printed on the supplier bill."
             )
 
@@ -1873,7 +2090,7 @@ with tab_pay_bill:
                 pay_suggested_amt = 0.0
 
             # Dynamic masters specifically for the auto-detected company
-            pay_masters = get_master_ledgers(company=pay_company, host=st.session_state.host, port=st.session_state.port)
+            pay_masters = cached_get_master_ledgers(company=pay_company, host=st.session_state.host, port=st.session_state.port)
             pay_banks = sorted(set(pay_masters.get("banks", [])) | set(DEFAULT_BANKS))
 
             col_p1, col_p2 = st.columns(2)
@@ -1899,6 +2116,41 @@ with tab_pay_bill:
                     key=f"p_amt_{st.session_state.pay_form_id}_{chosen_ref}"
                 )
 
+                if chosen_ref != "➕ Advance / Other (No Bill #)" and pay_suggested_amt > 0 and p_amt is not None and p_amt > 0:
+                    if abs(p_amt - pay_suggested_amt) < 0.01:
+                        st.markdown(
+                            f"""
+                            <div style="background: color-mix(in srgb, var(--success) 12%, transparent); border: 1px solid var(--success); border-radius: 6px; padding: 8px 12px; margin-top: 6px; margin-bottom: 12px; font-size: 13px; color: var(--success); font-weight: 600;">
+                                ✨ <b>Full Bill Settlement:</b> 100% of Bill #{pay_ref} (₹{pay_suggested_amt:,.2f}) will be marked cleared.
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+                    elif p_amt < pay_suggested_amt:
+                        rem = pay_suggested_amt - p_amt
+                        st.markdown(
+                            f"""
+                            <div style="background: color-mix(in srgb, var(--warning) 12%, transparent); border: 1px solid var(--warning); border-radius: 6px; padding: 8px 12px; margin-top: 6px; margin-bottom: 12px; font-size: 13px; color: var(--warning); font-weight: 600;">
+                                ⚠️ <b>Partial Payment:</b> ₹{p_amt:,.2f} applied to Bill #{pay_ref}. Remaining balance due: ₹{rem:,.2f}.
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+                    else:
+                        excess = p_amt - pay_suggested_amt
+                        st.markdown(
+                            f"""
+                            <div style="background: color-mix(in srgb, #6366f1 14%, transparent); border: 1px solid #6366f1; border-radius: 6px; padding: 10px 14px; margin-top: 6px; margin-bottom: 12px; font-size: 13px; color: #818cf8;">
+                                <div style="font-weight: 700; margin-bottom: 4px;">⚡ Smart Split Auto-Allocation:</div>
+                                <div style="display: flex; gap: 16px; margin-top: 4px; font-size: 12.5px;">
+                                    <span>🧾 <b>Agst Ref (Clear Bill #{pay_ref}):</b> ₹{pay_suggested_amt:,.2f}</span>
+                                    <span>➕ <b>Advance Credited (ADV-{pay_ref}):</b> ₹{excess:,.2f}</span>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+
             with col_p2:
                 p_mode = st.radio(
                     "2. How are you paying?",
@@ -1914,13 +2166,26 @@ with tab_pay_bill:
                     p_chq_date = p_date
                     p_upi_app = ""
                 elif "UPI" in p_mode:
-                    p_account = st.selectbox(
-                        "Pay From Bank Account",
-                        options=pay_banks,
-                        index=0,
-                        key=f"p_bank_upi_{st.session_state.pay_form_id}",
+                    bank_opts_u = ["-- Select Bank Account --"] + pay_banks + ["➕ Add New Bank Account..."]
+                    chosen_b_u = st.selectbox(
+                        "Pay From Bank Account *",
+                        options=bank_opts_u,
+                        index=1 if len(bank_opts_u) > 1 else 0,
+                        key=f"p_bank_upi_sel_{st.session_state.pay_form_id}",
                         help=f"Select which bank account in {pay_company} the payment was debited from in Tally.",
                     )
+                    if chosen_b_u == "➕ Add New Bank Account...":
+                        p_account = st.text_input(
+                            "Enter New Bank Name *",
+                            placeholder="e.g. State Bank of India",
+                            key=f"p_bank_upi_custom_{st.session_state.pay_form_id}",
+                            help="Enter exact bank ledger name to be provisioned in Tally Prime under Bank Accounts"
+                        ).strip()
+                    elif chosen_b_u != "-- Select Bank Account --":
+                        p_account = chosen_b_u
+                    else:
+                        p_account = ""
+
                     col_u1, col_u2 = st.columns(2)
                     with col_u1:
                         p_inst_no = st.text_input(
@@ -1944,9 +2209,28 @@ with tab_pay_bill:
                         else:
                             p_upi_app = ""
                     p_chq_date = p_date
-                    st.caption(f"📱 Paying from **{p_account}** via UPI [UTR: `{p_inst_no or 'Pending'}`]" + (f" using **{p_upi_app}**." if p_upi_app else "."))
+                    st.caption(f"📱 Paying from **{p_account or 'Bank'}** via UPI [UTR: `{p_inst_no or 'Pending'}`]" + (f" using **{p_upi_app}**." if p_upi_app else "."))
                 else:
-                    p_account = st.selectbox("Pay From Bank Account", options=pay_banks, index=0, key=f"p_bank_other_{st.session_state.pay_form_id}")
+                    bank_opts_o = ["-- Select Bank Account --"] + pay_banks + ["➕ Add New Bank Account..."]
+                    chosen_b_o = st.selectbox(
+                        "Pay From Bank Account *",
+                        options=bank_opts_o,
+                        index=1 if len(bank_opts_o) > 1 else 0,
+                        key=f"p_bank_other_sel_{st.session_state.pay_form_id}",
+                        help=f"Select which bank account in {pay_company} the payment was debited from in Tally.",
+                    )
+                    if chosen_b_o == "➕ Add New Bank Account...":
+                        p_account = st.text_input(
+                            "Enter New Bank Name *",
+                            placeholder="e.g. State Bank of India",
+                            key=f"p_bank_other_custom_{st.session_state.pay_form_id}",
+                            help="Enter exact bank ledger name to be provisioned in Tally Prime under Bank Accounts"
+                        ).strip()
+                    elif chosen_b_o != "-- Select Bank Account --":
+                        p_account = chosen_b_o
+                    else:
+                        p_account = ""
+
                     p_upi_app = ""
 
                     if "Cheque" in p_mode:
@@ -1977,13 +2261,28 @@ with tab_pay_bill:
                     unsafe_allow_html=True,
                 )
 
+            pay_comp_not_open = bool(is_online and open_comps and pay_company not in open_comps)
+            if pay_comp_not_open:
+                st.markdown(
+                    f"""
+                    <div style="background: color-mix(in srgb, var(--warning) 15%, transparent); border: 1px solid var(--warning); border-radius: 8px; padding: 14px; margin-bottom: 16px; color: var(--warning); font-size: 13.5px; font-weight: 500;">
+                        ⚠️ <b>Company not loaded in Tally Prime:</b> '<b>{pay_company}</b>' is not open in Tally Prime. Please press <b>Alt + F3</b> in Tally Prime to select '<b>{pay_company}</b>'.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
             if st.button(f"✅ Record Payment in {pay_company}", type="primary", use_container_width=True, key=f"p_btn_submit_{st.session_state.pay_form_id}"):
-                if is_excel_file_locked(comp_pay_file):
+                if pay_comp_not_open:
+                    st.error(f"🚫 **Company Not Open in Tally Prime:** '{pay_company}' is currently not open in Tally Prime. Please open it in Tally Prime first (Alt + F3), then click Record Payment.")
+                elif is_excel_file_locked(comp_pay_file):
                     st.error(f"🚫 **Cannot Record Payment:** `{comp_pay_file.as_posix()}` is currently open in Microsoft Excel on your desktop. Please close the file in Excel first, then record payment.")
                 elif not pay_vendor:
                     st.error("Please select a bill to pay.")
                 elif p_amt is None or p_amt <= 0:
                     st.error("Please enter a payment amount greater than ₹0.")
+                elif "Cash" not in p_mode and not (p_account and p_account.strip()):
+                    st.error("Please select or enter a valid Bank Account.")
                 elif "Cheque" in p_mode and not (p_inst_no and p_inst_no.strip()):
                     st.error("⚠️ Cheque Number is mandatory! You cannot record a cheque payment without entering the cheque number.")
                 else:
@@ -1999,6 +2298,7 @@ with tab_pay_bill:
                             cheque_no=p_inst_no,
                             cheque_date_str=p_chq_date.strftime("%Y%m%d") if "Cheque" in p_mode else p_date.strftime("%Y%m%d"),
                             linked_bill_ref=pay_ref,
+                            bill_due_amount=pay_suggested_amt if chosen_ref != "➕ Advance / Other (No Bill #)" else None,
                             upi_app=p_upi_app,
                             host=st.session_state.host,
                             port=st.session_state.port,
@@ -2025,6 +2325,8 @@ with tab_pay_bill:
                                 "mode": clean_mode,
                                 "account": p_account,
                                 "xl_note": xl_note,
+                                "bill_cleared_amount": float(res.get("bill_cleared_amount") or p_amt or 0.0),
+                                "advance_amount": float(res.get("advance_amount") or 0.0),
                             }
                             if xl_res.get("locked"):
                                 st.session_state.excel_locked_warning = f"⚠️ File '{Path(xl_res.get('file', 'Payment_Entry.xlsx')).name}' is open in Excel. Please close it so future payments auto-save."
@@ -2032,6 +2334,8 @@ with tab_pay_bill:
                             st.session_state.pay_target_ref = ""
                             # AUTO-CLEAR FORM: Increment pay_form_id so form is 100% reset on next render!
                             st.session_state.pay_form_id += 1
+
+                            st.cache_data.clear()
 
                             if st.session_state.get("auto_close_tally") and st.session_state.get("app_launched_tally"):
                                 stop_tally_prime()
@@ -2090,13 +2394,21 @@ with tab_overview:
         elif st.session_state.company in comp_filter_options:
             def_fil_idx = comp_filter_options.index(st.session_state.company)
 
-        selected_comp_filter = st.selectbox(
-            "🏢 Filter by Company",
-            options=comp_filter_options,
-            index=def_fil_idx,
-            key="unpaid_comp_filter",
-            help="Filter unpaid bills by specific Tally Prime company or view all."
-        )
+        col_f_comp, col_f_ref = st.columns([4, 1])
+        with col_f_comp:
+            selected_comp_filter = st.selectbox(
+                "🏢 Filter by Company",
+                options=comp_filter_options,
+                index=def_fil_idx,
+                key="unpaid_comp_filter",
+                help="Filter unpaid bills by specific Tally Prime company or view all."
+            )
+        with col_f_ref:
+            st.write("")
+            st.write("")
+            if st.button("🔄 Refresh", key="btn_refresh_tab3_bills", help="Fetch fresh live bills from Tally Prime", use_container_width=True):
+                st.cache_data.clear()
+                st.rerun()
 
         if selected_comp_filter == "🌐 All Companies":
             disp_unpaid_bills = unpaid_bills
@@ -2113,17 +2425,22 @@ with tab_overview:
             st.markdown(f"**Found {len(disp_unpaid_bills)} unpaid bill(s) totaling ₹{tot_filtered_val:,.2f}{comp_txt}:**")
             for idx, b in enumerate(disp_unpaid_bills):
                 b_comp = b.get("company", st.session_state.company)
+                clean_card_item = b.get("item", "Goods/Services")
+                if len(str(clean_card_item).strip()) <= 1 or str(clean_card_item).strip().lower() in ["b", "a", "c", "x", "y", "z"]:
+                    clean_card_item = "Goods/Services"
+                orig_b_amt = float(b.get("original_amount") or b["amount"])
+                sub_status = f'<span style="color: var(--warning); font-weight: 600;">⚠️ Partially Paid</span> (Total: ₹{orig_b_amt:,.2f})' if orig_b_amt > b["amount"] else '<span style="opacity: 0.75;">Pending Payment</span>'
                 st.markdown(
                     f"""
                     <div class="bill-item-card">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
                                 <div style="font-size: 16px; font-weight: 700;">{b['vendor']} <span style="font-size: 11px; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary-text); padding: 2px 7px; border-radius: 6px; font-weight: 600; vertical-align: middle; margin-left: 6px;">🏢 {b_comp}</span></div>
-                                <div style="font-size: 13px; opacity: 0.75;">Bill #{b['ref']} &nbsp;|&nbsp; Date: {b['date']} &nbsp;|&nbsp; {b.get('item', 'Goods/Services')}</div>
+                                <div style="font-size: 13px; opacity: 0.75;">Bill #{b['ref']} &nbsp;|&nbsp; Date: {b['date']} &nbsp;|&nbsp; 📦 <b>{clean_card_item}</b></div>
                             </div>
                             <div style="text-align: right;">
                                 <div style="font-size: 18px; font-weight: 700; color: var(--error);">₹ {b['amount']:,.2f}</div>
-                                <div style="font-size: 12px; opacity: 0.75;">Pending Payment</div>
+                                <div style="font-size: 12px;">{sub_status}</div>
                             </div>
                         </div>
                     </div>
@@ -2134,10 +2451,23 @@ with tab_overview:
                 # Action Buttons: Settle | Edit | Delete
                 col_b_act1, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
                 with col_b_act1:
-                    if st.button("💳 Settle This Bill", key=f"pay_btn_{idx}_{b['ref']}", type="primary", use_container_width=True, help="Pay and settle this bill in Pay Bill"):
+                    def handle_settle_click(r_code=b["ref"], c_code=b_comp, amt_code=float(b["amount"])):
                         st.session_state.target_tab = "💵 2. Pay Bill"
-                        st.session_state.pay_target_ref = b["ref"]
-                        st.rerun()
+                        st.session_state.pay_target_ref = r_code
+                        st.session_state.company = c_code
+                        fid = st.session_state.get("pay_form_id", 0)
+                        st.session_state[f"p_chosen_ref_{fid}"] = str(r_code).strip()
+                        st.session_state[f"p_amt_{fid}_{str(r_code).strip()}"] = float(amt_code)
+
+                    st.button(
+                        "💳 Settle This Bill",
+                        key=f"pay_btn_{idx}_{b['ref']}",
+                        type="primary",
+                        use_container_width=True,
+                        help="Pay and settle this bill in Pay Bill",
+                        on_click=handle_settle_click,
+                        args=(b["ref"], b_comp, float(b["amount"])),
+                    )
                 with col_b_act2:
                     if st.button("✏️ Edit", key=f"edit_btn_{idx}_{b['ref']}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
                         show_edit_bill_dialog(b)
@@ -2162,23 +2492,29 @@ with tab_overview:
         # Supplier History
         col_sh1, col_sh2 = st.columns([1, 2])
         with col_sh1:
-            sh_comp_idx = open_comps.index(st.session_state.company) if st.session_state.company in open_comps else 0
+            sh_comps = sorted(list(set(open_comps) | set(st.session_state.get("known_companies", []))))
+            if not sh_comps:
+                sh_comps = ["Demo"]
+            sh_comp_idx = sh_comps.index(st.session_state.company) if st.session_state.company in sh_comps else 0
             selected_sh_comp = st.selectbox(
                 "🏢 Company",
-                options=open_comps,
+                options=sh_comps,
                 index=sh_comp_idx,
                 key="sh_comp_select",
                 help="Select which company in Tally Prime to inspect statements from."
             )
+            if selected_sh_comp != st.session_state.company:
+                st.session_state.company = selected_sh_comp
+                st.rerun()
 
-        sh_masters = get_master_ledgers(company=selected_sh_comp, host=st.session_state.host, port=st.session_state.port)
+        sh_masters = cached_get_master_ledgers(company=selected_sh_comp, host=st.session_state.host, port=st.session_state.port)
         v_inspect_list = ["-- Select Supplier to Inspect --"] + sh_masters.get("vendors", [])
 
         with col_sh2:
             chosen_inspect_v = st.selectbox("Select Supplier Account", options=v_inspect_list, index=0, key="sh_vendor_select")
 
         if chosen_inspect_v and chosen_inspect_v != "-- Select Supplier to Inspect --":
-            stmt = get_vendor_statement(selected_sh_comp, chosen_inspect_v, st.session_state.host, st.session_state.port)
+            stmt = cached_get_vendor_statement(selected_sh_comp, chosen_inspect_v, st.session_state.host, st.session_state.port)
 
             col_s1, col_s2, col_s3 = st.columns(3)
             with col_s1:

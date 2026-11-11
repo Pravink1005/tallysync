@@ -6,6 +6,7 @@ and live accounting ledger queries directly to/from Tally Prime port 9000.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -74,13 +75,39 @@ def send_tally_xml(xml_bytes: bytes, host: str = "127.0.0.1", port: int = 9000, 
         ensure_tally_running(host, port, timeout=20)
     url = f"http://{host}:{port}"
     req = Request(url, data=xml_bytes, headers={"Content-Type": "application/xml; charset=utf-8"}, method="POST")
-    with urlopen(req, timeout=timeout) as resp:
-        return sanitize_xml(resp.read())
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            return sanitize_xml(resp.read())
+    except Exception as exc:
+        return f"<RESPONSE><STATUS>Failed</STATUS><LINEERROR>{exc}</LINEERROR><ERRORS>1</ERRORS></RESPONSE>"
 
 
 def parse_response_status(response_text: str) -> dict:
     """Extract CREATED, ALTERED, DELETED, ERRORS, EXCEPTIONS, and LINEERROR from Tally response."""
-    root = ET.fromstring(response_text)
+    if not response_text or not response_text.strip():
+        return {
+            "success": False,
+            "created": 0,
+            "altered": 0,
+            "deleted": 0,
+            "errors": 1,
+            "line_error": "Empty or no response received from Tally Prime.",
+            "last_vch_id": None,
+            "raw": "",
+        }
+    try:
+        root = ET.fromstring(response_text)
+    except ET.ParseError as e:
+        return {
+            "success": False,
+            "created": 0,
+            "altered": 0,
+            "deleted": 0,
+            "errors": 1,
+            "line_error": f"Invalid XML response from Tally Prime: {e}",
+            "last_vch_id": None,
+            "raw": response_text,
+        }
     created_text = root.findtext(".//CREATED")
     altered_text = root.findtext(".//ALTERED")
     deleted_text = root.findtext(".//DELETED")
@@ -239,7 +266,9 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
             if "Payment" in log.get("type", "") and log.get("item_or_bank") and log.get("item_or_bank") != "Cash":
                 fb_banks.add(log.get("item_or_bank"))
             if "Journal" in log.get("type", "") and log.get("item_or_bank"):
-                fb_items.add(log.get("item_or_bank"))
+                it = str(log.get("item_or_bank") or "").strip()
+                if len(it) > 1:
+                    fb_items.add(it)
 
         b_file = Path("data/input/Bill_Entry.xlsx")
         if b_file.exists():
@@ -256,7 +285,8 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
                             fb_vendors.add(part[3:].strip())
                         elif part:
                             clean_p = re.sub(r"\s*\([^)]+\)$", "", part).strip()
-                            fb_items.add(clean_p)
+                            if len(clean_p) > 1:
+                                fb_items.add(clean_p)
                 wb.close()
             except Exception:
                 pass
@@ -341,10 +371,12 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
             clean_item = re.sub(r"\s*\(.*\)$", "", name).strip()
             grp_match = re.search(r"\((.*)\)$", name)
             inferred_group = grp_match.group(1).strip() if grp_match else parent
-            items.append(clean_item)
-            if clean_item not in details:
-                clean_parent = inferred_group if (inferred_group and "debtor" not in inferred_group.lower() and "creditor" not in inferred_group.lower()) else ("Fixed Assets" if ("debtor" in parent.lower() or "creditor" in parent.lower()) else parent)
-                details[clean_item] = {"parent": clean_parent, "balance": bal_float, "raw_tally_name": name}
+            # Exclude single-character or phantom placeholder ledgers (e.g. 'B', 'A')
+            if len(clean_item) > 1 and clean_item.lower() not in ["b", "a", "c", "x", "y", "z"]:
+                items.append(clean_item)
+                if clean_item not in details:
+                    clean_parent = inferred_group if (inferred_group and "debtor" not in inferred_group.lower() and "creditor" not in inferred_group.lower()) else ("Fixed Assets" if ("debtor" in parent.lower() or "creditor" in parent.lower()) else parent)
+                    details[clean_item] = {"parent": clean_parent, "balance": bal_float, "raw_tally_name": name}
 
     if "Cash" not in cash:
         cash.append("Cash")
@@ -472,10 +504,10 @@ def post_single_bill(
     company: str,
     date_str: str,  # "YYYYMMDD" or "DD-MM-YYYY"
     vendor_name: str,
-    vendor_group: str,
-    item_name: str,
-    item_group: str,
-    amount: float | Decimal,
+    vendor_group: str = "Sundry Creditors",
+    item_name: str = "",
+    item_group: str = "Fixed Assets",
+    amount: float | Decimal = 0.0,
     invoice_no: str = "",
     narration: str = "",
     host: str = "127.0.0.1",
@@ -592,6 +624,7 @@ def post_single_payment(
     narration: str = "",
     linked_bill_ref: str = "",
     upi_app: str = "",
+    bill_due_amount: float | Decimal = None,
     host: str = "127.0.0.1",
     port: int = 9000,
 ) -> dict:
@@ -681,7 +714,12 @@ def post_single_payment(
         if cheque_no:
             parts.append(f"Ref/Inst No: {cheque_no}")
         if linked_bill_ref:
-            parts.append(f"[Against Bill: {linked_bill_ref}]")
+            due_dec = Decimal(str(bill_due_amount)) if bill_due_amount is not None else None
+            if due_dec is not None and dec_amount > due_dec:
+                excess_dec = dec_amount - due_dec
+                parts.append(f"[Against Bill: {linked_bill_ref} (₹{due_dec:,.2f}) + Advance (₹{excess_dec:,.2f})]")
+            else:
+                parts.append(f"[Against Bill: {linked_bill_ref}]")
         if upi_app.strip():
             parts.append(f"[App: {upi_app.strip()}]")
         if not is_cash and tally_chq_date:
@@ -703,10 +741,24 @@ def post_single_payment(
 
     # If linked to a specific bill, add Bill Allocation Against Reference (Agst Ref)
     if linked_bill_ref:
-        b_alloc = ET.SubElement(dr_entry, "BILLALLOCATIONS.LIST")
-        ET.SubElement(b_alloc, "NAME").text = linked_bill_ref
-        ET.SubElement(b_alloc, "BILLTYPE").text = "Agst Ref"
-        ET.SubElement(b_alloc, "AMOUNT").text = format(-dec_amount, ".2f")
+        due_dec = Decimal(str(bill_due_amount)) if bill_due_amount is not None else None
+        if due_dec is not None and dec_amount > due_dec:
+            excess_dec = dec_amount - due_dec
+            # 1. Agst Ref allocation (Clears the full bill)
+            b_alloc_1 = ET.SubElement(dr_entry, "BILLALLOCATIONS.LIST")
+            ET.SubElement(b_alloc_1, "NAME").text = linked_bill_ref
+            ET.SubElement(b_alloc_1, "BILLTYPE").text = "Agst Ref"
+            ET.SubElement(b_alloc_1, "AMOUNT").text = format(-due_dec, ".2f")
+            # 2. Advance allocation (Credit balance for excess)
+            b_alloc_2 = ET.SubElement(dr_entry, "BILLALLOCATIONS.LIST")
+            ET.SubElement(b_alloc_2, "NAME").text = f"ADV-{linked_bill_ref}"
+            ET.SubElement(b_alloc_2, "BILLTYPE").text = "Advance"
+            ET.SubElement(b_alloc_2, "AMOUNT").text = format(-excess_dec, ".2f")
+        else:
+            b_alloc = ET.SubElement(dr_entry, "BILLALLOCATIONS.LIST")
+            ET.SubElement(b_alloc, "NAME").text = linked_bill_ref
+            ET.SubElement(b_alloc, "BILLTYPE").text = "Agst Ref"
+            ET.SubElement(b_alloc, "AMOUNT").text = format(-dec_amount, ".2f")
 
     # Credit: Bank Account or Cash
     cr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
@@ -737,6 +789,12 @@ def post_single_payment(
     res["voucher_number"] = vch_num
     res["date"] = tally_date
     res["amount"] = float(dec_amount)
+    if linked_bill_ref and bill_due_amount is not None and dec_amount > Decimal(str(bill_due_amount)):
+        res["bill_cleared_amount"] = float(bill_due_amount)
+        res["advance_amount"] = float(dec_amount - Decimal(str(bill_due_amount)))
+    else:
+        res["bill_cleared_amount"] = float(dec_amount)
+        res["advance_amount"] = 0.0
     if res.get("success"):
         log_ui_voucher({
             "type": f"Payment ({payment_mode})",
@@ -855,19 +913,19 @@ def delete_bill_record(
             res = res2
 
     # Clean UI logs
-    log_path = Path("data/output/ui_vouchers_log.json")
-    if log_path.exists():
-        try:
-            with open(log_path, "r", encoding="utf-8") as f:
-                logs = json.load(f)
-            filtered = [
-                l for l in logs
-                if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(bill_ref).strip()
-            ]
-            with open(log_path, "w", encoding="utf-8") as f:
-                json.dump(filtered, f, indent=2)
-        except Exception:
-            pass
+    for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
+        if log_path.exists():
+            try:
+                with open(log_path, "r", encoding="utf-8") as f:
+                    logs = json.load(f)
+                filtered = [
+                    l for l in logs
+                    if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(bill_ref).strip()
+                ]
+                with open(log_path, "w", encoding="utf-8") as f:
+                    json.dump(filtered, f, indent=2)
+            except Exception:
+                pass
 
     # Invalidate cache
     snap_file = Path(".state/tally_snapshot.json")
@@ -915,6 +973,21 @@ def update_bill_record(
         port=port
     )
 
+    # Purge old record from UI vouchers log so no stale duplicates remain
+    for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
+        if log_path.exists():
+            try:
+                with open(log_path, "r", encoding="utf-8") as f:
+                    logs = json.load(f)
+                filtered = [
+                    l for l in logs
+                    if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(old_bill_ref).strip()
+                ]
+                with open(log_path, "w", encoding="utf-8") as f:
+                    json.dump(filtered, f, indent=2)
+            except Exception:
+                pass
+
     ref_to_use = new_bill_ref.strip() if new_bill_ref else old_bill_ref.strip()
     post_res = post_single_bill(
         company=company,
@@ -940,6 +1013,21 @@ def update_bill_record(
     if post_res.get("success"):
         return True, f"Bill #{ref_to_use} successfully updated in Tally Prime to ₹{new_amount:,.2f}!"
     return False, f"Failed to update bill in Tally: {post_res.get('line_error') or post_res.get('message')}"
+
+
+def extract_clean_item_name(raw_name: str) -> str:
+    """Extract clean product or expense item name without narration prefixes or single letters."""
+    if not raw_name:
+        return "Goods/Services"
+    s = str(raw_name).strip()
+    if " for " in s:
+        part = s.split(" for ")[1]
+        s = part.split(" [Inv:")[0].split(" [")[0].strip()
+    elif s.startswith("Bill from "):
+        s = s.replace("Bill from ", "").strip()
+    if len(s) <= 1 or s.lower() in ["b", "a", "c", "x", "y", "z"]:
+        return "Goods/Services"
+    return s
 
 
 def get_vendor_statement(
@@ -970,7 +1058,7 @@ def get_vendor_statement(
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
@@ -1002,6 +1090,16 @@ def get_vendor_statement(
         if not v_date or not v_type:
             continue
 
+        other_item = ""
+        for entry in v.findall(".//ALLLEDGERENTRIES.LIST"):
+            lname = (entry.findtext("LEDGERNAME") or "").strip()
+            if lname.lower() != target_v_lower and lname.lower() not in ["cash", "bank accounts"]:
+                if len(lname) > 1 and lname.lower() not in ["b", "a", "c", "x", "y", "z"]:
+                    other_item = lname
+                    break
+        if not other_item and v_narr:
+            other_item = extract_clean_item_name(v_narr)
+
         for entry in v.findall(".//ALLLEDGERENTRIES.LIST"):
             lname = entry.findtext("LEDGERNAME") or ""
             amt_str = entry.findtext("AMOUNT") or "0.00"
@@ -1012,6 +1110,22 @@ def get_vendor_statement(
                 # For Payment: Vendor is Debited (negative amount in Ledger entry / or Debit) -> decreases liability
                 is_bill = v_type.lower() == "journal" or amt > 0
                 abs_amt = abs(amt)
+
+                allocations = []
+                for ba in entry.findall(".//BILLALLOCATIONS.LIST"):
+                    b_name = (ba.findtext("NAME") or "").strip()
+                    b_type = (ba.findtext("BILLTYPE") or "").strip()
+                    b_amt_str = ba.findtext("AMOUNT") or "0.00"
+                    try:
+                        b_amt_val = abs(float(b_amt_str))
+                    except Exception:
+                        b_amt_val = 0.0
+                    if b_name and b_amt_val > 0:
+                        allocations.append({
+                            "name": b_name,
+                            "type": b_type,
+                            "amount": b_amt_val,
+                        })
 
                 if is_bill:
                     bill_amt = abs_amt
@@ -1028,8 +1142,10 @@ def get_vendor_statement(
                     "voucher_no": v_num or "N/A",
                     "ref": v_ref,
                     "narration": v_narr,
+                    "item": other_item or "Goods/Services",
                     "bill_amount": float(bill_amt),
                     "paid_amount": float(paid_amt),
+                    "allocations": allocations,
                 })
 
     transactions.sort(key=lambda t: t["date"])
@@ -1065,91 +1181,131 @@ def get_pending_bills_for_vendor(
     seen_refs = set()
     v_clean = vendor_name.strip().lower()
 
-    # Track all payments recorded against bills in UI logs
-    paid_refs = set()
+    # Track payments recorded against bills in UI logs
+    ui_payments_by_ref = defaultdict(float)
     for l in get_ui_vouchers_log():
-        if l.get("vendor", "").strip().lower() == v_clean and l.get("against_bill"):
-            paid_refs.add(str(l["against_bill"]).strip())
+        if l.get("vendor", "").strip().lower() == v_clean:
+            if "Payment" in l.get("type", "") and l.get("against_bill"):
+                agst = str(l["against_bill"]).strip()
+                ui_payments_by_ref[agst] += float(l.get("amount") or 0.0)
 
-    # 1. If Tally is online, check statement first
+    # 1. If Tally is online, check statement and compute bill-wise balances
     if check_tally_online(host, port):
         stmt = get_vendor_statement(company, vendor_name, host, port)
-        if stmt.get("is_settled") or (stmt.get("total_paid", 0.0) >= stmt.get("total_bills", 0.0) - 0.01 and stmt.get("total_bills", 0.0) > 0):
-            # Vendor is 100% settled in Tally! Check if any brand new unposted bill exists in UI logs
-            for log in reversed(get_ui_vouchers_log()):
-                if log.get("vendor", "").strip().lower() == v_clean:
-                    if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
-                        ref = str(log.get("ref") or log.get("invoice_no") or "BILL").strip()
-                        # If payment was recorded against this bill, it is settled
-                        if ref in paid_refs or any(l.get("against_bill") == ref for l in get_ui_vouchers_log()):
-                            continue
-            return []
-
-        pool_paid = stmt.get("total_paid", 0.0)
         journal_vchs = [
             t for t in stmt.get("transactions", [])
             if t.get("type") == "Journal" and t.get("bill_amount", 0.0) > 0
         ]
-        # Settle older bills first via FIFO against historical payments
+        payment_vchs = [
+            t for t in stmt.get("transactions", [])
+            if t.get("type") == "Payment" and t.get("paid_amount", 0.0) > 0
+        ]
+
+        tally_payments_by_ref = defaultdict(float)
+        general_payments_pool = 0.0
+
+        for p in payment_vchs:
+            allocs = p.get("allocations", [])
+            allocated = False
+            for ba in allocs:
+                b_name = ba.get("name")
+                b_amt = float(ba.get("amount") or 0.0)
+                if b_name and b_amt > 0:
+                    tally_payments_by_ref[b_name] += b_amt
+                    allocated = True
+            if not allocated:
+                p_narr = p.get("narration", "")
+                if "[Against Bill: " in p_narr:
+                    cand = p_narr.split("[Against Bill: ")[1].split("]")[0].split(" ")[0].strip()
+                    if cand:
+                        tally_payments_by_ref[cand] += float(p.get("paid_amount") or 0.0)
+                        allocated = True
+            if not allocated:
+                general_payments_pool += float(p.get("paid_amount") or 0.0)
+
+        # Merge UI log payments in case a payment was just recorded in UI but not reflected yet in Tally XML
+        for ref_key, ui_paid in ui_payments_by_ref.items():
+            if tally_payments_by_ref.get(ref_key, 0.0) < ui_paid:
+                tally_payments_by_ref[ref_key] = max(tally_payments_by_ref.get(ref_key, 0.0), ui_paid)
+
+        # Running allocation consumption for bills
+        allocated_payments_remaining = dict(tally_payments_by_ref)
         unpaid_txns = []
         for j in journal_vchs:
             b_amt = float(j.get("bill_amount", 0.0))
             j_ref = str(j.get("ref") or j.get("voucher_no") or "").strip()
-            if j_ref in paid_refs:
-                pool_paid = max(0.0, pool_paid - b_amt)
-                continue
-            if pool_paid >= b_amt:
-                pool_paid -= b_amt
-            elif pool_paid > 0:
-                rem_amt = b_amt - pool_paid
-                pool_paid = 0.0
-                j_copy = dict(j)
-                j_copy["bill_amount"] = rem_amt
-                unpaid_txns.append(j_copy)
+            paid_avail = allocated_payments_remaining.get(j_ref, 0.0)
+
+            if paid_avail >= b_amt:
+                allocated_payments_remaining[j_ref] -= b_amt
+                due_for_this = 0.0
             else:
-                unpaid_txns.append(j)
+                due_for_this = b_amt - paid_avail
+                allocated_payments_remaining[j_ref] = 0.0
+
+            if due_for_this > 0.01 and general_payments_pool > 0:
+                if general_payments_pool >= due_for_this:
+                    general_payments_pool -= due_for_this
+                    due_for_this = 0.0
+                else:
+                    due_for_this -= general_payments_pool
+                    general_payments_pool = 0.0
+
+            if due_for_this > 0.01:
+                j_copy = dict(j)
+                j_copy["bill_amount"] = round(due_for_this, 2)
+                j_copy["original_bill_amount"] = b_amt
+                unpaid_txns.append(j_copy)
 
         for t in reversed(unpaid_txns):
             ref = str(t.get("ref") or t.get("voucher_no") or "INV").strip()
-            if ref not in seen_refs and ref not in paid_refs:
+            if ref not in seen_refs:
                 seen_refs.add(ref)
                 amt = float(t.get("bill_amount", 0.0))
                 dt = t.get("date", "")
                 v_num = t.get("voucher_no", ref)
+                item_name = t.get("item") or extract_clean_item_name(t.get("narration", ""))
+                orig_amt = float(t.get("original_bill_amount", amt))
+                part_tag = f" (Partially Paid: ₹{amt:,.2f} of ₹{orig_amt:,.2f})" if orig_amt > amt else ""
                 bills.append({
                     "ref": ref,
                     "date": dt,
                     "amount": amt,
-                    "item": t.get("item") or t.get("narration", "")[:25],
+                    "original_amount": orig_amt,
+                    "item": item_name,
                     "voucher_no": v_num,
-                    "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f}",
+                    "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f}{part_tag}",
                 })
         return bills
 
     # Fallback when Tally is offline: read from UI logs
-    for log in reversed(get_ui_vouchers_log()):
+    bills_dict = {}
+    for log in get_ui_vouchers_log():
         if log.get("vendor", "").strip().lower() == v_clean:
             if "Journal" in log.get("type", "") or "Bill" in log.get("type", ""):
                 ref = str(log.get("ref") or log.get("invoice_no") or "BILL").strip()
-                if ref not in seen_refs and ref not in paid_refs:
-                    is_paid = any(
-                        l.get("against_bill") == ref or (l.get("vendor", "").strip().lower() == v_clean and l.get("amount") == log.get("amount") and "Payment" in l.get("type", ""))
-                        for l in get_ui_vouchers_log()
-                    )
-                    if not is_paid:
-                        seen_refs.add(ref)
-                        amt = float(log.get("amount", 0.0))
-                        dt = log.get("date", "")
-                        item = log.get("item_or_bank", "")
-                        v_num = log.get("voucher_no", ref)
-                        bills.append({
-                            "ref": ref,
-                            "date": dt,
-                            "amount": amt,
-                            "item": item,
-                            "voucher_no": v_num,
-                            "label": f"Bill #{ref} ({dt}) — ₹{amt:,.2f} [{item}]",
-                        })
+                bills_dict[ref] = log
+
+    for ref, log in reversed(list(bills_dict.items())):
+        if ref not in seen_refs:
+            seen_refs.add(ref)
+            total_b_amt = float(log.get("amount", 0.0))
+            paid_b_amt = ui_payments_by_ref.get(ref, 0.0)
+            rem_due = total_b_amt - paid_b_amt
+            if rem_due > 0.01:
+                dt = log.get("date", "")
+                item = extract_clean_item_name(log.get("item_or_bank") or log.get("narration", ""))
+                v_num = log.get("voucher_no", ref)
+                part_tag = f" (Partially Paid: ₹{rem_due:,.2f} of ₹{total_b_amt:,.2f})" if total_b_amt > rem_due else ""
+                bills.append({
+                    "ref": ref,
+                    "date": dt,
+                    "amount": round(rem_due, 2),
+                    "original_amount": total_b_amt,
+                    "item": item,
+                    "voucher_no": v_num,
+                    "label": f"Bill #{ref} ({dt}) — ₹{rem_due:,.2f}{part_tag}",
+                })
 
     return bills
 
@@ -1161,9 +1317,10 @@ def get_all_unpaid_bills(
 ) -> list[dict]:
     """Find all outstanding, unsettled bills across all vendors that require payment."""
     unpaid = []
-    unsettled_vendors = get_unsettled_vendors(company, host, port)
+    masters = get_master_ledgers(company, host, port)
+    vendors = masters.get("vendors", [])
 
-    for vendor in unsettled_vendors:
+    for vendor in vendors:
         bills = get_pending_bills_for_vendor(company, vendor, host, port)
         for b in bills:
             unpaid.append({
@@ -1172,6 +1329,7 @@ def get_all_unpaid_bills(
                 "ref": b["ref"],
                 "date": b["date"],
                 "amount": b["amount"],
+                "original_amount": b.get("original_amount", b["amount"]),
                 "item": b.get("item", ""),
                 "outstanding": b["amount"],
                 "voucher_no": b.get("voucher_no", b["ref"]),
@@ -1201,13 +1359,17 @@ def get_unsettled_vendors(
     host: str = "127.0.0.1",
     port: int = 9000,
 ) -> list[str]:
-    """Return only vendor names who currently have an outstanding unpaid liability."""
+    """Return only vendor names who currently have an outstanding unpaid liability or pending bills."""
     masters = get_master_ledgers(company, host, port)
     unsettled = []
     for v in masters.get("vendors", []):
-        stmt = get_vendor_statement(company, v, host, port)
-        if stmt.get("total_bills", 0.0) > stmt.get("total_paid", 0.0) + 0.01:
+        pending = get_pending_bills_for_vendor(company, v, host, port)
+        if pending:
             unsettled.append(v)
+        else:
+            stmt = get_vendor_statement(company, v, host, port)
+            if stmt.get("total_bills", 0.0) > stmt.get("total_paid", 0.0) + 0.01:
+                unsettled.append(v)
     return unsettled
 
 
@@ -1378,7 +1540,6 @@ def append_bill_to_excel(
 
     try:
         wb.save(f_path)
-        wb.close()
     except PermissionError:
         return {
             "success": False,
@@ -1388,6 +1549,11 @@ def append_bill_to_excel(
         }
     except Exception as e:
         return {"success": False, "error": str(e), "sheet": sheet_name}
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
 
     return {
         "success": True,
@@ -1464,7 +1630,6 @@ def append_payment_to_excel(
 
     try:
         wb.save(f_path)
-        wb.close()
     except PermissionError:
         return {
             "success": False,
@@ -1474,6 +1639,11 @@ def append_payment_to_excel(
         }
     except Exception as e:
         return {"success": False, "error": str(e), "sheet": sheet_name}
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
 
     return {
         "success": True,
