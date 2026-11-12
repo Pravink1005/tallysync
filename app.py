@@ -73,6 +73,9 @@ from src.auth_service import (
     delete_user,
     update_user_password,
     update_user_companies,
+    update_user_permissions,
+    has_permission,
+    AVAILABLE_PERMISSIONS,
     init_auth_db,
 )
 from src.audit_service import (
@@ -1244,7 +1247,24 @@ def open_user_management_dialog():
     st.markdown("#### 👥 User Management & Customer Provisioning")
     st.caption("Onboard new customer accounts, assign Tally Prime companies, and manage access.")
 
+    # Status pop-up toast alerts (auto-dismissing pop-up alert, doesn't stay static on screen)
+    if st.session_state.get("user_mgmt_alert"):
+        alert_type, alert_text = st.session_state.user_mgmt_alert
+        if alert_type == "success":
+            st.toast(alert_text, icon="✅")
+        elif alert_type == "error":
+            st.toast(alert_text, icon="⚠️")
+        st.session_state.user_mgmt_alert = None
+
     tab_users_list, tab_add_user = st.tabs(["📋 Customer Directory", "➕ Add New Customer"])
+
+    perm_options = [
+        "🌐 Full Access (All Features)",
+        "📥 Add Bill (Record new supplier bills)",
+        "💵 Pay Bill (Settle bills & record payments)",
+        "🔴 Unpaid Bills (View pending unpaid bills)",
+        "🟢 All Supplier Statements (View supplier statements & history)",
+    ]
 
     with tab_users_list:
         all_u = get_all_users()
@@ -1253,13 +1273,25 @@ def open_user_management_dialog():
                 u_role_badge = "🛡️ Admin" if u_item["role"] == "admin" else "👤 Customer"
                 u_status_badge = "🟢 Active" if u_item["is_active"] else "🔴 Suspended"
                 with st.container(border=True):
-                    col_u1, col_u2, col_u3 = st.columns([3.5, 3.5, 3])
+                    col_u1, col_u2, col_u3 = st.columns([3.2, 4.2, 2.6])
                     with col_u1:
                         st.markdown(f"**{u_item['full_name']}** (`{u_item['username']}`)")
                         st.caption(f"Role: **{u_role_badge}** &nbsp;|&nbsp; Status: **{u_status_badge}**")
                     with col_u2:
                         comps_display = u_item["assigned_companies"]
+                        raw_perms = u_item.get("permissions", "ALL")
+                        if raw_perms == "ALL":
+                            perms_display = "🌐 Full Access"
+                        else:
+                            p_labels = []
+                            for p in [x.strip() for x in raw_perms.split(",") if x.strip()]:
+                                if p == "add_bill": p_labels.append("📥 Add Bill")
+                                elif p == "pay_bill": p_labels.append("💵 Pay Bill")
+                                elif p == "unpaid_bills": p_labels.append("🔴 Unpaid Bills")
+                                elif p == "all_suppliers": p_labels.append("🟢 Statements")
+                            perms_display = ", ".join(p_labels) if p_labels else "None"
                         st.markdown(f"🏢 Companies: `{comps_display}`")
+                        st.markdown(f"🔑 Permissions: `{perms_display}`")
                         st.caption(f"Created: {u_item['created_at'][:10] if u_item.get('created_at') else 'N/A'}")
                     with col_u3:
                         if u_item["username"] != "admin":
@@ -1276,71 +1308,248 @@ def open_user_management_dialog():
                                         target_ref=u_item["username"],
                                         diff_summary=f"Changed status to {'Active' if not u_item['is_active'] else 'Suspended'}",
                                     )
+                                    st.session_state.trigger_dialog = "user_mgmt"
                                     st.rerun()
                             with col_btn2:
                                 if st.button("Delete", key=f"del_u_{u_item['username']}", type="secondary", use_container_width=True):
-                                    delete_user(u_item["username"])
-                                    log_activity(
-                                        username=st.session_state.current_user["username"],
-                                        role="admin",
-                                        action="USER_DELETED",
-                                        company="Global",
-                                        target_ref=u_item["username"],
-                                        diff_summary="Deleted user account",
-                                    )
+                                    st.session_state[f"confirm_del_u_{u_item['username']}"] = True
+                                    st.session_state.trigger_dialog = "user_mgmt"
                                     st.rerun()
                         else:
                             st.caption("🔒 Primary System Admin")
+
+                    # Delete confirmation prompt
+                    if st.session_state.get(f"confirm_del_u_{u_item['username']}"):
+                        st.warning(f"⚠️ **Confirm Deletion:** Are you sure you want to permanently delete user **`{u_item['username']}`**? This action cannot be undone.")
+                        c_conf_del1, c_conf_del2 = st.columns(2)
+                        with c_conf_del1:
+                            if st.button("❌ Yes, Delete Account", key=f"conf_yes_{u_item['username']}", type="primary", use_container_width=True):
+                                delete_user(u_item["username"])
+                                log_activity(
+                                    username=st.session_state.current_user["username"],
+                                    role="admin",
+                                    action="USER_DELETED",
+                                    company="Global",
+                                    target_ref=u_item["username"],
+                                    diff_summary="Deleted user account",
+                                )
+                                st.session_state[f"confirm_del_u_{u_item['username']}"] = False
+                                st.session_state.user_mgmt_alert = ("success", f"User '{u_item['username']}' permanently deleted.")
+                                st.session_state.trigger_dialog = "user_mgmt"
+                                st.rerun()
+                        with c_conf_del2:
+                            if st.button("Cancel", key=f"conf_no_{u_item['username']}", use_container_width=True):
+                                st.session_state[f"confirm_del_u_{u_item['username']}"] = False
+                                st.session_state.trigger_dialog = "user_mgmt"
+                                st.rerun()
+
+                    # Expander to edit permissions and companies for this user
+                    if u_item["username"] != "admin":
+                        with st.expander(f"⚙️ Edit Access & Companies for {u_item['username']}"):
+                            feature_map = {
+                                "add_bill": "📥 Add Bill (Bill entry only)",
+                                "pay_bill": "💵 Pay Bill (Make payments)",
+                                "unpaid_bills": "🔴 Unpaid Bills (View pending bills)",
+                                "all_suppliers": "🟢 All Supplier Statements (Statements & history)",
+                            }
+
+                            # 1. Company Scope
+                            u_curr_comps = u_item["assigned_companies"]
+                            is_all_comps = (u_curr_comps == "ALL")
+                            col_ec1, col_ec2 = st.columns([1.6, 3.4])
+                            with col_ec1:
+                                edit_c_scope = st.radio(
+                                    "Company Scope",
+                                    options=["🌐 All Companies", "🏢 Specific Companies"],
+                                    index=0 if is_all_comps else 1,
+                                    key=f"e_c_scope_{u_item['username']}",
+                                )
+                            with col_ec2:
+                                if edit_c_scope == "🏢 Specific Companies":
+                                    k_comps = list(st.session_state.known_companies)
+                                    curr_c_list = [c.strip() for c in u_curr_comps.split(",") if c.strip() and c != "ALL"]
+                                    if not curr_c_list and k_comps:
+                                        curr_c_list = [k_comps[0]]
+                                    e_sel_comps = st.multiselect(
+                                        "Select Companies (Single, Double, or Any) *",
+                                        options=k_comps,
+                                        default=[c for c in curr_c_list if c in k_comps] or ([k_comps[0]] if k_comps else []),
+                                        key=f"e_sel_comps_{u_item['username']}",
+                                        help="Pick 1 company (single), 2 companies (double), or any set.",
+                                    )
+                                else:
+                                    st.caption("Access permitted to **all** Tally Prime companies.")
+                                    e_sel_comps = ["ALL"]
+
+                            # 2. Feature Scope
+                            u_curr_perms = u_item.get("permissions", "ALL")
+                            is_all_perms = (u_curr_perms == "ALL")
+                            col_ep1, col_ep2 = st.columns([1.6, 3.4])
+                            with col_ep1:
+                                edit_p_scope = st.radio(
+                                    "Feature Access",
+                                    options=["🌐 Full Access", "🔒 Specific Features"],
+                                    index=0 if is_all_perms else 1,
+                                    key=f"e_p_scope_{u_item['username']}",
+                                )
+                            with col_ep2:
+                                if edit_p_scope == "🔒 Specific Features":
+                                    curr_p_list = [p.strip() for p in u_curr_perms.split(",") if p.strip() and p != "ALL"]
+                                    if not curr_p_list:
+                                        curr_p_list = ["add_bill"]
+                                    e_sel_features = st.multiselect(
+                                        "Select Features (Single, Double, or Any) *",
+                                        options=list(feature_map.keys()),
+                                        format_func=lambda k: feature_map[k],
+                                        default=[p for p in curr_p_list if p in feature_map] or ["add_bill"],
+                                        key=f"e_sel_perms_{u_item['username']}",
+                                        help="Pick 1 feature (single), 2 features (double), or any combination.",
+                                    )
+                                else:
+                                    st.caption("Access permitted to **all** features.")
+                                    e_sel_features = ["ALL"]
+
+                            if st.button("💾 Save Access Changes", type="primary", use_container_width=True, key=f"btn_save_access_{u_item['username']}"):
+                                if edit_c_scope == "🏢 Specific Companies" and not e_sel_comps:
+                                    st.error("Please select at least one company (Single, Double, or Any).")
+                                elif edit_p_scope == "🔒 Specific Features" and not e_sel_features:
+                                    st.error("Please select at least one feature (Single, Double, or Any).")
+                                else:
+                                    new_c_val = "ALL" if edit_c_scope == "🌐 All Companies" else e_sel_comps
+                                    new_p_val = "ALL" if edit_p_scope == "🌐 Full Access" else e_sel_features
+                                    update_user_companies(u_item["username"], new_c_val)
+                                    update_user_permissions(u_item["username"], new_p_val)
+                                    log_activity(
+                                        username=st.session_state.current_user["username"],
+                                        role="admin",
+                                        action="USER_PERMISSIONS_UPDATED",
+                                        company="Global",
+                                        target_ref=u_item["username"],
+                                        diff_summary=f"Updated access: Comps={new_c_val}, Perms={new_p_val}",
+                                    )
+                                    st.session_state.user_mgmt_alert = ("success", f"Updated permissions for '{u_item['username']}' successfully.")
+                                    st.session_state.trigger_dialog = "user_mgmt"
+                                    st.rerun()
         else:
             st.info("No registered users.")
 
+        st.write("")
+        if st.button("✖ Close", key="btn_close_user_mgmt_tab1", use_container_width=True):
+            st.session_state.trigger_dialog = None
+            st.rerun()
+
     with tab_add_user:
         st.markdown("##### ➕ Provision New Customer Login")
-        with st.form("form_create_customer", clear_on_submit=True):
-            col_f1, col_f2 = st.columns(2)
-            with col_f1:
-                new_fn = st.text_input("Full Name *", placeholder="e.g. Ramesh Kumar")
-                new_un = st.text_input("Username / Login ID *", placeholder="e.g. ramesh")
-            with col_f2:
-                new_pw = st.text_input("Temporary Password *", type="password", placeholder="At least 8 characters")
-                new_em = st.text_input("Email (Optional)", placeholder="e.g. ramesh@client.com")
+        col_f1, col_f2 = st.columns(2)
+        with col_f1:
+            new_fn = st.text_input("Full Name *", placeholder="e.g. Ramesh Kumar", key="create_u_fn")
+            new_un = st.text_input("Username / Login ID *", placeholder="e.g. ramesh", key="create_u_un")
+        with col_f2:
+            new_pw = st.text_input("Temporary Password *", type="password", placeholder="At least 8 characters", key="create_u_pw")
+            new_em = st.text_input("Email (Optional)", placeholder="e.g. ramesh@client.com", key="create_u_em")
 
-            c_options = ["🌐 All Companies"] + list(st.session_state.known_companies)
-            sel_assigned = st.multiselect(
-                "Assigned Tally Prime Companies *",
-                options=c_options,
-                default=["🌐 All Companies"],
-                help="Select which Tally companies this Customer is permitted to access",
+        st.markdown("---")
+
+        # 1. Company Assignment: Exclusive Radio (ALL vs Specific Single/Double/Multiple)
+        col_c1, col_c2 = st.columns([1.6, 3.4])
+        with col_c1:
+            c_scope = st.radio(
+                "🏢 Company Access *",
+                options=["🌐 All Companies", "🏢 Specific Companies"],
+                index=0,
+                key="create_c_scope",
+                help="Choose 'All Companies' or choose 'Specific Companies' (single, double, or any).",
             )
+        with col_c2:
+            if c_scope == "🏢 Specific Companies":
+                k_comps = list(st.session_state.known_companies)
+                def_comp = [st.session_state.company] if st.session_state.company in k_comps else ([k_comps[0]] if k_comps else [])
+                sel_assigned_comps = st.multiselect(
+                    "Select Companies (Single, Double, or Any) *",
+                    options=k_comps,
+                    default=def_comp,
+                    key="create_sel_comps",
+                    help="Choose 1 company (single), 2 companies (double), or any combination.",
+                )
+            else:
+                st.info("🌐 Access granted to **all** current and future Tally Prime companies.")
+                sel_assigned_comps = ["ALL"]
 
-            submit_create = st.form_submit_button("Create Customer Account", type="primary", use_container_width=True)
-            if submit_create:
-                if not new_un or not new_pw:
-                    st.error("Username and Password are required.")
-                else:
-                    assigned_val = "ALL" if "🌐 All Companies" in sel_assigned or not sel_assigned else [c for c in sel_assigned if c != "🌐 All Companies"]
-                    res = create_user(
-                        username=new_un,
-                        password=new_pw,
-                        role="customer",
-                        full_name=new_fn,
-                        email=new_em,
-                        assigned_companies=assigned_val,
-                        created_by=st.session_state.current_user["username"],
+        st.markdown("---")
+
+        # 2. Feature Permissions: Exclusive Radio (Full Access vs Specific Single/Double/Multiple)
+        col_p1, col_p2 = st.columns([1.6, 3.4])
+        with col_p1:
+            p_scope = st.radio(
+                "🔑 Feature Access *",
+                options=["🌐 Full Access", "🔒 Specific Features"],
+                index=0,
+                key="create_p_scope",
+                help="Choose 'Full Access' or choose 'Specific Features' (single, double, or any).",
+            )
+        with col_p2:
+            feature_map = {
+                "add_bill": "📥 Add Bill (Bill entry only)",
+                "pay_bill": "💵 Pay Bill (Make payments)",
+                "unpaid_bills": "🔴 Unpaid Bills (View pending bills)",
+                "all_suppliers": "🟢 All Supplier Statements (Statements & history)",
+            }
+            if p_scope == "🔒 Specific Features":
+                sel_feature_keys = st.multiselect(
+                    "Select Features (Single, Double, or Any) *",
+                    options=list(feature_map.keys()),
+                    format_func=lambda k: feature_map[k],
+                    default=["add_bill"],
+                    key="create_sel_features",
+                    help="Choose 1 feature (e.g. Add Bill only), 2 features (e.g. Bill + Pay), or any combination.",
+                )
+            else:
+                st.info("🌐 **Full Access** to all features (Add Bill, Pay Bill, Unpaid Bills, Supplier Statements).")
+                sel_feature_keys = ["ALL"]
+
+        st.write("")
+        submit_create = st.button("Create Customer Account", type="primary", use_container_width=True, key="btn_submit_create_customer")
+        if submit_create:
+            if not new_un or not new_pw:
+                st.error("Username and Password are required.")
+            elif len(new_pw) < 8:
+                st.error("Password must be at least 8 characters long.")
+            elif c_scope == "🏢 Specific Companies" and not sel_assigned_comps:
+                st.error("Please select at least one company (Single, Double, or Any).")
+            elif p_scope == "🔒 Specific Features" and not sel_feature_keys:
+                st.error("Please select at least one feature permission (Single, Double, or Any).")
+            else:
+                assigned_val = "ALL" if c_scope == "🌐 All Companies" else sel_assigned_comps
+                perms_val = "ALL" if p_scope == "🌐 Full Access" else sel_feature_keys
+                res = create_user(
+                    username=new_un,
+                    password=new_pw,
+                    role="customer",
+                    full_name=new_fn,
+                    email=new_em,
+                    assigned_companies=assigned_val,
+                    permissions=perms_val,
+                    created_by=st.session_state.current_user["username"],
+                )
+                if res["success"]:
+                    log_activity(
+                        username=st.session_state.current_user["username"],
+                        role="admin",
+                        action="CUSTOMER_CREATED",
+                        company="Global",
+                        target_ref=new_un,
+                        diff_summary=f"Created customer '{new_un}' with Comps={assigned_val}, Perms={perms_val}",
                     )
-                    if res["success"]:
-                        log_activity(
-                            username=st.session_state.current_user["username"],
-                            role="admin",
-                            action="CUSTOMER_CREATED",
-                            company="Global",
-                            target_ref=new_un,
-                            diff_summary=f"Created customer '{new_un}' with access to: {assigned_val}",
-                        )
-                        st.success(f"Customer '{new_un}' created successfully!")
-                        st.rerun()
-                    else:
-                        st.error(f"Failed to create user: {res.get('error')}")
+                    st.session_state.user_mgmt_alert = ("success", f"New account '{new_un}' ({new_fn}) created successfully!")
+                    st.session_state.trigger_dialog = "user_mgmt"
+                    st.rerun()
+                else:
+                    st.error(f"Failed to create user: {res.get('error')}")
+
+        st.write("")
+        if st.button("✖ Close", key="btn_close_user_mgmt_tab2", use_container_width=True):
+            st.session_state.trigger_dialog = None
+            st.rerun()
 
 
 # Settings Dialog (Top-Right Header Modal)
@@ -1923,7 +2132,8 @@ with col_h2:
                         st.rerun()
             with col_c4:
                 if st.button("👥 Users", help="Open User Management (Admin Exclusive)", use_container_width=True):
-                    open_user_management_dialog()
+                    st.session_state.trigger_dialog = "user_mgmt"
+                    st.rerun()
             with col_c5:
                 if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                     open_settings_dialog()
@@ -1965,7 +2175,8 @@ with col_h2:
                 )
             with col_c2:
                 if st.button("👥 Users", help="Open User Management (Admin Exclusive)", use_container_width=True):
-                    open_user_management_dialog()
+                    st.session_state.trigger_dialog = "user_mgmt"
+                    st.rerun()
             with col_c3:
                 if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
                     open_settings_dialog()
@@ -2136,6 +2347,11 @@ if "saved_payment_info" in st.session_state and st.session_state.saved_payment_i
 
 # Main Friendly Tabs
 is_current_admin = (st.session_state.current_user.get("role") == "admin")
+can_add_bill = has_permission(st.session_state.current_user, "add_bill")
+can_pay_bill = has_permission(st.session_state.current_user, "pay_bill")
+can_view_unpaid = has_permission(st.session_state.current_user, "unpaid_bills")
+can_view_statements = has_permission(st.session_state.current_user, "all_suppliers")
+can_view_overview = can_view_unpaid or can_view_statements
 
 if is_current_admin:
     TAB_OPTIONS = [
@@ -2186,9 +2402,13 @@ else:
 # ==============================================================================
 # TAB 1: ADD BILL
 # ==============================================================================
-with tab_new_bill:
+def render_add_bill_tab():
     st.markdown("### 📥 Add a Supplier Bill")
     st.caption("Record a purchase or expense. Everything is automatically formatted and saved directly into Tally Prime.")
+
+    if not can_add_bill:
+        st.info("🔒 **Access Restricted:** Your account does not have permission to record new bills. Please contact your system administrator to request access.")
+        return
 
     if st.session_state.get("excel_locked_warning"):
         st.warning(st.session_state.excel_locked_warning)
@@ -2200,8 +2420,11 @@ with tab_new_bill:
         with col_comp_1:
             open_comps = cached_get_open_companies(st.session_state.host, st.session_state.port)
             available_comps = sorted(list(set(open_comps) | set(st.session_state.get("known_companies", []))))
+            user_comps = st.session_state.current_user.get("assigned_companies", ["ALL"])
+            if user_comps != ["ALL"] and "ALL" not in user_comps:
+                available_comps = [c for c in available_comps if c in user_comps]
             if not available_comps:
-                available_comps = ["Demo"]
+                available_comps = user_comps if user_comps != ["ALL"] else ["Demo"]
             curr_b_idx = available_comps.index(st.session_state.company) if st.session_state.company in available_comps else 0
             selected_bill_comp = st.selectbox(
                 "🏢 Target Company (Recording in Tally)",
@@ -2215,8 +2438,11 @@ with tab_new_bill:
                 st.rerun()
         with col_comp_add:
             st.write("")
-            if st.button("➕ New Company", help="Create a new company directly in Tally Prime", use_container_width=True, key="btn_open_create_dlg"):
-                show_create_company_dialog()
+            if is_current_admin:
+                if st.button("➕ New Company", help="Create a new company directly in Tally Prime", use_container_width=True, key="btn_open_create_dlg"):
+                    show_create_company_dialog()
+            else:
+                st.empty()
         with col_comp_2:
             st.write("")
             if st.button("🔄 Refresh", help="Sync tally.ini company config, clear cache, and refresh", use_container_width=True, key="btn_refresh_comps_bill"):
@@ -2441,23 +2667,36 @@ with tab_new_bill:
                         st.error(f"Could not save bill: {res.get('line_error') or res.get('message') or 'Check Tally connection'}")
 
 
+with tab_new_bill:
+    render_add_bill_tab()
+
+
 # ==============================================================================
 # TAB 2: PAY BILL
 # ==============================================================================
-with tab_pay_bill:
+def render_pay_bill_tab():
     st.markdown("### 💵 Pay a Bill")
     st.caption("Select an open bill to pay by Cash, UPI, Cheque, or Net Banking.")
+
+    if not can_pay_bill:
+        st.info("🔒 **Access Restricted:** Your account does not have permission to process payments. Please contact your system administrator to request access.")
+        return
 
     if st.session_state.get("excel_locked_warning"):
         st.warning(st.session_state.excel_locked_warning)
         st.session_state.excel_locked_warning = None
 
     with st.container(border=True):
-        if unpaid_bills:
+        user_comps = st.session_state.current_user.get("assigned_companies", ["ALL"])
+        filtered_unpaid_bills = unpaid_bills
+        if user_comps != ["ALL"] and "ALL" not in user_comps:
+            filtered_unpaid_bills = [b for b in unpaid_bills if b.get("company", st.session_state.company) in user_comps]
+
+        if filtered_unpaid_bills:
             # Build Bill Reference lookup
-            ref_to_bill = {str(b["ref"]).strip(): b for b in unpaid_bills}
+            ref_to_bill = {str(b["ref"]).strip(): b for b in filtered_unpaid_bills}
             unique_refs = []
-            for b in unpaid_bills:
+            for b in filtered_unpaid_bills:
                 r = str(b["ref"]).strip()
                 if r not in unique_refs:
                     unique_refs.append(r)
@@ -2842,33 +3081,55 @@ with tab_pay_bill:
             )
 
 
+with tab_pay_bill:
+    render_pay_bill_tab()
+
+
 # ==============================================================================
 # TAB 3: BILLS & STATEMENTS
 # ==============================================================================
-with tab_overview:
+def render_bills_and_statements_tab():
     st.markdown("### 📋 Bills & Supplier Statements")
     st.caption("View open unpaid bills, or inspect past payment history for any supplier.")
+
+    if not can_view_overview:
+        st.info("🔒 **Access Restricted:** Your account does not have permission to view bills or supplier statements. Please contact your system administrator to request access.")
+        return
 
     if st.session_state.get("excel_locked_warning"):
         st.warning(st.session_state.excel_locked_warning)
         st.session_state.excel_locked_warning = None
 
-    sub_view = st.radio(
-        "View Mode",
-        options=["🔴 Unpaid Bills (Need Payment)", "🟢 All Supplier Statements & History"],
-        horizontal=True,
-        label_visibility="collapsed",
-    )
+    if can_view_unpaid and can_view_statements:
+        sub_view = st.radio(
+            "View Mode",
+            options=["🔴 Unpaid Bills (Need Payment)", "🟢 All Supplier Statements & History"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+    elif can_view_unpaid:
+        sub_view = "🔴 Unpaid Bills (Need Payment)"
+        st.markdown("##### 🔴 Pending Unpaid Bills")
+    elif can_view_statements:
+        sub_view = "🟢 All Supplier Statements & History"
+        st.markdown("##### 🟢 Supplier Statements & Payment History")
+    else:
+        sub_view = "🔴 Unpaid Bills (Need Payment)"
 
     st.write("")
 
     if "Unpaid" in sub_view:
         # Company Filter for Unpaid Bills
+        user_comps = st.session_state.current_user.get("assigned_companies", ["ALL"])
         unique_comps = sorted(list(set(
             [b.get("company", st.session_state.company) for b in unpaid_bills if b.get("company")]
             + open_comps
         )))
-        comp_filter_options = ["🌐 All Companies"] + unique_comps
+        if user_comps != ["ALL"] and "ALL" not in user_comps:
+            unique_comps = [c for c in unique_comps if c in user_comps]
+            comp_filter_options = unique_comps if unique_comps else user_comps
+        else:
+            comp_filter_options = ["🌐 All Companies"] + unique_comps
 
         # Default to current active company if in options, else "🌐 All Companies"
         def_fil_idx = 0
@@ -2904,9 +3165,32 @@ with tab_overview:
         tot_filtered_val = sum(float(b.get("amount", 0.0)) for b in disp_unpaid_bills)
 
         if disp_unpaid_bills:
+            total_bills = len(disp_unpaid_bills)
+            page_size_bills = 10
+            total_bill_pages = max(1, (total_bills + page_size_bills - 1) // page_size_bills)
+
+            # Reset page if filter changed or page out of bounds
+            if st.session_state.get("last_unpaid_comp_filter") != selected_comp_filter:
+                st.session_state.unpaid_bills_page = 1
+                st.session_state.last_unpaid_comp_filter = selected_comp_filter
+
+            if "unpaid_bills_page" not in st.session_state or st.session_state.unpaid_bills_page > total_bill_pages:
+                st.session_state.unpaid_bills_page = 1
+
+            curr_bill_page = st.session_state.unpaid_bills_page
+            start_b_idx = (curr_bill_page - 1) * page_size_bills
+            end_b_idx = min(start_b_idx + page_size_bills, total_bills)
+            paged_unpaid_bills = disp_unpaid_bills[start_b_idx:end_b_idx]
+
             comp_txt = f" for **{selected_comp_filter}**" if selected_comp_filter != "🌐 All Companies" else " across all companies"
-            st.markdown(f"**Found {len(disp_unpaid_bills)} unpaid bill(s) totaling ₹{tot_filtered_val:,.2f}{comp_txt}:**")
-            for idx, b in enumerate(disp_unpaid_bills):
+            st.markdown(
+                f"**Found {total_bills} unpaid bill(s) totaling ₹{tot_filtered_val:,.2f}{comp_txt}** "
+                f'<span style="opacity: 0.75; font-size: 13px;">(Showing recent {start_b_idx + 1}–{end_b_idx} of {total_bills})</span>:',
+                unsafe_allow_html=True,
+            )
+
+            for idx, b in enumerate(paged_unpaid_bills):
+                b_idx_global = start_b_idx + idx
                 b_comp = b.get("company", st.session_state.company)
                 clean_card_item = b.get("item", "Goods/Services")
                 if len(str(clean_card_item).strip()) <= 1 or str(clean_card_item).strip().lower() in ["b", "a", "c", "x", "y", "z"]:
@@ -2931,32 +3215,70 @@ with tab_overview:
                     unsafe_allow_html=True,
                 )
 
-                # Action Buttons: Settle | Edit | Delete
-                col_b_act1, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
-                with col_b_act1:
-                    def handle_settle_click(r_code=b["ref"], c_code=b_comp, amt_code=float(b["amount"])):
-                        st.session_state.target_tab = "💵 2. Pay Bill"
-                        st.session_state.pay_target_ref = r_code
-                        st.session_state.company = c_code
-                        fid = st.session_state.get("pay_form_id", 0)
-                        st.session_state[f"p_chosen_ref_{fid}"] = str(r_code).strip()
-                        st.session_state[f"p_amt_{fid}_{str(r_code).strip()}"] = float(amt_code)
+                # Action Buttons: Settle (Pay Bill permission required) | Edit | Delete
+                if can_pay_bill:
+                    col_b_act1, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
+                    with col_b_act1:
+                        def handle_settle_click(r_code=b["ref"], c_code=b_comp, amt_code=float(b["amount"])):
+                            st.session_state.target_tab = "💵 2. Pay Bill"
+                            st.session_state.pay_target_ref = r_code
+                            st.session_state.company = c_code
+                            fid = st.session_state.get("pay_form_id", 0)
+                            st.session_state[f"p_chosen_ref_{fid}"] = str(r_code).strip()
+                            st.session_state[f"p_amt_{fid}_{str(r_code).strip()}"] = float(amt_code)
 
-                    st.button(
-                        "💳 Settle This Bill",
-                        key=f"pay_btn_{idx}_{b['ref']}",
-                        type="primary",
-                        use_container_width=True,
-                        help="Pay and settle this bill in Pay Bill",
-                        on_click=handle_settle_click,
-                        args=(b["ref"], b_comp, float(b["amount"])),
+                        st.button(
+                            "💳 Settle This Bill",
+                            key=f"pay_btn_{b_idx_global}_{b['ref']}",
+                            type="primary",
+                            use_container_width=True,
+                            help="Pay and settle this bill in Pay Bill",
+                            on_click=handle_settle_click,
+                            args=(b["ref"], b_comp, float(b["amount"])),
+                        )
+                    with col_b_act2:
+                        if st.button("✏️ Edit", key=f"edit_btn_{b_idx_global}_{b['ref']}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
+                            show_edit_bill_dialog(b)
+                    with col_b_act3:
+                        if st.button("🗑️ Delete", key=f"del_btn_{b_idx_global}_{b['ref']}", type="secondary", use_container_width=True, help="Delete this bill permanently from Tally Prime"):
+                            show_delete_bill_dialog(b)
+                else:
+                    # User only has Unpaid Bills access, not Pay Bill access
+                    col_b_act_view, col_b_act2, col_b_act3 = st.columns([3, 1, 1])
+                    with col_b_act_view:
+                        st.caption("🔒 *View-Only Mode (Payment permission required to settle)*")
+                    with col_b_act2:
+                        if st.button("✏️ Edit", key=f"edit_btn_{b_idx_global}_{b['ref']}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
+                            show_edit_bill_dialog(b)
+                    with col_b_act3:
+                        if st.button("🗑️ Delete", key=f"del_btn_{b_idx_global}_{b['ref']}", type="secondary", use_container_width=True, help="Delete this bill permanently from Tally Prime"):
+                            show_delete_bill_dialog(b)
+
+            # Bottom Pagination Bar (if multiple pages)
+            if total_bill_pages > 1:
+                st.write("")
+                col_bp_b_prev, col_bp_b_sel, col_bp_b_next = st.columns([1.5, 3, 1.5])
+                with col_bp_b_prev:
+                    if st.button("⬅ Previous", key="btn_prev_b_unpaid_bills", disabled=(curr_bill_page <= 1), use_container_width=True):
+                        st.session_state.unpaid_bills_page = max(1, curr_bill_page - 1)
+                        st.rerun()
+                with col_bp_b_sel:
+                    def _on_bill_page_change_b():
+                        st.session_state.unpaid_bills_page = st.session_state.sel_bill_page_num_b
+
+                    st.selectbox(
+                        "Jump to Page",
+                        options=list(range(1, total_bill_pages + 1)),
+                        index=curr_bill_page - 1,
+                        key="sel_bill_page_num_b",
+                        on_change=_on_bill_page_change_b,
+                        format_func=lambda p: f"📄 Page {p} of {total_bill_pages}",
+                        label_visibility="collapsed",
                     )
-                with col_b_act2:
-                    if st.button("✏️ Edit", key=f"edit_btn_{idx}_{b['ref']}", type="secondary", use_container_width=True, help="Edit this bill in Tally Prime"):
-                        show_edit_bill_dialog(b)
-                with col_b_act3:
-                    if st.button("🗑️ Delete", key=f"del_btn_{idx}_{b['ref']}", type="secondary", use_container_width=True, help="Delete this bill permanently from Tally Prime"):
-                        show_delete_bill_dialog(b)
+                with col_bp_b_next:
+                    if st.button("Next ➡", key="btn_next_b_unpaid_bills", disabled=(curr_bill_page >= total_bill_pages), use_container_width=True):
+                        st.session_state.unpaid_bills_page = min(total_bill_pages, curr_bill_page + 1)
+                        st.rerun()
         else:
             st.markdown(
                 f"""
@@ -2976,8 +3298,11 @@ with tab_overview:
         col_sh1, col_sh2 = st.columns([1, 2])
         with col_sh1:
             sh_comps = sorted(list(set(open_comps) | set(st.session_state.get("known_companies", []))))
+            user_comps = st.session_state.current_user.get("assigned_companies", ["ALL"])
+            if user_comps != ["ALL"] and "ALL" not in user_comps:
+                sh_comps = [c for c in sh_comps if c in user_comps]
             if not sh_comps:
-                sh_comps = ["Demo"]
+                sh_comps = user_comps if user_comps != ["ALL"] else ["Demo"]
             sh_comp_idx = sh_comps.index(st.session_state.company) if st.session_state.company in sh_comps else 0
             selected_sh_comp = st.selectbox(
                 "🏢 Company",
@@ -3063,6 +3388,10 @@ with tab_overview:
                 st.info("No transaction history found for this supplier.")
 
 
+with tab_overview:
+    render_bills_and_statements_tab()
+
+
 # ==============================================================================
 # TAB 4: AUDIT & ACTIVITY LOGS (ADMIN EXCLUSIVE)
 # ==============================================================================
@@ -3125,7 +3454,7 @@ if is_current_admin:
 
         # 2. Multi-Dimensional Filter Bar
         with st.container(border=True):
-            col_fa, col_fb, col_fc, col_fd = st.columns([3, 2.5, 2.5, 2])
+            col_fa, col_fb, col_fc, col_fd_dt, col_fd_btn = st.columns([2.5, 2.0, 2.0, 2.0, 1.5])
             with col_fa:
                 a_comp_opts = ["🌐 All Companies"] + list(st.session_state.known_companies)
                 sel_a_comp = st.selectbox("🏢 Company", options=a_comp_opts, key="audit_filter_comp")
@@ -3144,10 +3473,12 @@ if is_current_admin:
                     "USER_STATUS_CHANGE",
                 ]
                 sel_a_act = st.selectbox("⚡ Action Type", options=action_opts, key="audit_filter_act")
-            with col_fd:
+            with col_fd_dt:
+                sel_a_date = st.date_input("📅 Date (Optional)", value=None, key="audit_filter_date", help="Filter by specific date or export compliance records")
+            with col_fd_btn:
                 st.write("")
                 st.write("")
-                if st.button("🔄 Refresh Logs", use_container_width=True, key="btn_refresh_audit_logs"):
+                if st.button("🔄 Refresh", use_container_width=True, key="btn_refresh_audit_logs"):
                     st.rerun()
 
         # Fetch matching logs
@@ -3155,32 +3486,98 @@ if is_current_admin:
             company=sel_a_comp,
             username=sel_a_user,
             action=sel_a_act,
-            limit=150,
+            limit=300,
         )
+        if sel_a_date is not None:
+            date_prefix = sel_a_date.strftime("%Y-%m-%d")
+            audit_records = [r for r in audit_records if r.get("timestamp", "").startswith(date_prefix)]
 
-        # 3. Export CTA & Log Count
+        # 3. Export CTA & Log Count (Only show exports when audit records exist)
         if audit_records:
-            df_export = pd.DataFrame(audit_records)
-            cols_to_keep = ["timestamp", "username", "role", "action", "company", "target_ref", "diff_summary", "status"]
-            existing_cols = [c for c in cols_to_keep if c in df_export.columns]
-            df_export_clean = df_export[existing_cols]
+            total_logs = len(audit_records)
+            page_size_logs = 15
+            total_log_pages = max(1, (total_logs + page_size_logs - 1) // page_size_logs)
 
-            col_exp_info, col_exp_btn = st.columns([7, 3])
-            with col_exp_info:
-                st.markdown(f"**Displaying {len(audit_records)} audit event(s):**")
-            with col_exp_btn:
-                csv_bytes = df_export_clean.to_csv(index=False).encode("utf-8")
+            # Reset page if filter changed or out of bounds
+            audit_filter_key = f"{sel_a_comp}_{sel_a_user}_{sel_a_act}_{sel_a_date}"
+            if st.session_state.get("last_audit_filter_key") != audit_filter_key:
+                st.session_state.audit_logs_page = 1
+                st.session_state.last_audit_filter_key = audit_filter_key
+
+            if "audit_logs_page" not in st.session_state or st.session_state.audit_logs_page > total_log_pages:
+                st.session_state.audit_logs_page = 1
+
+            curr_log_page = st.session_state.audit_logs_page
+            start_l_idx = (curr_log_page - 1) * page_size_logs
+            end_l_idx = min(start_l_idx + page_size_logs, total_logs)
+            paged_audit_records = audit_records[start_l_idx:end_l_idx]
+
+            from src.audit_pdf import generate_audit_pdf
+
+            cols_map = {
+                "timestamp": "Timestamp",
+                "username": "Username",
+                "role": "Role",
+                "action": "Action Type",
+                "company": "Company",
+                "target_ref": "Target Reference",
+                "diff_summary": "Details / Summary",
+                "status": "Audit Status",
+            }
+            date_str_tag = sel_a_date.strftime("%Y%m%d") if sel_a_date else datetime.now().strftime("%Y%m%d")
+
+            # 1. Prepare Excel bytes (Full dataset for export)
+            import io
+            excel_buffer = io.BytesIO()
+            df_export = pd.DataFrame(audit_records)
+            existing_cols = [c for c in cols_map.keys() if c in df_export.columns]
+            df_export_clean = df_export[existing_cols].rename(columns=cols_map)
+            with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+                df_export_clean.to_excel(writer, index=False, sheet_name="Audit_Trail")
+            excel_bytes = excel_buffer.getvalue()
+
+            # 2. Prepare Detailed MCA Forensic PDF bytes (Full dataset for export)
+            date_filter_str = sel_a_date.strftime("%Y-%m-%d") if sel_a_date else None
+            current_username = (st.session_state.current_user or {}).get("username", "admin")
+            pdf_bytes = generate_audit_pdf(
+                audit_records=audit_records,
+                company_filter=sel_a_comp,
+                user_filter=sel_a_user,
+                action_filter=sel_a_act,
+                date_filter=date_filter_str,
+                generated_by=current_username,
+            )
+
+            # Header info & 2 download buttons (Excel & PDF only)
+            st.markdown(
+                f"**Displaying {total_logs} audit event(s)**"
+                + (f" for **{sel_a_date.strftime('%Y-%m-%d')}**" if sel_a_date else "")
+                + f' <span style="opacity: 0.75; font-size: 13px;">(Showing recent {start_l_idx + 1}–{end_l_idx} of {total_logs})</span>:',
+                unsafe_allow_html=True,
+            )
+
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
                 st.download_button(
-                    label="📥 Export Audit Trail (CSV)",
-                    data=csv_bytes,
-                    file_name=f"TallyFlow_Audit_Trail_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                    mime="text/csv",
+                    label="📊 Download Excel (.xlsx)",
+                    data=excel_bytes,
+                    file_name=f"TallyFlow_Audit_Trail_{date_str_tag}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     use_container_width=True,
-                    key="btn_download_audit_csv",
+                    key="btn_download_audit_xlsx",
+                )
+            with col_btn2:
+                st.download_button(
+                    label="📄 Download Forensic PDF (.pdf)",
+                    data=pdf_bytes,
+                    file_name=f"TallyFlow_Audit_Trail_{date_str_tag}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="btn_download_audit_pdf",
                 )
 
-            # 4. Activity Timeline Cards
-            for entry in audit_records:
+            # 4. Activity Timeline Cards (Paged: 15 per page)
+            for entry in paged_audit_records:
                 e_act = entry.get("action", "")
                 e_user = entry.get("username", "anonymous")
                 e_role = entry.get("role", "customer")
@@ -3245,8 +3642,35 @@ if is_current_admin:
                     """,
                     unsafe_allow_html=True,
                 )
+
+            # Bottom Pagination Bar (if multiple pages)
+            if total_log_pages > 1:
+                st.write("")
+                col_lp_b_prev, col_lp_b_sel, col_lp_b_next = st.columns([1.5, 3, 1.5])
+                with col_lp_b_prev:
+                    if st.button("⬅ Previous", key="btn_prev_b_audit_logs", disabled=(curr_log_page <= 1), use_container_width=True):
+                        st.session_state.audit_logs_page = max(1, curr_log_page - 1)
+                        st.rerun()
+                with col_lp_b_sel:
+                    def _on_audit_page_change_b():
+                        st.session_state.audit_logs_page = st.session_state.sel_audit_page_num_b
+
+                    st.selectbox(
+                        "Jump to Page",
+                        options=list(range(1, total_log_pages + 1)),
+                        index=curr_log_page - 1,
+                        key="sel_audit_page_num_b",
+                        on_change=_on_audit_page_change_b,
+                        format_func=lambda p: f"📄 Page {p} of {total_log_pages}",
+                        label_visibility="collapsed",
+                    )
+                with col_lp_b_next:
+                    if st.button("Next ➡", key="btn_next_b_audit_logs", disabled=(curr_log_page >= total_log_pages), use_container_width=True):
+                        st.session_state.audit_logs_page = min(total_log_pages, curr_log_page + 1)
+                        st.rerun()
         else:
-            st.info("No audit logs matching the selected filters.")
+            date_label = f" on **{sel_a_date.strftime('%Y-%m-%d')}**" if sel_a_date else ""
+            st.info(f"ℹ️ **No audit events found{date_label}.** No activity was recorded for the selected filter.")
 
 
 # Co-branded footer

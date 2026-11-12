@@ -14,6 +14,8 @@ from src.auth_service import (
     get_user_by_username,
     update_user_password,
     update_user_companies,
+    update_user_permissions,
+    has_permission,
     toggle_user_status,
     delete_user,
 )
@@ -216,3 +218,110 @@ def test_full_lifecycle_audit_and_filtering(temp_db_and_jsonl):
     assert kpis["deletions_today"] == 0
     assert kpis["users_today"] == 1
     assert "MCA Compliant" in kpis["compliance_score"]
+
+
+def test_granular_permissions_and_rbac(temp_db_and_jsonl):
+    db_file, _ = temp_db_and_jsonl
+    init_auth_db(db_file)
+
+    # 1. Admin creates customer with only 'add_bill' and 'unpaid_bills' access
+    res = create_user(
+        username="bill_entry_clerk",
+        password="SecureClerkPass123",
+        role="customer",
+        full_name="Entry Clerk",
+        email="clerk@tallyflow.local",
+        assigned_companies=["Demo_new"],
+        permissions=["add_bill", "unpaid_bills"],
+        created_by="admin",
+        db_path=db_file,
+    )
+    assert res["success"] is True
+    assert res["user"]["permissions"] == "add_bill,unpaid_bills"
+
+    # 2. Authenticate user and verify permission checks
+    user = authenticate_user("bill_entry_clerk", "SecureClerkPass123", db_path=db_file)
+    assert user is not None
+    assert has_permission(user, "add_bill") is True
+    assert has_permission(user, "unpaid_bills") is True
+    assert has_permission(user, "pay_bill") is False
+    assert has_permission(user, "all_suppliers") is False
+
+    # 3. Admin user always has full permissions
+    admin_u = authenticate_user("admin", "admin123", db_path=db_file)
+    assert has_permission(admin_u, "add_bill") is True
+    assert has_permission(admin_u, "pay_bill") is True
+    assert has_permission(admin_u, "unpaid_bills") is True
+    assert has_permission(admin_u, "all_suppliers") is True
+    assert has_permission(admin_u, "any_custom_feature") is True
+
+    # 4. Update user permissions to grant 'pay_bill'
+    upd_res = update_user_permissions("bill_entry_clerk", ["add_bill", "pay_bill", "all_suppliers"], db_path=db_file)
+    assert upd_res["success"] is True
+
+    # 5. Verify updated permissions take effect
+    updated_user = get_user_by_username("bill_entry_clerk", db_path=db_file)
+    assert updated_user is not None
+    assert "pay_bill" in updated_user["permissions"]
+    assert "all_suppliers" in updated_user["permissions"]
+    user_auth = authenticate_user("bill_entry_clerk", "SecureClerkPass123", db_path=db_file)
+    assert has_permission(user_auth, "pay_bill") is True
+    assert has_permission(user_auth, "all_suppliers") is True
+    assert has_permission(user_auth, "unpaid_bills") is False
+
+    # 6. Delete user permanently
+    del_res = delete_user("bill_entry_clerk", db_path=db_file)
+    assert del_res["success"] is True
+    assert get_user_by_username("bill_entry_clerk", db_path=db_file) is None
+
+
+def test_generate_audit_pdf_report():
+    """Verify detailed MCA-compliant PDF audit report generation."""
+    from src.audit_pdf import generate_audit_pdf
+
+    sample_records = [
+        {
+            "timestamp": "2026-11-12 10:15:30",
+            "username": "pravin",
+            "role": "customer",
+            "action": "BILL_CREATE",
+            "company": "Demo",
+            "target_ref": "#B-2026-001",
+            "diff_summary": "Created bill for ₹15,000.00 (Vendor: Blue Star India)",
+            "status": "SUCCESS",
+        },
+        {
+            "timestamp": "2026-11-12 11:20:00",
+            "username": "admin",
+            "role": "admin",
+            "action": "PAYMENT_SETTLED",
+            "company": "Demo",
+            "target_ref": "#B-2026-001",
+            "diff_summary": "Settled ₹15,000.00 via UPI (Ref: 998877665544)",
+            "status": "SUCCESS",
+        },
+        {
+            "timestamp": "2026-11-12 12:45:10",
+            "username": "admin",
+            "role": "admin",
+            "action": "BILL_EDIT",
+            "company": "Demo",
+            "target_ref": "#B-2026-002",
+            "diff_summary": "Amount: ₹10,000.00 ➔ ₹12,500.00",
+            "status": "SUCCESS",
+        },
+    ]
+
+    pdf_bytes = generate_audit_pdf(
+        audit_records=sample_records,
+        company_filter="Demo",
+        user_filter="All Users",
+        action_filter="All Actions",
+        date_filter="2026-11-12",
+        generated_by="admin",
+    )
+
+    assert isinstance(pdf_bytes, bytes)
+    assert len(pdf_bytes) > 2000
+    assert pdf_bytes.startswith(b"%PDF")
+

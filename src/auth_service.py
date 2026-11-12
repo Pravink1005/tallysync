@@ -17,6 +17,14 @@ from typing import Any
 # Default database location in .state
 DEFAULT_DB_PATH = Path(".state") / "tallyflow_system.db"
 
+# Available Granular Feature Permissions
+AVAILABLE_PERMISSIONS = {
+    "add_bill": "📥 Add Bill (Record new supplier bills)",
+    "pay_bill": "💵 Pay Bill (Settle bills & record payments)",
+    "unpaid_bills": "🔴 Unpaid Bills (View pending unpaid bills)",
+    "all_suppliers": "🟢 All Supplier Statements (View supplier statements & history)",
+}
+
 
 def get_db_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     """Open or initialize a SQLite connection with WAL mode enabled."""
@@ -61,6 +69,7 @@ def init_auth_db(db_path: Path | str | None = None) -> None:
                 full_name TEXT NOT NULL,
                 email TEXT,
                 assigned_companies TEXT DEFAULT 'ALL',
+                permissions TEXT DEFAULT 'ALL',
                 is_active INTEGER DEFAULT 1,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 created_by TEXT DEFAULT 'system'
@@ -68,6 +77,14 @@ def init_auth_db(db_path: Path | str | None = None) -> None:
             """
         )
         conn.commit()
+
+        # Migration: ensure 'permissions' column exists for existing databases
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(users)")
+        cols = [c["name"] for c in cursor.fetchall()]
+        if "permissions" not in cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN permissions TEXT DEFAULT 'ALL'")
+            conn.commit()
 
         # Seed default admin if table is empty
         cursor = conn.cursor()
@@ -77,8 +94,8 @@ def init_auth_db(db_path: Path | str | None = None) -> None:
             default_admin_hash = hash_password("admin123")
             conn.execute(
                 """
-                INSERT INTO users (username, password_hash, role, full_name, email, assigned_companies, is_active, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, 1, 'system');
+                INSERT INTO users (username, password_hash, role, full_name, email, assigned_companies, permissions, is_active, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, 'ALL', 1, 'system');
                 """,
                 ("admin", default_admin_hash, "admin", "System Administrator", "admin@tallyflow.local", "ALL"),
             )
@@ -92,7 +109,7 @@ def authenticate_user(username: str, password: str, db_path: Path | str | None =
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id, username, password_hash, role, full_name, email, assigned_companies, is_active, created_at FROM users WHERE lower(username) = ?",
+            "SELECT id, username, password_hash, role, full_name, email, assigned_companies, permissions, is_active, created_at FROM users WHERE lower(username) = ?",
             (u_clean,),
         )
         row = cursor.fetchone()
@@ -105,6 +122,8 @@ def authenticate_user(username: str, password: str, db_path: Path | str | None =
         if verify_password(password, row["password_hash"]):
             raw_comps = row["assigned_companies"] or "ALL"
             comps_list = [c.strip() for c in raw_comps.split(",") if c.strip()] if raw_comps != "ALL" else ["ALL"]
+            raw_perms = row["permissions"] if "permissions" in row.keys() and row["permissions"] else "ALL"
+            perms_list = [p.strip() for p in raw_perms.split(",") if p.strip()] if raw_perms != "ALL" else ["ALL"]
             return {
                 "id": row["id"],
                 "username": row["username"],
@@ -112,6 +131,7 @@ def authenticate_user(username: str, password: str, db_path: Path | str | None =
                 "full_name": row["full_name"],
                 "email": row["email"] or "",
                 "assigned_companies": comps_list,
+                "permissions": perms_list,
                 "created_at": row["created_at"],
             }
     return None
@@ -124,6 +144,7 @@ def create_user(
     full_name: str = "",
     email: str = "",
     assigned_companies: str | list[str] = "ALL",
+    permissions: str | list[str] = "ALL",
     created_by: str = "admin",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -142,6 +163,11 @@ def create_user(
     else:
         comps_str = str(assigned_companies).strip() or "ALL"
 
+    if isinstance(permissions, list):
+        perms_str = ",".join(p.strip() for p in permissions) if permissions else "ALL"
+    else:
+        perms_str = str(permissions).strip() or "ALL"
+
     fn = full_name.strip() or u_clean.capitalize()
     p_hash = hash_password(password)
 
@@ -150,10 +176,10 @@ def create_user(
             cursor = conn.cursor()
             cursor.execute(
                 """
-                INSERT INTO users (username, password_hash, role, full_name, email, assigned_companies, is_active, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?);
+                INSERT INTO users (username, password_hash, role, full_name, email, assigned_companies, permissions, is_active, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?);
                 """,
-                (u_clean, p_hash, role, fn, email.strip(), comps_str, created_by),
+                (u_clean, p_hash, role, fn, email.strip(), comps_str, perms_str, created_by),
             )
             new_id = cursor.lastrowid
             conn.commit()
@@ -166,6 +192,7 @@ def create_user(
                     "full_name": fn,
                     "email": email.strip(),
                     "assigned_companies": comps_str,
+                    "permissions": perms_str,
                 },
             }
     except sqlite3.IntegrityError:
@@ -181,7 +208,7 @@ def get_all_users(db_path: Path | str | None = None) -> list[dict[str, Any]]:
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT id, username, role, full_name, email, assigned_companies, is_active, created_at, created_by
+            SELECT id, username, role, full_name, email, assigned_companies, permissions, is_active, created_at, created_by
             FROM users
             ORDER BY role ASC, created_at DESC;
             """
@@ -196,6 +223,7 @@ def get_all_users(db_path: Path | str | None = None) -> list[dict[str, Any]]:
                 "full_name": r["full_name"],
                 "email": r["email"] or "",
                 "assigned_companies": r["assigned_companies"] or "ALL",
+                "permissions": r["permissions"] or "ALL",
                 "is_active": bool(r["is_active"]),
                 "created_at": r["created_at"],
                 "created_by": r["created_by"],
@@ -210,7 +238,7 @@ def get_user_by_username(username: str, db_path: Path | str | None = None) -> di
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id, username, role, full_name, email, assigned_companies, is_active, created_at FROM users WHERE lower(username) = ?",
+            "SELECT id, username, role, full_name, email, assigned_companies, permissions, is_active, created_at FROM users WHERE lower(username) = ?",
             (u_clean,),
         )
         r = cursor.fetchone()
@@ -223,6 +251,7 @@ def get_user_by_username(username: str, db_path: Path | str | None = None) -> di
             "full_name": r["full_name"],
             "email": r["email"] or "",
             "assigned_companies": r["assigned_companies"] or "ALL",
+            "permissions": r["permissions"] or "ALL",
             "is_active": bool(r["is_active"]),
             "created_at": r["created_at"],
         }
@@ -258,6 +287,35 @@ def update_user_companies(username: str, assigned_companies: str | list[str], db
         if cursor.rowcount > 0:
             return {"success": True}
         return {"success": False, "error": f"User '{u_clean}' not found"}
+
+
+def update_user_permissions(username: str, permissions: str | list[str], db_path: Path | str | None = None) -> dict[str, Any]:
+    """Update feature permissions for a Customer user."""
+    u_clean = username.strip().lower()
+    if isinstance(permissions, list):
+        perms_str = ",".join(p.strip() for p in permissions) if permissions else "ALL"
+    else:
+        perms_str = str(permissions).strip() or "ALL"
+
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE users SET permissions = ? WHERE lower(username) = ?", (perms_str, u_clean))
+        conn.commit()
+        if cursor.rowcount > 0:
+            return {"success": True}
+        return {"success": False, "error": f"User '{u_clean}' not found"}
+
+
+def has_permission(user: dict[str, Any] | None, permission_key: str) -> bool:
+    """Check if user has permission for a specific feature. Admins always have all permissions."""
+    if not user:
+        return False
+    if user.get("role") == "admin":
+        return True
+    user_perms = user.get("permissions", ["ALL"])
+    if isinstance(user_perms, str):
+        user_perms = [p.strip() for p in user_perms.split(",") if p.strip()]
+    return "ALL" in user_perms or permission_key in user_perms
 
 
 def toggle_user_status(username: str, is_active: bool, db_path: Path | str | None = None) -> dict[str, Any]:
