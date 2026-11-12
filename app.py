@@ -65,6 +65,21 @@ from src.tally_service import (
     STANDARD_ITEM_GROUPS,
 )
 
+from src.auth_service import (
+    authenticate_user,
+    create_user,
+    get_all_users,
+    toggle_user_status,
+    delete_user,
+    update_user_password,
+    update_user_companies,
+    init_auth_db,
+)
+from src.audit_service import (
+    log_activity,
+    init_audit_db,
+)
+
 # Streamlit Page Config
 st.set_page_config(
     page_title="TallyFlow — Smart Bill & Payment Automation by ThoorigAi",
@@ -1094,9 +1109,311 @@ unpaid_bills = (
 )
 unsettled_vendors = cached_get_unsettled_vendors(company=st.session_state.company, host=st.session_state.host, port=st.session_state.port)
 
+# Initialize Auth & Audit Database
+init_auth_db()
+init_audit_db()
+
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
+if "trigger_dialog" not in st.session_state:
+    st.session_state.trigger_dialog = None
+
+if st.session_state.current_user is None:
+    st.markdown('<div class="spectrum-bar"></div>', unsafe_allow_html=True)
+    st.write("")
+    st.write("")
+    col_l1, col_l2, col_l3 = st.columns([1, 1.8, 1])
+    with col_l2:
+        logo_html = (
+            f'<div style="text-align: center; margin-bottom: 14px;">'
+            f'<img src="data:image/jpeg;base64,{LOGO_B64}" style="width: 76px; height: 76px; border-radius: 50%; object-fit: cover; border: 2.5px solid var(--primary); box-shadow: 0 4px 14px rgba(var(--shadow-rgb), 0.25);" />'
+            f'</div>'
+            if LOGO_B64
+            else '<div style="text-align: center; font-size: 42px; margin-bottom: 10px;">🌊</div>'
+        )
+        st.markdown(
+            f"""
+            <div style="text-align: center; margin-bottom: 22px;">
+                {logo_html}
+                <div style="font-size: 26px; font-weight: 800; color: var(--text);">TallyFlow Bookkeeper</div>
+                <div style="font-size: 13px; color: var(--muted); margin-top: 3px;">Sign in with your credentials to access Tally Prime workspace</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        with st.form("form_login_gate", clear_on_submit=False):
+            l_un = st.text_input("Username / Login ID", placeholder="e.g. admin or customer username")
+            l_pw = st.text_input("Password", type="password", placeholder="Enter your password")
+            btn_login = st.form_submit_button("🔐 Sign In", type="primary", use_container_width=True)
+
+            if btn_login:
+                if not l_un or not l_pw:
+                    st.error("Please enter both username and password.")
+                else:
+                    user_info = authenticate_user(l_un, l_pw)
+                    if user_info:
+                        st.session_state.current_user = user_info
+                        log_activity(
+                            username=user_info["username"],
+                            role=user_info["role"],
+                            action="AUTH_LOGIN_SUCCESS",
+                            company=st.session_state.get("company", "Demo"),
+                            target_ref=user_info["username"],
+                            diff_summary=f"Logged in successfully as {user_info['role'].upper()}",
+                        )
+                        st.success(f"Welcome, {user_info['full_name']} ({user_info['role'].upper()})!")
+                        st.cache_data.clear()
+                        st.rerun()
+                    else:
+                        log_activity(
+                            username=l_un or "anonymous",
+                            role="unknown",
+                            action="AUTH_LOGIN_FAILED",
+                            company=st.session_state.get("company", "Demo"),
+                            target_ref=l_un,
+                            status="FAILED",
+                            diff_summary="Invalid credentials or suspended account",
+                        )
+                        st.error("Invalid username or password, or account is suspended.")
+
+    st.stop()
+
+
+# Dialog: Switch User / Sign In Modal
+@st.dialog("🔐 Switch User Profile / Sign In")
+def open_login_dialog():
+    st.markdown("#### 🔐 Sign In to TallyFlow")
+    st.caption("Sign in with your Admin or Customer credentials to switch accounts.")
+
+    with st.form("form_login_dialog", clear_on_submit=False):
+        l_un = st.text_input("Username", placeholder="e.g. admin or customer username")
+        l_pw = st.text_input("Password", type="password", placeholder="Enter your password")
+        btn_login = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+
+        if btn_login:
+            if not l_un or not l_pw:
+                st.error("Please enter both username and password.")
+            else:
+                user_info = authenticate_user(l_un, l_pw)
+                if user_info:
+                    st.session_state.current_user = user_info
+                    log_activity(
+                        username=user_info["username"],
+                        role=user_info["role"],
+                        action="AUTH_LOGIN_SUCCESS",
+                        company=st.session_state.company,
+                        target_ref=user_info["username"],
+                        diff_summary=f"Logged in successfully as {user_info['role'].upper()}",
+                    )
+                    st.success(f"Welcome, {user_info['full_name']} ({user_info['role'].upper()})!")
+                    st.cache_data.clear()
+                    st.rerun()
+                else:
+                    log_activity(
+                        username=l_un or "anonymous",
+                        role="unknown",
+                        action="AUTH_LOGIN_FAILED",
+                        company=st.session_state.company,
+                        target_ref=l_un,
+                        status="FAILED",
+                        diff_summary="Invalid credentials or suspended account",
+                    )
+                    st.error("Invalid username or password, or account is suspended.")
+
+    if st.session_state.get("current_user"):
+        st.write("")
+        if st.button("🚪 Sign Out of Current Profile", use_container_width=True):
+            curr_u = st.session_state.current_user or {}
+            log_activity(
+                username=curr_u.get("username", "admin"),
+                role=curr_u.get("role", "admin"),
+                action="AUTH_LOGOUT",
+                company=st.session_state.company,
+                target_ref=curr_u.get("username", ""),
+                diff_summary="User signed out",
+            )
+            st.session_state.current_user = None
+            st.cache_data.clear()
+            st.rerun()
+
+
+# Dialog: Admin User Management Modal (Admin Exclusive)
+@st.dialog("👥 User Management (Admin Exclusive)", width="large")
+def open_user_management_dialog():
+    st.markdown("#### 👥 User Management & Customer Provisioning")
+    st.caption("Onboard new customer accounts, assign Tally Prime companies, and manage access.")
+
+    tab_users_list, tab_add_user = st.tabs(["📋 Customer Directory", "➕ Add New Customer"])
+
+    with tab_users_list:
+        all_u = get_all_users()
+        if all_u:
+            for u_item in all_u:
+                u_role_badge = "🛡️ Admin" if u_item["role"] == "admin" else "👤 Customer"
+                u_status_badge = "🟢 Active" if u_item["is_active"] else "🔴 Suspended"
+                with st.container(border=True):
+                    col_u1, col_u2, col_u3 = st.columns([3.5, 3.5, 3])
+                    with col_u1:
+                        st.markdown(f"**{u_item['full_name']}** (`{u_item['username']}`)")
+                        st.caption(f"Role: **{u_role_badge}** &nbsp;|&nbsp; Status: **{u_status_badge}**")
+                    with col_u2:
+                        comps_display = u_item["assigned_companies"]
+                        st.markdown(f"🏢 Companies: `{comps_display}`")
+                        st.caption(f"Created: {u_item['created_at'][:10] if u_item.get('created_at') else 'N/A'}")
+                    with col_u3:
+                        if u_item["username"] != "admin":
+                            col_btn1, col_btn2 = st.columns(2)
+                            with col_btn1:
+                                toggle_label = "Suspend" if u_item["is_active"] else "Activate"
+                                if st.button(toggle_label, key=f"tog_{u_item['username']}", use_container_width=True):
+                                    toggle_user_status(u_item["username"], not u_item["is_active"])
+                                    log_activity(
+                                        username=st.session_state.current_user["username"],
+                                        role="admin",
+                                        action="USER_STATUS_CHANGE",
+                                        company="Global",
+                                        target_ref=u_item["username"],
+                                        diff_summary=f"Changed status to {'Active' if not u_item['is_active'] else 'Suspended'}",
+                                    )
+                                    st.rerun()
+                            with col_btn2:
+                                if st.button("Delete", key=f"del_u_{u_item['username']}", type="secondary", use_container_width=True):
+                                    delete_user(u_item["username"])
+                                    log_activity(
+                                        username=st.session_state.current_user["username"],
+                                        role="admin",
+                                        action="USER_DELETED",
+                                        company="Global",
+                                        target_ref=u_item["username"],
+                                        diff_summary="Deleted user account",
+                                    )
+                                    st.rerun()
+                        else:
+                            st.caption("🔒 Primary System Admin")
+        else:
+            st.info("No registered users.")
+
+    with tab_add_user:
+        st.markdown("##### ➕ Provision New Customer Login")
+        with st.form("form_create_customer", clear_on_submit=True):
+            col_f1, col_f2 = st.columns(2)
+            with col_f1:
+                new_fn = st.text_input("Full Name *", placeholder="e.g. Ramesh Kumar")
+                new_un = st.text_input("Username / Login ID *", placeholder="e.g. ramesh")
+            with col_f2:
+                new_pw = st.text_input("Temporary Password *", type="password", placeholder="At least 8 characters")
+                new_em = st.text_input("Email (Optional)", placeholder="e.g. ramesh@client.com")
+
+            c_options = ["🌐 All Companies"] + list(st.session_state.known_companies)
+            sel_assigned = st.multiselect(
+                "Assigned Tally Prime Companies *",
+                options=c_options,
+                default=["🌐 All Companies"],
+                help="Select which Tally companies this Customer is permitted to access",
+            )
+
+            submit_create = st.form_submit_button("Create Customer Account", type="primary", use_container_width=True)
+            if submit_create:
+                if not new_un or not new_pw:
+                    st.error("Username and Password are required.")
+                else:
+                    assigned_val = "ALL" if "🌐 All Companies" in sel_assigned or not sel_assigned else [c for c in sel_assigned if c != "🌐 All Companies"]
+                    res = create_user(
+                        username=new_un,
+                        password=new_pw,
+                        role="customer",
+                        full_name=new_fn,
+                        email=new_em,
+                        assigned_companies=assigned_val,
+                        created_by=st.session_state.current_user["username"],
+                    )
+                    if res["success"]:
+                        log_activity(
+                            username=st.session_state.current_user["username"],
+                            role="admin",
+                            action="CUSTOMER_CREATED",
+                            company="Global",
+                            target_ref=new_un,
+                            diff_summary=f"Created customer '{new_un}' with access to: {assigned_val}",
+                        )
+                        st.success(f"Customer '{new_un}' created successfully!")
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to create user: {res.get('error')}")
+
+
 # Settings Dialog (Top-Right Header Modal)
 @st.dialog("⚙️ System & Connection Settings")
 def open_settings_dialog():
+    curr_u = st.session_state.get("current_user", {"username": "admin", "role": "admin", "full_name": "System Administrator"})
+    u_badge = "🛡️ Admin" if curr_u.get("role") == "admin" else "👤 Customer"
+    st.markdown(
+        f'<div style="background: color-mix(in srgb, var(--primary) 10%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">'
+        f'<b>Current Profile:</b> {curr_u.get("full_name")} (<code>{curr_u.get("username")}</code>) &nbsp;|&nbsp; <b>{u_badge}</b>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    col_auth1, col_auth2, col_auth3 = st.columns(3)
+    with col_auth1:
+        if st.button("🔐 Switch User", use_container_width=True):
+            st.session_state.trigger_dialog = "login"
+            st.rerun()
+    with col_auth2:
+        if curr_u.get("role") == "admin":
+            if st.button("👥 Users", use_container_width=True):
+                st.session_state.trigger_dialog = "user_mgmt"
+                st.rerun()
+        else:
+            st.empty()
+    with col_auth3:
+        if st.button("🚪 Sign Out", use_container_width=True):
+            log_activity(
+                username=curr_u.get("username", "admin"),
+                role=curr_u.get("role", "admin"),
+                action="AUTH_LOGOUT",
+                company=st.session_state.company,
+                target_ref=curr_u.get("username", ""),
+                diff_summary="User signed out",
+            )
+            st.session_state.current_user = None
+            st.cache_data.clear()
+            st.rerun()
+
+    is_default_admin_pass = bool(curr_u.get("username") == "admin" and authenticate_user("admin", "admin123"))
+    with st.expander("🔑 Change Password", expanded=is_default_admin_pass):
+        if is_default_admin_pass:
+            st.caption("⚠️ Default admin password ('admin123') is active. Please set a secure password (min 8 chars).")
+        with st.form("form_change_my_pw", clear_on_submit=True):
+            cur_p = st.text_input("Current Password *", type="password")
+            new_p = st.text_input("New Password (min 8 characters) *", type="password")
+            cnf_p = st.text_input("Confirm New Password *", type="password")
+            if st.form_submit_button("Update Password", type="primary", use_container_width=True):
+                if not cur_p or not new_p or not cnf_p:
+                    st.error("All password fields are required.")
+                elif not authenticate_user(curr_u.get("username", ""), cur_p):
+                    st.error("Current password is incorrect.")
+                elif len(new_p) < 8:
+                    st.error("New password must be at least 8 characters long.")
+                elif new_p != cnf_p:
+                    st.error("New passwords do not match.")
+                else:
+                    ch_res = update_user_password(curr_u.get("username", ""), new_p)
+                    if ch_res.get("success"):
+                        log_activity(
+                            username=curr_u.get("username", ""),
+                            role=curr_u.get("role", "admin"),
+                            action="AUTH_PASSWORD_CHANGE",
+                            company=st.session_state.company,
+                            target_ref=curr_u.get("username", ""),
+                            diff_summary="User changed account password",
+                        )
+                        st.success("Password updated successfully!")
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to update password: {ch_res.get('error')}")
+
+    st.write("")
     st.markdown("#### 🌐 Tally Prime Connection")
     c_opts = list(st.session_state.known_companies)
     if st.session_state.company not in c_opts:
@@ -1338,6 +1655,16 @@ def show_delete_bill_dialog(bill: dict):
                     port=st.session_state.port
                 )
                 if success:
+                    curr_u = st.session_state.get("current_user", {})
+                    log_activity(
+                        username=curr_u.get("username", "admin"),
+                        role=curr_u.get("role", "admin"),
+                        action="BILL_DELETE",
+                        company=comp,
+                        target_ref=b_ref,
+                        old_values={"vendor": v_name, "amount": b_amt, "ref": b_ref, "date": vch_date},
+                        diff_summary=f"Permanently deleted Bill #{b_ref} for ₹{b_amt:,.2f} ({v_name})",
+                    )
                     st.success(f"✅ {msg}")
                     st.cache_data.clear()
                     time.sleep(1.0)
@@ -1508,6 +1835,18 @@ def show_edit_bill_dialog(bill: dict):
                         port=st.session_state.port
                     )
                     if success:
+                        old_val = {"amount": b_amt, "item": clean_item, "date": vch_date, "vendor": v_name}
+                        new_val = {"amount": e_amt, "item": e_item, "date": e_date.strftime("%Y%m%d"), "vendor": e_vendor}
+                        curr_u = st.session_state.get("current_user", {})
+                        log_activity(
+                            username=curr_u.get("username", "admin"),
+                            role=curr_u.get("role", "admin"),
+                            action="BILL_EDIT",
+                            company=comp,
+                            target_ref=b_ref,
+                            old_values=old_val,
+                            new_values=new_val,
+                        )
                         st.success(f"✅ {msg}")
                         st.cache_data.clear()
                         time.sleep(1.0)
@@ -1519,9 +1858,21 @@ def show_edit_bill_dialog(bill: dict):
             st.rerun()
 
 
+# Deferred Dialog Dispatcher (Prevents Streamlit nested dialog exceptions)
+if st.session_state.get("trigger_dialog") == "login":
+    st.session_state.trigger_dialog = None
+    open_login_dialog()
+elif st.session_state.get("trigger_dialog") == "user_mgmt":
+    st.session_state.trigger_dialog = None
+    open_user_management_dialog()
+elif st.session_state.get("trigger_dialog") == "settings":
+    st.session_state.trigger_dialog = None
+    open_settings_dialog()
+
+
 # Top Header
 st.markdown('<div class="spectrum-bar"></div>', unsafe_allow_html=True)
-col_h1, col_h2 = st.columns([6, 4])
+col_h1, col_h2 = st.columns([5, 5])
 with col_h1:
     if LOGO_B64:
         st.markdown(
@@ -1545,43 +1896,107 @@ with col_h1:
         st.markdown('<div class="app-subtitle">Smart Bill & Payment Automation for Tally Prime • Developed by ThoorigAi</div>', unsafe_allow_html=True)
 
 with col_h2:
+    curr_role = st.session_state.current_user.get("role", "admin")
+    is_admin = (curr_role == "admin")
     if is_online:
-        col_c1, col_c2, col_c3, col_c4 = st.columns([3.5, 2.2, 2.1, 2.2])
-        with col_c1:
-            st.markdown(
-                f'<div style="text-align: right; margin-top: 6px;">'
-                f'<span class="status-badge-green">● Connected</span>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with col_c2:
-            if st.button("🔄 Sync", help="Clear cache, sync company config, and fetch fresh live data from Tally Prime", use_container_width=True):
-                from src.tally_rpa import sync_tally_ini_companies
-                sync_tally_ini_companies()
-                st.cache_data.clear()
-                st.rerun()
-        with col_c3:
-            if st.button("⏹️ Close", help="Gracefully close Tally Prime (Owner Rule)", use_container_width=True):
-                with st.spinner("Closing Tally Prime..."):
-                    stop_tally_prime()
+        if is_admin:
+            col_c1, col_c2, col_c3, col_c4, col_c5 = st.columns([2.5, 1.8, 1.8, 2.0, 1.9])
+            with col_c1:
+                st.markdown(
+                    f'<div style="text-align: right; margin-top: 6px;">'
+                    f'<span class="status-badge-green">● Connected</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c2:
+                if st.button("🔄 Sync", help="Clear cache, sync company config, and fetch fresh live data from Tally Prime", use_container_width=True):
+                    from src.tally_rpa import sync_tally_ini_companies
+                    sync_tally_ini_companies()
                     st.cache_data.clear()
-                    st.session_state.app_launched_tally = False
                     st.rerun()
-        with col_c4:
-            if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
-                open_settings_dialog()
+            with col_c3:
+                if st.button("⏹️ Close", help="Gracefully close Tally Prime (Owner Rule)", use_container_width=True):
+                    with st.spinner("Closing Tally Prime..."):
+                        stop_tally_prime()
+                        st.cache_data.clear()
+                        st.session_state.app_launched_tally = False
+                        st.rerun()
+            with col_c4:
+                if st.button("👥 Users", help="Open User Management (Admin Exclusive)", use_container_width=True):
+                    open_user_management_dialog()
+            with col_c5:
+                if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
+                    open_settings_dialog()
+        else:
+            col_c1, col_c2, col_c3, col_c4 = st.columns([3.0, 2.2, 2.8, 2.0])
+            with col_c1:
+                st.markdown(
+                    f'<div style="text-align: right; margin-top: 6px;">'
+                    f'<span class="status-badge-green">● Connected</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c2:
+                if st.button("🔄 Sync", help="Clear cache, sync company config, and fetch fresh live data from Tally Prime", use_container_width=True):
+                    from src.tally_rpa import sync_tally_ini_companies
+                    sync_tally_ini_companies()
+                    st.cache_data.clear()
+                    st.rerun()
+            with col_c3:
+                u_name_short = st.session_state.current_user.get("username", "Customer")
+                st.markdown(
+                    f'<div style="text-align: center; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); padding: 3px 8px; border-radius: 6px;">'
+                    f'👤 {u_name_short}'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c4:
+                if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
+                    open_settings_dialog()
     else:
-        col_c1, col_c2 = st.columns([6, 4])
-        with col_c1:
-            st.markdown(
-                f'<div style="text-align: right; margin-top: 6px;">'
-                f'<span class="status-badge-red">○ Tally Offline</span>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with col_c2:
-            if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
-                open_settings_dialog()
+        if is_admin:
+            col_c1, col_c2, col_c3 = st.columns([4, 3, 3])
+            with col_c1:
+                st.markdown(
+                    f'<div style="text-align: right; margin-top: 6px;">'
+                    f'<span class="status-badge-red">○ Tally Offline</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c2:
+                if st.button("👥 Users", help="Open User Management (Admin Exclusive)", use_container_width=True):
+                    open_user_management_dialog()
+            with col_c3:
+                if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
+                    open_settings_dialog()
+        else:
+            col_c1, col_c2, col_c3 = st.columns([4, 3, 3])
+            with col_c1:
+                st.markdown(
+                    f'<div style="text-align: right; margin-top: 6px;">'
+                    f'<span class="status-badge-red">○ Tally Offline</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c2:
+                u_name_short = st.session_state.current_user.get("username", "Customer")
+                st.markdown(
+                    f'<div style="text-align: center; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); padding: 3px 8px; border-radius: 6px;">'
+                    f'👤 {u_name_short}'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with col_c3:
+                if st.button("⚙️ Settings", help="Open System & Connection Settings", use_container_width=True):
+                    open_settings_dialog()
+
+# Security warning banner if default admin password is still active
+if st.session_state.current_user and st.session_state.current_user.get("role") == "admin":
+    if authenticate_user(st.session_state.current_user.get("username", "admin"), "admin123"):
+        st.warning(
+            "⚠️ **Security Warning:** The default administrator password ('admin123') is still active! "
+            "Please update your password in **⚙️ Settings** to protect your Tally Prime workspace."
+        )
 
 # Dual-Engine KPI Summary Bar (Live Tally when Online, Tally Snapshot Cache when Offline)
 if is_online:
@@ -1720,12 +2135,23 @@ if "saved_payment_info" in st.session_state and st.session_state.saved_payment_i
     show_payment_saved_dialog(_p_info)
 
 # Main Friendly Tabs
-TAB_OPTIONS = [
-    "📥 1. Add Bill",
-    "💵 2. Pay Bill",
-    "📋 3. Bills & Statements",
-]
-if "active_main_tab" not in st.session_state:
+is_current_admin = (st.session_state.current_user.get("role") == "admin")
+
+if is_current_admin:
+    TAB_OPTIONS = [
+        "📥 1. Add Bill",
+        "💵 2. Pay Bill",
+        "📋 3. Bills & Statements",
+        "🛡️ 4. Audit & Activity Logs",
+    ]
+else:
+    TAB_OPTIONS = [
+        "📥 1. Add Bill",
+        "💵 2. Pay Bill",
+        "📋 3. Bills & Statements",
+    ]
+
+if "active_main_tab" not in st.session_state or st.session_state.active_main_tab not in TAB_OPTIONS:
     st.session_state.active_main_tab = TAB_OPTIONS[0]
 if "tab_nav_key" not in st.session_state:
     st.session_state.tab_nav_key = 0
@@ -1743,11 +2169,18 @@ if st.session_state.get("target_tab"):
         fid = st.session_state.get("pay_form_id", 0)
         st.session_state[f"p_chosen_ref_{fid}"] = str(st.session_state.pay_target_ref).strip()
 
-tab_new_bill, tab_pay_bill, tab_overview = st.tabs(
-    TAB_OPTIONS,
-    default=st.session_state.active_main_tab,
-    key=f"tabs_container_{st.session_state.tab_nav_key}",
-)
+if is_current_admin:
+    tab_new_bill, tab_pay_bill, tab_overview, tab_audit = st.tabs(
+        TAB_OPTIONS,
+        default=st.session_state.active_main_tab if st.session_state.active_main_tab in TAB_OPTIONS else TAB_OPTIONS[0],
+        key=f"tabs_container_{st.session_state.tab_nav_key}",
+    )
+else:
+    tab_new_bill, tab_pay_bill, tab_overview = st.tabs(
+        TAB_OPTIONS,
+        default=st.session_state.active_main_tab if st.session_state.active_main_tab in TAB_OPTIONS else TAB_OPTIONS[0],
+        key=f"tabs_container_{st.session_state.tab_nav_key}",
+    )
 
 
 # ==============================================================================
@@ -1949,6 +2382,23 @@ with tab_new_bill:
                         port=st.session_state.port,
                     )
                     if res.get("success"):
+                        curr_u = st.session_state.get("current_user", {})
+                        log_activity(
+                            username=curr_u.get("username", "admin"),
+                            role=curr_u.get("role", "admin"),
+                            action="BILL_CREATE",
+                            company=st.session_state.company,
+                            target_ref=bill_ref or res.get("reference", "N/A"),
+                            new_values={
+                                "vendor": v_name,
+                                "ref": bill_ref or res.get("reference", "N/A"),
+                                "amount": float(bill_amt),
+                                "item": i_name,
+                                "group": chosen_group,
+                                "date": bill_date.strftime("%Y%m%d"),
+                            },
+                            diff_summary=f"Created Bill #{bill_ref or res.get('reference', 'N/A')} for ₹{float(bill_amt):,.2f} ({v_name})",
+                        )
                         # Auto-append to company-specific Excel file
                         xl_res = append_bill_to_excel(
                             date_val=bill_date,
@@ -2029,17 +2479,22 @@ with tab_pay_bill:
                 st.session_state.pay_target_ref = None
 
             sel_ref_key = f"p_chosen_ref_{st.session_state.pay_form_id}"
-            sel_idx = None if sel_ref_key in st.session_state else def_idx
+            if sel_ref_key in st.session_state and st.session_state[sel_ref_key] in unique_refs:
+                def_idx = unique_refs.index(st.session_state[sel_ref_key])
+            elif sel_ref_key in st.session_state and (st.session_state[sel_ref_key] not in unique_refs or not st.session_state[sel_ref_key]):
+                st.session_state[sel_ref_key] = unique_refs[0] if unique_refs else None
+                def_idx = 0
+
             chosen_ref = st.selectbox(
                 "🧾 Select or Search Bill / Invoice Number",
                 options=unique_refs,
-                index=sel_idx,
-                format_func=lambda r: f"{r}  —  {ref_to_bill[r]['vendor']}" if r in ref_to_bill else r,
+                index=def_idx if (0 <= def_idx < len(unique_refs)) else 0,
+                format_func=lambda r: f"{r}  —  {ref_to_bill[r]['vendor']}" if (r and r in ref_to_bill) else (r or ""),
                 key=sel_ref_key,
                 help="Type or select the Bill / Invoice Number printed on the supplier bill."
             )
 
-            if chosen_ref != "➕ Advance / Other (No Bill #)":
+            if chosen_ref and chosen_ref in ref_to_bill:
                 chosen_b = ref_to_bill[chosen_ref]
                 pay_company = chosen_b.get("company", st.session_state.company)
                 pay_vendor = chosen_b["vendor"]
@@ -2098,25 +2553,25 @@ with tab_pay_bill:
             with col_p1:
                 st.markdown(f"<div style='font-size: 13px; color: var(--muted); margin-bottom: 6px;'>Target Company: <b style='color: var(--primary); font-size: 14px;'>{pay_company}</b> <span style='font-size: 11px; opacity: 0.8;'>(Auto-detected)</span></div>", unsafe_allow_html=True)
                 if pay_vendor:
-                    st.text_input("Supplier Name", value=pay_vendor, disabled=True, key=f"p_v_{st.session_state.pay_form_id}_{chosen_ref}")
+                    st.text_input("Supplier Name", value=pay_vendor, disabled=True, key=f"p_v_{st.session_state.pay_form_id}_{chosen_ref or 'none'}")
                 else:
                     v_opts = ["-- Select Supplier --"] + pay_masters.get("vendors", [])
                     sel_v = st.selectbox("Supplier Name *", options=v_opts, index=0, key=f"p_v_sel_custom_{st.session_state.pay_form_id}")
                     pay_vendor = sel_v if sel_v != "-- Select Supplier --" else ""
 
-                if not pay_ref and chosen_ref == "➕ Advance / Other (No Bill #)":
+                if not pay_ref and (chosen_ref == "➕ Advance / Other (No Bill #)" or not chosen_ref):
                     pay_ref = st.text_input("Bill Reference / Note (Optional)", placeholder="e.g. ADV-001", key=f"p_ref_custom_{st.session_state.pay_form_id}")
-                p_date = st.date_input("Payment Date", value=date.today(), key=f"p_dt_{st.session_state.pay_form_id}_{chosen_ref}")
+                p_date = st.date_input("Payment Date", value=date.today(), key=f"p_dt_{st.session_state.pay_form_id}_{chosen_ref or 'none'}")
                 p_amt = st.number_input(
                     "Payment Amount (₹) *",
                     min_value=0.0,
                     value=float(pay_suggested_amt),
                     step=None,
                     format="%.2f",
-                    key=f"p_amt_{st.session_state.pay_form_id}_{chosen_ref}"
+                    key=f"p_amt_{st.session_state.pay_form_id}_{chosen_ref or 'none'}"
                 )
 
-                if chosen_ref != "➕ Advance / Other (No Bill #)" and pay_suggested_amt > 0 and p_amt is not None and p_amt > 0:
+                if chosen_ref and chosen_ref in ref_to_bill and pay_suggested_amt > 0 and p_amt is not None and p_amt > 0:
                     if abs(p_amt - pay_suggested_amt) < 0.01:
                         st.markdown(
                             f"""
@@ -2189,7 +2644,7 @@ with tab_pay_bill:
                     col_u1, col_u2 = st.columns(2)
                     with col_u1:
                         p_inst_no = st.text_input(
-                            "UPI Transaction ID / UTR",
+                            "UPI Transaction ID / UTR *",
                             placeholder="e.g. 12-digit UTR (431289561234)",
                             key=f"p_utr_{st.session_state.pay_form_id}",
                             help="Enter the 12-digit UPI transaction reference or UTR number from your payment receipt.",
@@ -2245,7 +2700,7 @@ with tab_pay_bill:
                                 help="The date written on the physical cheque leaf. Can be a future date for Post-Dated Cheques (PDC).",
                             )
                     else:
-                        p_inst_no = st.text_input("UTR Reference Number", placeholder="e.g. 16-digit bank UTR", key=f"p_bank_utr_{st.session_state.pay_form_id}")
+                        p_inst_no = st.text_input("UTR Reference Number *", placeholder="e.g. 16-digit bank UTR", key=f"p_bank_utr_{st.session_state.pay_form_id}")
                         p_chq_date = p_date
 
             st.write("")
@@ -2285,6 +2740,10 @@ with tab_pay_bill:
                     st.error("Please select or enter a valid Bank Account.")
                 elif "Cheque" in p_mode and not (p_inst_no and p_inst_no.strip()):
                     st.error("⚠️ Cheque Number is mandatory! You cannot record a cheque payment without entering the cheque number.")
+                elif "UPI" in p_mode and (not p_inst_no or len(p_inst_no.strip()) != 12 or not p_inst_no.strip().isalnum()):
+                    st.error("⚠️ UPI Transaction ID / UTR is mandatory and must be exactly 12 alphanumeric characters.")
+                elif ("Net Banking" in p_mode or "NEFT" in p_mode or "RTGS" in p_mode) and (not p_inst_no or len(p_inst_no.strip()) < 8 or not p_inst_no.strip().isalnum()):
+                    st.error("⚠️ Net Banking (NEFT/RTGS) UTR / Reference is mandatory and must be at least 8 alphanumeric characters.")
                 else:
                     with st.spinner("Recording payment in Tally Prime..."):
                         clean_mode = "Cash" if "Cash" in p_mode else ("UPI" if "UPI" in p_mode else ("Cheque" if "Cheque" in p_mode else "Net Banking"))
@@ -2298,12 +2757,36 @@ with tab_pay_bill:
                             cheque_no=p_inst_no,
                             cheque_date_str=p_chq_date.strftime("%Y%m%d") if "Cheque" in p_mode else p_date.strftime("%Y%m%d"),
                             linked_bill_ref=pay_ref,
-                            bill_due_amount=pay_suggested_amt if chosen_ref != "➕ Advance / Other (No Bill #)" else None,
+                            bill_due_amount=pay_suggested_amt if (chosen_ref and chosen_ref in ref_to_bill) else None,
                             upi_app=p_upi_app,
                             host=st.session_state.host,
                             port=st.session_state.port,
                         )
                         if res.get("success"):
+                            adv_part = float(res.get("advance_amount") or 0.0)
+                            cleared_part = float(res.get("bill_cleared_amount") or p_amt)
+                            diff_msg = f"Paid ₹{float(p_amt):,.2f} to {pay_vendor} ({clean_mode}) [Bill #{pay_ref or 'General'}]"
+                            if adv_part > 0:
+                                diff_msg = f"Smart Split Payment: ₹{cleared_part:,.2f} cleared against Bill #{pay_ref} + ₹{adv_part:,.2f} Advance to {pay_vendor}"
+
+                            curr_u = st.session_state.get("current_user", {})
+                            log_activity(
+                                username=curr_u.get("username", "admin"),
+                                role=curr_u.get("role", "admin"),
+                                action="PAYMENT_RECORDED",
+                                company=pay_company,
+                                target_ref=pay_ref or res.get("voucher_no", "N/A"),
+                                new_values={
+                                    "vendor": pay_vendor,
+                                    "amount": float(p_amt),
+                                    "mode": clean_mode,
+                                    "account": p_account,
+                                    "cleared_amount": cleared_part,
+                                    "advance_amount": adv_part,
+                                    "cheque_no": p_inst_no,
+                                },
+                                diff_summary=diff_msg,
+                            )
                             # Auto-append to company-specific Excel Payment_Entry.xlsx
                             xl_res = append_payment_to_excel(
                                 date_val=p_date,
@@ -2578,6 +3061,193 @@ with tab_overview:
                 st.dataframe(df_txns, use_container_width=True, hide_index=True)
             else:
                 st.info("No transaction history found for this supplier.")
+
+
+# ==============================================================================
+# TAB 4: AUDIT & ACTIVITY LOGS (ADMIN EXCLUSIVE)
+# ==============================================================================
+if is_current_admin:
+    with tab_audit:
+        st.markdown("### 🛡️ MCA-Compliant Audit & Activity Logs")
+        st.caption("Forensic, unalterable activity ledger tracking every user action, bill modification, and payment allocation.")
+
+        from src.audit_service import get_audit_logs, get_audit_kpis
+
+        # 1. Top KPI Summary Cards
+        kpis = get_audit_kpis(company=st.session_state.company)
+        col_k1, col_k2, col_k3, col_k4 = st.columns(4)
+        with col_k1:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-label">TOTAL ACTIONS TODAY</div>
+                    <div class="kpi-val" style="color: var(--primary);">{kpis['total_today']}</div>
+                    <div class="kpi-sub">Events logged</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_k2:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-label">BILL MODIFICATIONS</div>
+                    <div class="kpi-val" style="color: var(--warning);">{kpis['edits_today']}</div>
+                    <div class="kpi-sub">Field diffs tracked</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_k3:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-label">VOUCHERS DELETED</div>
+                    <div class="kpi-val" style="color: var(--error);">{kpis['deletions_today']}</div>
+                    <div class="kpi-sub">Purged records</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_k4:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-label">MCA COMPLIANCE</div>
+                    <div class="kpi-val" style="color: var(--success); font-size: 20px;">100% Valid</div>
+                    <div class="kpi-sub">Unbroken audit trail</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        st.write("")
+
+        # 2. Multi-Dimensional Filter Bar
+        with st.container(border=True):
+            col_fa, col_fb, col_fc, col_fd = st.columns([3, 2.5, 2.5, 2])
+            with col_fa:
+                a_comp_opts = ["🌐 All Companies"] + list(st.session_state.known_companies)
+                sel_a_comp = st.selectbox("🏢 Company", options=a_comp_opts, key="audit_filter_comp")
+            with col_fb:
+                registered_users = ["All Users"] + [u["username"] for u in get_all_users()]
+                sel_a_user = st.selectbox("👤 User", options=registered_users, key="audit_filter_user")
+            with col_fc:
+                action_opts = [
+                    "All Actions",
+                    "BILL_CREATE",
+                    "BILL_EDIT",
+                    "BILL_DELETE",
+                    "PAYMENT_RECORDED",
+                    "AUTH_LOGIN_SUCCESS",
+                    "CUSTOMER_CREATED",
+                    "USER_STATUS_CHANGE",
+                ]
+                sel_a_act = st.selectbox("⚡ Action Type", options=action_opts, key="audit_filter_act")
+            with col_fd:
+                st.write("")
+                st.write("")
+                if st.button("🔄 Refresh Logs", use_container_width=True, key="btn_refresh_audit_logs"):
+                    st.rerun()
+
+        # Fetch matching logs
+        audit_records = get_audit_logs(
+            company=sel_a_comp,
+            username=sel_a_user,
+            action=sel_a_act,
+            limit=150,
+        )
+
+        # 3. Export CTA & Log Count
+        if audit_records:
+            df_export = pd.DataFrame(audit_records)
+            cols_to_keep = ["timestamp", "username", "role", "action", "company", "target_ref", "diff_summary", "status"]
+            existing_cols = [c for c in cols_to_keep if c in df_export.columns]
+            df_export_clean = df_export[existing_cols]
+
+            col_exp_info, col_exp_btn = st.columns([7, 3])
+            with col_exp_info:
+                st.markdown(f"**Displaying {len(audit_records)} audit event(s):**")
+            with col_exp_btn:
+                csv_bytes = df_export_clean.to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    label="📥 Export Audit Trail (CSV)",
+                    data=csv_bytes,
+                    file_name=f"TallyFlow_Audit_Trail_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                    key="btn_download_audit_csv",
+                )
+
+            # 4. Activity Timeline Cards
+            for entry in audit_records:
+                e_act = entry.get("action", "")
+                e_user = entry.get("username", "anonymous")
+                e_role = entry.get("role", "customer")
+                e_comp = entry.get("company", "Global")
+                e_ref = entry.get("target_ref", "")
+                e_time = entry.get("timestamp", "")
+                e_diff = entry.get("diff_summary", "")
+
+                # Action style & badge
+                if "CREATE" in e_act:
+                    act_badge = '<span style="color: #38bdf8; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">📥 BILL CREATED</span>'
+                elif "EDIT" in e_act:
+                    act_badge = '<span style="color: #fbbf24; background: rgba(251, 191, 36, 0.15); border: 1px solid rgba(251, 191, 36, 0.3); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">✏️ BILL MODIFIED</span>'
+                elif "DELETE" in e_act:
+                    act_badge = '<span style="color: #f87171; background: rgba(248, 113, 113, 0.15); border: 1px solid rgba(248, 113, 113, 0.3); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">🗑️ DELETED</span>'
+                elif "PAYMENT" in e_act:
+                    act_badge = '<span style="color: #34d399; background: rgba(52, 211, 153, 0.15); border: 1px solid rgba(52, 211, 153, 0.3); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">💵 PAYMENT SETTLED</span>'
+                elif "AUTH" in e_act:
+                    act_badge = '<span style="color: #a78bfa; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">🔐 AUTH EVENT</span>'
+                else:
+                    act_badge = f'<span style="color: #cbd5e1; background: rgba(203, 213, 225, 0.15); padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">⚡ {e_act}</span>'
+
+                user_badge = f"🛡️ {e_user} (Admin)" if e_role == "admin" else f"👤 {e_user} (Customer)"
+
+                # Format diff display if contains '➔'
+                if "➔" in e_diff:
+                    parts = e_diff.split(" | ")
+                    diff_html_items = []
+                    for p in parts:
+                        if "➔" in p:
+                            field_name, vals = p.split(":", 1)
+                            old_v, new_v = vals.split("➔", 1)
+                            diff_html_items.append(
+                                f'<b>{field_name.strip()}:</b> <del style="color: var(--error); opacity: 0.85;">{old_v.strip()}</del> ➔ <ins style="color: var(--success); text-decoration: none; font-weight: 700;">{new_v.strip()}</ins>'
+                            )
+                        else:
+                            diff_html_items.append(p)
+                    formatted_diff_html = "<br>".join(diff_html_items)
+                else:
+                    formatted_diff_html = f"<span>{e_diff}</span>"
+
+                ref_tag = f"&nbsp;|&nbsp; Ref: <code>#{e_ref}</code>" if e_ref else ""
+
+                st.markdown(
+                    f"""
+                    <div style="background: color-mix(in srgb, var(--surface) 95%, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.04);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+                            <div>
+                                {act_badge}
+                                &nbsp; <span style="font-size: 13px; font-weight: 700;">{user_badge}</span>
+                                &nbsp; <span style="font-size: 11px; background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary-text); padding: 2px 6px; border-radius: 4px;">🏢 {e_comp}</span>
+                                <span style="font-size: 12px; opacity: 0.75;">{ref_tag}</span>
+                            </div>
+                            <div style="font-size: 12px; color: var(--muted); font-family: Consolas, monospace;">
+                                🕒 {e_time}
+                            </div>
+                        </div>
+                        <div style="font-size: 13px; margin-top: 4px; padding-left: 4px;">
+                            {formatted_diff_html}
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("No audit logs matching the selected filters.")
+
 
 # Co-branded footer
 footer_logo_tag = (

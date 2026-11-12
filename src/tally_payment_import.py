@@ -450,9 +450,18 @@ def delete_payment_vouchers(company: str, host: str, port: int) -> int:
     req = Request(f"http://{host}:{port}", data=xml_bytes, headers={"Content-Type": "application/xml"}, method="POST")
     with urlopen(req, timeout=30) as res:
         res_body = res.read()
-    created, errors, line_error = response_values(res_body)
-    print(f"Successfully deleted {len(payment_vouchers)} Payment voucher(s) from Tally company '{company}'.")
-    return len(payment_vouchers)
+    root = ET.fromstring(res_body)
+    deleted_text = root.findtext(".//DELETED")
+    deleted_count = int(deleted_text) if deleted_text and deleted_text.isdigit() else 0
+    errors_text = root.findtext(".//ERRORS")
+    exceptions_text = root.findtext(".//EXCEPTIONS")
+    line_error = root.findtext(".//LINEERROR")
+    total_errors = (int(errors_text) if errors_text and errors_text.isdigit() else 0) + (int(exceptions_text) if exceptions_text and exceptions_text.isdigit() else 0)
+    if deleted_count == 0 or total_errors > 0:
+        print(f"Failed to delete Payment vouchers from Tally company '{company}': {line_error or '0 vouchers deleted'}")
+        return 0
+    print(f"Successfully deleted {deleted_count} Payment voucher(s) from Tally company '{company}'.")
+    return deleted_count
 
 
 def response_values(response_body: bytes) -> tuple[int | None, int | None, str | None]:

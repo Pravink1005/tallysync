@@ -912,6 +912,11 @@ def delete_bill_record(
         if res2.get("deleted"):
             res = res2
 
+    deleted_count = res.get("deleted", 0)
+    if deleted_count < 1:
+        err_msg = res.get("line_error") or "Bill not found in Tally Prime"
+        return False, err_msg
+
     # Clean UI logs
     for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
         if log_path.exists():
@@ -964,7 +969,7 @@ def update_bill_record(
         return False, "🔒 Cannot edit: This bill has already been settled or partially paid. Please remove the payment first."
 
     target_vch_no = old_vch_no or old_bill_ref
-    delete_single_voucher(
+    del_res = delete_single_voucher(
         company=company,
         vch_date=old_vch_date,
         vch_type="Journal",
@@ -972,6 +977,20 @@ def update_bill_record(
         host=host,
         port=port
     )
+    if not del_res.get("deleted") and str(target_vch_no) != str(old_bill_ref):
+        del_res2 = delete_single_voucher(
+            company=company,
+            vch_date=old_vch_date,
+            vch_type="Journal",
+            vch_no=old_bill_ref,
+            host=host,
+            port=port
+        )
+        if del_res2.get("deleted"):
+            del_res = del_res2
+
+    if del_res.get("deleted", 0) < 1:
+        return False, del_res.get("line_error") or "Bill not found in Tally Prime"
 
     # Purge old record from UI vouchers log so no stale duplicates remain
     for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
