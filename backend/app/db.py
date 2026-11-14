@@ -13,6 +13,13 @@ from backend.app.config import settings
 connect_args = {}
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args["check_same_thread"] = False
+    try:
+        from pathlib import Path
+        raw_path = settings.DATABASE_URL.replace("sqlite:///", "")
+        db_path = Path(raw_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
 
 engine_kwargs = {
     "connect_args": connect_args,

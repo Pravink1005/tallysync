@@ -72,6 +72,46 @@ app.include_router(audit.router)
 app.include_router(users.router)
 
 
+def init_system_database() -> None:
+    """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
+    try:
+        from backend.app.db import engine, Base, SessionLocal
+        from backend.app.models import User
+        from src.audit_service import init_audit_db
+        from src.auth_service import hash_password
+
+        Base.metadata.create_all(bind=engine)
+        init_audit_db()
+
+        with SessionLocal() as db:
+            admin_user = db.query(User).filter(User.username == "admin").first()
+            if not admin_user:
+                admin_user = User(
+                    username="admin",
+                    password_hash=hash_password("Admin@2026Secure"),
+                    role="admin",
+                    full_name="System Administrator",
+                    email="admin@tallyflow.local",
+                    assigned_companies="ALL",
+                    permissions="ALL",
+                    is_active=1,
+                    created_by="system",
+                )
+                db.add(admin_user)
+                db.commit()
+    except Exception as e:
+        logger.warning(f"Database auto-init notice: {e}")
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_system_database()
+
+
+# Trigger initial table setup on import
+init_system_database()
+
+
 # ------------------------------------------------------------------------------
 # Production SPA Serving: Serve Compiled React App from frontend/dist
 # ------------------------------------------------------------------------------
