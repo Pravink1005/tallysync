@@ -94,15 +94,15 @@ export const PayBillPage: React.FC = () => {
       const res = await api.get<any>('/companies');
       if (Array.isArray(res.data)) return res.data;
       if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
-      return [selectedCompany];
+      return [];
     },
-    staleTime: 30000,
+    staleTime: 10000,
   });
   const companies: string[] = Array.isArray(companiesData)
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
         ? (companiesData as any).companies
-        : (selectedCompany ? [selectedCompany] : []));
+        : []);
 
   // Automatically sync selectedCompany with first valid company on this PC
   useEffect(() => {

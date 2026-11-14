@@ -115,6 +115,7 @@ def parse_response_status(response_text: str) -> dict:
     exceptions_text = root.findtext(".//EXCEPTIONS")
     line_error = root.findtext(".//LINEERROR")
     last_vch_id = root.findtext(".//LASTVCHID")
+    status_text = root.findtext(".//STATUS")
 
     created = int(created_text) if created_text and created_text.isdigit() else 0
     altered = int(altered_text) if altered_text and altered_text.isdigit() else 0
@@ -123,8 +124,22 @@ def parse_response_status(response_text: str) -> dict:
     exceptions = int(exceptions_text) if exceptions_text and exceptions_text.isdigit() else 0
     total_errors = errors + exceptions
 
+    if status_text == "0" and total_errors == 0:
+        total_errors = 1
+
+    if not line_error:
+        line_errors = [el.text.strip() for el in root.findall(".//LINEERROR") if el.text and el.text.strip()]
+        if line_errors:
+            line_error = " | ".join(line_errors)
+        else:
+            for tag in [".//DESC", ".//EXCEPTION", ".//ERROR"]:
+                txt = root.findtext(tag)
+                if txt and txt.strip():
+                    line_error = txt.strip()
+                    break
+
     return {
-        "success": ((created > 0 or altered > 0 or deleted > 0) and total_errors == 0),
+        "success": ((created > 0 or altered > 0 or deleted > 0) and total_errors == 0 and status_text != "0"),
         "created": created,
         "altered": altered,
         "deleted": deleted,
@@ -446,6 +461,8 @@ def ensure_master_ledger(
     l_node = ET.SubElement(msg, "LEDGER", {"NAME": ledger_name, "ACTION": "Create"})
     ET.SubElement(l_node, "NAME").text = ledger_name
     ET.SubElement(l_node, "PARENT").text = parent_group
+    if "sundry creditor" in parent_group.lower():
+        ET.SubElement(l_node, "ISBILLWISEON").text = "Yes"
 
     xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
     resp_text = send_tally_xml(xml_bytes, host, port)
@@ -585,6 +602,12 @@ def post_single_bill(
     ET.SubElement(cr_entry, "ISDEEMEDPOSITIVE").text = "No"
     ET.SubElement(cr_entry, "AMOUNT").text = format(dec_amount, ".2f")
 
+    # Add Bill Allocations with 'New Ref' so Tally tracks this in Bill Outstanding
+    b_alloc = ET.SubElement(cr_entry, "BILLALLOCATIONS.LIST")
+    ET.SubElement(b_alloc, "NAME").text = invoice_no.strip() if invoice_no.strip() else ref_id
+    ET.SubElement(b_alloc, "BILLTYPE").text = "New Ref"
+    ET.SubElement(b_alloc, "AMOUNT").text = format(dec_amount, ".2f")
+
     xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
     resp_text = send_tally_xml(xml_bytes, host, port)
     res = parse_response_status(resp_text)
@@ -592,6 +615,7 @@ def post_single_bill(
     res["date"] = tally_date
     res["amount"] = float(dec_amount)
     if res.get("success"):
+        res["message"] = f"Bill #{invoice_no or ref_id} posted successfully to {company}."
         log_ui_voucher({
             "type": "Journal (Bill)",
             "date": tally_date,
@@ -607,6 +631,9 @@ def post_single_bill(
             capture_tally_snapshot(company, host, port)
         except Exception:
             pass
+    else:
+        err = res.get("line_error") or "Tally rejected the bill entry."
+        res["message"] = f"Failed to post bill to {company}: {err}"
     return res
 
 

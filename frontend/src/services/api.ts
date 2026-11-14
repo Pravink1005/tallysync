@@ -17,7 +17,7 @@ api.interceptors.request.use(
     if (config.url && config.url.startsWith('/api/')) {
       config.url = config.url.substring(4);
     }
-    const token = localStorage.getItem('tallyflow_token');
+    const token = sessionStorage.getItem('tallyflow_token') || localStorage.getItem('tallyflow_token');
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -36,6 +36,8 @@ api.interceptors.response.use(
 
       if (status === 401) {
         // Clear auth state
+        sessionStorage.removeItem('tallyflow_token');
+        sessionStorage.removeItem('tallyflow_user');
         localStorage.removeItem('tallyflow_token');
         localStorage.removeItem('tallyflow_user');
         // Dispatch custom logout event for AuthContext to pick up immediately

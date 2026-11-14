@@ -22,9 +22,15 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('tallyflow_token'));
+  // Wipe out any legacy localStorage keys to ensure fresh session login
+  try {
+    localStorage.removeItem('tallyflow_token');
+    localStorage.removeItem('tallyflow_user');
+  } catch {}
+
+  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('tallyflow_token'));
   const [user, setUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('tallyflow_user');
+    const saved = sessionStorage.getItem('tallyflow_user');
     if (saved) {
       try {
         return JSON.parse(saved);
@@ -36,11 +42,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [selectedCompany, setSelectedCompanyState] = useState<string>(() => {
-    return localStorage.getItem('tallyflow_selected_company') || '';
+    return sessionStorage.getItem('tallyflow_selected_company') || localStorage.getItem('tallyflow_selected_company') || '';
   });
 
   const setSelectedCompany = useCallback((comp: string) => {
     setSelectedCompanyState(comp);
+    sessionStorage.setItem('tallyflow_selected_company', comp);
     localStorage.setItem('tallyflow_selected_company', comp);
   }, []);
 
@@ -50,6 +57,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await api.post('/auth/logout').catch(() => {});
       }
     } finally {
+      sessionStorage.removeItem('tallyflow_token');
+      sessionStorage.removeItem('tallyflow_user');
       localStorage.removeItem('tallyflow_token');
       localStorage.removeItem('tallyflow_user');
       setToken(null);
@@ -59,6 +68,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const handleAuthExpired = () => {
+      sessionStorage.removeItem('tallyflow_token');
+      sessionStorage.removeItem('tallyflow_user');
       setToken(null);
       setUser(null);
     };
@@ -81,8 +92,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       must_change_password: data.must_change_password,
     };
 
-    localStorage.setItem('tallyflow_token', data.access_token);
-    localStorage.setItem('tallyflow_user', JSON.stringify(u));
+    sessionStorage.setItem('tallyflow_token', data.access_token);
+    sessionStorage.setItem('tallyflow_user', JSON.stringify(u));
     setToken(data.access_token);
     setUser(u);
 
@@ -101,7 +112,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.get<User>('/auth/me');
       setUser(res.data);
-      localStorage.setItem('tallyflow_user', JSON.stringify(res.data));
+      sessionStorage.setItem('tallyflow_user', JSON.stringify(res.data));
     } catch {
       // Ignored if expired
     }
@@ -112,7 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (user) {
       const updated = { ...user, must_change_password: false };
       setUser(updated);
-      localStorage.setItem('tallyflow_user', JSON.stringify(updated));
+      sessionStorage.setItem('tallyflow_user', JSON.stringify(updated));
     }
   };
 

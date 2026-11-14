@@ -112,8 +112,21 @@ def create_bill_transaction(
     role: str = "admin",
 ) -> Tuple[bool, str]:
     def _call():
+        open_comps = fetch_open_companies()
+        target_company = company
+        if open_comps:
+            if company not in open_comps:
+                # Check case-insensitive match
+                matched = [c for c in open_comps if c.strip().lower() == company.strip().lower()]
+                if matched:
+                    target_company = matched[0]
+                else:
+                    prefix_matched = [c for c in open_comps if c.strip().lower() in company.strip().lower() or company.strip().lower() in c.strip().lower()]
+                    hint = f" (Did you mean '{prefix_matched[0]}'?)." if prefix_matched else "."
+                    return False, f"Company '{company}' is not currently loaded in Tally Prime{hint} Active companies: {', '.join(open_comps)}. Please open '{company}' in Tally Prime or select an active company."
+
         res = post_single_bill(
-            company=company,
+            company=target_company,
             date_str=date,
             vendor_name=vendor,
             vendor_group="Sundry Creditors",
@@ -125,13 +138,13 @@ def create_bill_transaction(
             port=settings.TALLY_PORT,
         )
         success = bool(res.get("success"))
-        msg = res.get("message") or ("Bill posted successfully" if success else "Failed to post bill")
         if success:
+            msg = res.get("message") or f"Bill #{ref or 'N/A'} posted successfully to {target_company}."
             log_activity(
                 username=username,
                 role=role,
                 action="BILL_CREATE",
-                company=company,
+                company=target_company,
                 target_ref=ref or res.get("reference", "N/A"),
                 new_values={
                     "vendor": vendor,
@@ -147,8 +160,20 @@ def create_bill_transaction(
                 item_name=item,
                 vendor_name=vendor,
                 amount=amount,
-                company=company,
+                company=target_company,
             )
+        else:
+            raw_err = res.get("line_error") or res.get("message")
+            if not raw_err:
+                raw_err = "Tally rejected the voucher entry."
+
+            if "SVCurrentCompany" in raw_err:
+                msg = f"Company '{target_company}' is not open in Tally Prime. Active companies: {', '.join(open_comps) if open_comps else 'None'}. Please open '{target_company}' in Tally Prime."
+            elif any(w in raw_err.lower() for w in ["date", "period", "financial year"]):
+                msg = f"Voucher date '{date}' is outside the active financial year in Tally Prime for '{target_company}'. In Tally Prime, press Alt+F2 to change Current Period."
+            else:
+                msg = f"Failed to post bill to {target_company}: {raw_err}"
+
         return success, msg
     return execute_tally_write(_call)
 
@@ -267,7 +292,7 @@ def create_payment_transaction(
             port=settings.TALLY_PORT,
         )
         success = bool(res.get("success"))
-        msg = res.get("message") or ("Payment recorded successfully" if success else "Failed to record payment")
+        msg = res.get("message") or ("Payment recorded successfully" if success else f"Failed to record payment: {res.get('line_error') or 'Tally rejected payment voucher'}")
         if success:
             adv_part = float(res.get("advance_amount") or 0.0)
             cleared_part = float(res.get("bill_cleared_amount") or amount)

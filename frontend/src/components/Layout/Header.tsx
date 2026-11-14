@@ -21,9 +21,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       const res = await api.get<any>('/companies');
       if (Array.isArray(res.data)) return res.data;
       if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
-      return [selectedCompany || 'Demo_new'];
+      return [];
     },
-    staleTime: 30000,
+    staleTime: 10000,
   });
 
   // Poll health status every 10 seconds
@@ -41,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
         ? (companiesData as any).companies
-        : [selectedCompany || 'Demo_new']);
+        : []);
 
   return (
     <header className="bg-surface/90 backdrop-blur-md border-b border-border px-4 py-2 flex items-center justify-between shadow-xs sticky top-0 z-30 transition-colors">
