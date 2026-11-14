@@ -20,11 +20,16 @@ import {
   ShieldCheck,
   Zap,
   GitCommit,
+  Receipt,
+  History,
+  Landmark,
+  Smartphone,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
+import { formatINR, formatDisplayDate } from '../utils/formatters';
 
 export const PayBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -50,6 +55,7 @@ export const PayBillPage: React.FC = () => {
   const [bankAccount, setBankAccount] = useState('Canara Bank');
   const [instrumentRef, setInstrumentRef] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayStr);
+  const [chequeDate, setChequeDate] = useState(todayStr);
 
   // Auto-detection flag
   const [autoDetectedCompany, setAutoDetectedCompany] = useState<string | null>(null);
@@ -249,6 +255,8 @@ export const PayBillPage: React.FC = () => {
     setBillSearchInput('');
     setVendor('');
     setAmount('');
+    setInstrumentRef('');
+    setChequeDate(paymentDate || todayStr);
     setAutoDetectedCompany(null);
     setIsBillDropdownOpen(false);
   };
@@ -281,6 +289,7 @@ export const PayBillPage: React.FC = () => {
         amount: parseFloat(amount),
         bank_account: paymentMode !== 'Cash' ? bankAccount : undefined,
         instrument_ref: paymentMode !== 'Cash' ? instrumentRef.trim() : undefined,
+        instrument_date: paymentMode === 'Bank Cheque' ? chequeDate : undefined,
       });
     },
     onSuccess: (res) => {
@@ -305,6 +314,7 @@ export const PayBillPage: React.FC = () => {
       setVendor('');
       setAmount('');
       setInstrumentRef('');
+      setChequeDate(paymentDate || todayStr);
       setAutoDetectedCompany(null);
       success('Payment Recorded', `Payment recorded in ${selectedCompany} in Tally Prime!`);
     },
@@ -373,6 +383,10 @@ export const PayBillPage: React.FC = () => {
     } else if (paymentMode === 'Bank Cheque') {
       if (!inst) {
         error('Cheque Number Mandatory', 'Please provide the Cheque Number.');
+        return;
+      }
+      if (!chequeDate) {
+        error('Cheque Date Mandatory', 'Please select the Cheque Issue Date.');
         return;
       }
     }
@@ -703,10 +717,10 @@ export const PayBillPage: React.FC = () => {
               </div>
 
               {/* Row: Bank Account & Instrument / UTR */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                 {/* Bank Ledger Selection */}
                 {paymentMode !== 'Cash' ? (
-                  <div>
+                  <div className={paymentMode === 'Bank Cheque' ? 'md:col-span-4' : 'md:col-span-6'}>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-2xs uppercase tracking-wider text-text-muted font-bold">
                         Disbursement Bank Ledger <span className="text-error">*</span>
@@ -733,7 +747,7 @@ export const PayBillPage: React.FC = () => {
                     </select>
                   </div>
                 ) : (
-                  <div>
+                  <div className="md:col-span-12">
                     <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                       Cash Account
                     </label>
@@ -748,11 +762,11 @@ export const PayBillPage: React.FC = () => {
 
                 {/* Instrument / UTR Reference */}
                 {paymentMode !== 'Cash' && (
-                  <div>
+                  <div className={paymentMode === 'Bank Cheque' ? 'md:col-span-4' : 'md:col-span-6'}>
                     <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                       {paymentMode === 'UPI' && 'UPI Reference / UTR (12 Alphanumeric) *'}
                       {paymentMode === 'Net Banking (NEFT)' && 'NEFT / RTGS Bank UTR (min 8 chars) *'}
-                      {paymentMode === 'Bank Cheque' && 'Cheque / Instrument Number *'}
+                      {paymentMode === 'Bank Cheque' && 'Cheque / Leaf Number *'}
                     </label>
                     <div className="relative">
                       <CreditCard className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-3 pointer-events-none" />
@@ -771,6 +785,36 @@ export const PayBillPage: React.FC = () => {
                         className="w-full bg-background border border-border text-text text-xs font-mono rounded py-2.5 pl-8 pr-3 focus:outline-none focus:border-primary"
                       />
                     </div>
+                  </div>
+                )}
+
+                {/* Cheque Issue Date (Only visible when Bank Cheque is selected) */}
+                {paymentMode === 'Bank Cheque' && (
+                  <div className="md:col-span-4">
+                    <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                      Cheque Issue Date <span className="text-error">*</span>
+                    </label>
+                    <div className="relative">
+                      <Calendar className="w-3.5 h-3.5 text-primary absolute left-2.5 top-3 pointer-events-none" />
+                      <input
+                        type="date"
+                        required
+                        value={chequeDate}
+                        onChange={(e) => setChequeDate(e.target.value)}
+                        onClick={(e) => {
+                          try {
+                            e.currentTarget.showPicker();
+                          } catch {
+                            // Fallback
+                          }
+                        }}
+                        className="w-full bg-background border border-border text-text text-xs rounded py-2.5 pl-8 pr-3 focus:outline-none focus:border-primary transition-colors cursor-pointer"
+                        title="Click to select cheque leaf issue date"
+                      />
+                    </div>
+                    <span className="text-3xs text-text-muted mt-1 block">
+                      Date printed on physical cheque leaf.
+                    </span>
                   </div>
                 )}
               </div>
@@ -814,30 +858,30 @@ export const PayBillPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column (5/12): Live Voucher Preview & Supplier Pending Invoices */}
-        <div className="xl:col-span-5 space-y-5">
+        {/* Right Column (5/12): Live Voucher Preview & Live Settlement Pathway */}
+        <div className="xl:col-span-5 space-y-3.5">
           {/* Live Digital Voucher Preview Card */}
-          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
+          <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs space-y-2.5">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-success" />
-                <h3 className="font-bold text-xs uppercase tracking-wider text-text">
+                <FileText className="w-3.5 h-3.5 text-success" />
+                <h3 className="font-bold text-2xs uppercase tracking-wider text-text">
                   Payment Voucher Preview
                 </h3>
               </div>
-              <span className="text-2xs font-mono uppercase bg-success/10 text-success px-2 py-0.5 rounded font-bold">
+              <span className="text-3xs font-mono uppercase bg-success/10 text-success px-2 py-0.5 rounded font-bold">
                 Payment Vch
               </span>
             </div>
 
             {/* Voucher Body */}
-            <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3">
+            <div className="bg-surface-raised rounded-lg p-2.5 border border-border space-y-2">
               <div className="flex justify-between items-center text-xs">
                 <span className="text-text-muted">Target Company:</span>
                 <span className="font-bold text-text flex items-center gap-1.5">
                   <span>{selectedCompany}</span>
                   {autoDetectedCompany && (
-                    <span className="text-2xs text-primary font-normal bg-primary/10 px-1.5 py-0.2 rounded">
+                    <span className="text-3xs text-primary font-normal bg-primary/10 px-1.5 py-0.2 rounded">
                       Auto-detected
                     </span>
                   )}
@@ -854,11 +898,11 @@ export const PayBillPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="border-t border-border pt-3 space-y-2 text-xs">
+              <div className="border-t border-border pt-2 space-y-1.5 text-xs">
                 {/* Debit Line (Vendor) */}
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
+                    <span className="text-3xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
                     <span className="text-text">{vendor || 'Payee Vendor (Sundry Creditor)'}</span>
                   </div>
                   <span className="font-mono font-bold text-text">
@@ -869,7 +913,7 @@ export const PayBillPage: React.FC = () => {
                 {/* Credit Line (Bank/Cash) */}
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-2xs font-bold text-success bg-success/10 px-1 rounded">Cr</span>
+                    <span className="text-3xs font-bold text-success bg-success/10 px-1 rounded">Cr</span>
                     <span className="text-text">{paymentMode === 'Cash' ? 'Cash Account' : bankAccount}</span>
                   </div>
                   <span className="font-mono font-bold text-text">
@@ -878,30 +922,34 @@ export const PayBillPage: React.FC = () => {
                 </div>
 
                 {/* Method / Instrument */}
-                <div className="flex justify-between items-center text-2xs text-text-muted pt-1">
+                <div className="flex justify-between items-center text-3xs text-text-muted pt-0.5">
                   <span>Instrument Ref:</span>
                   <span className="font-mono font-medium text-text">
-                    {instrumentRef ? `${paymentMode} • ${instrumentRef}` : paymentMode}
+                    {paymentMode === 'Bank Cheque'
+                      ? `Cheque #${instrumentRef || '—'} (Issue Date: ${chequeDate ? formatDisplayDate(chequeDate) : 'N/A'})`
+                      : instrumentRef
+                      ? `${paymentMode} • ${instrumentRef}`
+                      : paymentMode}
                   </span>
                 </div>
               </div>
 
               {/* Live Smart Split Preview Breakdown */}
               {splitPreview && (
-                <div className="border-t border-border pt-3 space-y-2">
-                  <div className="flex items-center gap-1 text-2xs font-bold text-primary uppercase tracking-wider">
-                    <Layers className="w-3.5 h-3.5" />
+                <div className="border-t border-border pt-2 space-y-1.5">
+                  <div className="flex items-center gap-1 text-3xs font-bold text-primary uppercase tracking-wider">
+                    <Layers className="w-3 h-3" />
                     <span>Smart Split Allocation:</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 bg-background rounded border border-border">
-                      <span className="text-2xs text-text-muted block">Settling Bill:</span>
+                    <div className="p-1.5 bg-background rounded border border-border">
+                      <span className="text-3xs text-text-muted block">Settling Bill:</span>
                       <span className="font-mono font-bold text-success">
                         ₹{splitPreview.cleared.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div className={`p-2 bg-background rounded border ${splitPreview.hasAdvance ? 'border-accent bg-accent/5' : 'border-border'}`}>
-                      <span className="text-2xs text-text-muted block">Advance / Overpay:</span>
+                    <div className={`p-1.5 bg-background rounded border ${splitPreview.hasAdvance ? 'border-accent bg-accent/5' : 'border-border'}`}>
+                      <span className="text-3xs text-text-muted block">Advance / Overpay:</span>
                       <span className={`font-mono font-bold ${splitPreview.hasAdvance ? 'text-accent' : 'text-text-muted'}`}>
                         ₹{splitPreview.advance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </span>
@@ -911,104 +959,297 @@ export const PayBillPage: React.FC = () => {
               )}
 
               {/* Total Payable */}
-              <div className="border-t border-border pt-3 flex justify-between items-baseline">
-                <span className="text-xs uppercase font-bold text-text-muted">Total Disbursed:</span>
-                <span className="text-lg font-mono font-bold text-success">
+              <div className="border-t border-border pt-2 flex justify-between items-baseline">
+                <span className="text-2xs uppercase font-bold text-text-muted">Total Disbursed:</span>
+                <span className="text-base font-mono font-bold text-success">
                   ₹{parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
+          </div>
 
-            {/* Live Bill Settlement Timeline Card */}
-            {matchedBill && (
-              <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between pb-2 border-b border-border/80">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-text">
-                    <GitCommit className="w-4 h-4 text-primary" />
-                    <span>Live Settlement Timeline</span>
+          {/* Live Bill Settlement Pathway / Timeline Card */}
+          {matchedBill && (() => {
+            const origAmt = matchedBill.original_amount || matchedBill.amount;
+            const priorPaid =
+              matchedBill.original_amount && matchedBill.original_amount > matchedBill.amount
+                ? matchedBill.original_amount - matchedBill.amount
+                : 0;
+            const currentDue = matchedBill.amount;
+            const currentDisbursed = parsedAmount;
+            const billCleared = Math.min(currentDisbursed, currentDue);
+            const excessAdvance = Math.max(0, currentDisbursed - currentDue);
+            const projectedRemaining = Math.max(0, currentDue - currentDisbursed);
+            const isFullSettlement = currentDisbursed >= currentDue && currentDue > 0;
+            const isPartialSettlement = currentDisbursed > 0 && currentDisbursed < currentDue;
+            const percentSettled = currentDue > 0
+              ? Math.min(100, Math.round((currentDisbursed / currentDue) * 100))
+              : 100;
+
+            return (
+              <div className="bg-surface border border-border/80 rounded-xl p-3.5 shadow-xs space-y-2.5 relative overflow-hidden">
+                {/* Card Header with Status Pill */}
+                <div className="flex items-center justify-between pb-2 border-b border-border">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-md bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                      <GitCommit className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <h4 className="text-2xs font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
+                        <span>Live Settlement Pathway</span>
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                      </h4>
+                      <p className="text-3xs text-text-muted">Ledger impact for Bill #{matchedBill.ref}</p>
+                    </div>
                   </div>
-                  <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                    Bill #{matchedBill.ref}
+                  <span className={`text-3xs font-mono font-bold px-2 py-0.5 rounded-full border ${
+                    isFullSettlement
+                      ? (excessAdvance > 0
+                          ? 'bg-accent/10 text-accent border-accent/30'
+                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30')
+                      : isPartialSettlement
+                      ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                      : 'bg-primary/10 text-primary border-primary/20'
+                  }`}>
+                    {isFullSettlement
+                      ? (excessAdvance > 0 ? `✨ 100% Cleared + ₹${formatINR(excessAdvance).replace('₹', '')} Advance` : '✨ 100% Fully Settled')
+                      : isPartialSettlement
+                      ? `⏳ Partial (${percentSettled}%)`
+                      : `Bill #${matchedBill.ref}`}
                   </span>
                 </div>
 
-                {/* Timeline Stepper */}
-                <div className="relative pl-5 space-y-3 border-l-2 border-border/80 ml-2 py-1 text-xs">
-                  {/* Step 1: Invoiced */}
-                  <div className="relative">
-                    <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center text-3xs text-primary font-bold">
-                      1
+                {/* Visual Progress Bar Gauge */}
+                <div className="space-y-1 bg-surface-raised px-2.5 py-1.5 rounded-lg border border-border/70">
+                  <div className="flex justify-between items-center text-3xs">
+                    <span className="text-text-muted font-medium">Settlement Allocation</span>
+                    <span className="font-mono font-bold text-text">
+                      {excessAdvance > 0 ? (
+                        <span>
+                          <span className="text-emerald-400">100% Settled</span> • <span className="text-accent">+{formatINR(excessAdvance)} Advance</span>
+                        </span>
+                      ) : (
+                        <span>{percentSettled}% of {formatINR(currentDue)}</span>
+                      )}
                     </span>
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-semibold text-text">Bill Invoiced</span>
-                      <span className="font-mono font-bold text-primary">
-                        +₹{(matchedBill.original_amount || matchedBill.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                    <div className="text-3xs text-text-muted">Recorded: {matchedBill.date} • {matchedBill.item}</div>
                   </div>
+                  <div className="w-full h-1.5 rounded-full bg-background border border-border overflow-hidden flex">
+                    {priorPaid > 0 && (
+                      <div
+                        style={{ width: `${Math.min(100, Math.round((priorPaid / origAmt) * 100))}%` }}
+                        className="h-full bg-purple-500"
+                        title={`Prior payments: ${formatINR(priorPaid)}`}
+                      />
+                    )}
+                    <div
+                      style={{ width: `${percentSettled}%` }}
+                      className={`h-full transition-all duration-300 ${
+                        isFullSettlement ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-primary'
+                      }`}
+                      title={`This payment clears: ${formatINR(billCleared)}`}
+                    />
+                  </div>
+                  <div className="flex justify-between items-center text-3xs text-text-muted pt-0.5">
+                    <span>Invoice: {formatINR(origAmt)}</span>
+                    {excessAdvance > 0 ? (
+                      <span className="text-accent font-semibold">Total Paid: {formatINR(currentDisbursed)} (Overpay: +{formatINR(excessAdvance)})</span>
+                    ) : (
+                      <span>Outstanding Due: {formatINR(currentDue)}</span>
+                    )}
+                  </div>
+                </div>
 
-                  {/* Step 2: Past Payments */}
-                  {matchedBill.original_amount && matchedBill.original_amount > matchedBill.amount && (
-                    <div className="relative">
-                      <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500/20 border-2 border-emerald-500 flex items-center justify-center text-3xs text-emerald-400 font-bold">
-                        2
-                      </span>
-                      <div className="flex items-baseline justify-between">
-                        <span className="font-semibold text-text">Prior Payments Cleared</span>
-                        <span className="font-mono font-bold text-emerald-400">
-                          -₹{(matchedBill.original_amount - matchedBill.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {/* Connected Step-by-Step Modern Stepper */}
+                <div className="relative pl-6 space-y-2 before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
+                  {/* Step 1: Bill Invoiced */}
+                  <div className="relative group">
+                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-blue-500/60 flex items-center justify-center text-blue-400 shadow-xs">
+                      <Receipt className="w-2.5 h-2.5" />
+                    </div>
+                    <div className="bg-surface-raised border border-border/60 hover:border-border rounded-lg px-2.5 py-1.5 transition-colors">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-text">Bill Invoiced</span>
+                        <span className="font-mono font-bold text-blue-400">
+                          +{formatINR(origAmt)}
                         </span>
                       </div>
-                      <div className="text-3xs text-text-muted">Verified in Tally General Ledger</div>
+                      <div className="text-3xs text-text-muted mt-0.5 flex items-center gap-1.5">
+                        <span>📅 {formatDisplayDate(matchedBill.date)}</span>
+                        <span>•</span>
+                        <span className="truncate max-w-[160px]">📦 {matchedBill.item || 'Goods / Services'}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Step 2 (Conditional): Prior Disbursements */}
+                  {priorPaid > 0 && (
+                    <div className="relative group">
+                      <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-purple-500/60 flex items-center justify-center text-purple-400 shadow-xs">
+                        <History className="w-2.5 h-2.5" />
+                      </div>
+                      <div className="bg-surface-raised border border-border/60 hover:border-border rounded-lg px-2.5 py-1.5 transition-colors">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-text">Prior Payments Cleared</span>
+                          <span className="font-mono font-bold text-purple-400">
+                            -{formatINR(priorPaid)}
+                          </span>
+                        </div>
+                        <div className="text-3xs text-text-muted mt-0.5">
+                          Verified against Tally Prime General Ledger
+                        </div>
+                      </div>
                     </div>
                   )}
 
-                  {/* Step 3: Current Payment */}
-                  <div className="relative">
-                    <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-3xs font-bold animate-pulse">
-                      3
-                    </span>
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-bold text-text">This Disbursement</span>
-                      <span className="font-mono font-extrabold text-emerald-400">
-                        -₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
-                      </span>
+                  {/* Step 3: Current Disbursement */}
+                  <div className="relative group">
+                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-emerald-500 flex items-center justify-center text-emerald-400 shadow-xs animate-pulse">
+                      {paymentMode === 'Bank Cheque' ? (
+                        <Landmark className="w-2.5 h-2.5" />
+                      ) : paymentMode === 'UPI' ? (
+                        <Smartphone className="w-2.5 h-2.5" />
+                      ) : paymentMode === 'Net Banking (NEFT)' ? (
+                        <Building2 className="w-2.5 h-2.5" />
+                      ) : (
+                        <CreditCard className="w-2.5 h-2.5" />
+                      )}
                     </div>
-                    <div className="text-3xs text-text-muted">
-                      Mode: {paymentMode} {instrumentRef ? `• Ref: ${instrumentRef}` : ''}
+                    <div className="bg-surface-raised border border-emerald-500/30 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-text flex items-center gap-1.5">
+                          <span>This Disbursement</span>
+                          <span className="text-3xs font-medium px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400">
+                            {paymentMode}
+                          </span>
+                        </span>
+                        <span className="font-mono font-extrabold text-emerald-400">
+                          -{currentDisbursed > 0 ? formatINR(currentDisbursed) : '₹0.00'}
+                        </span>
+                      </div>
+                      <div className="text-3xs text-text-muted mt-0.5">
+                        {paymentMode === 'Bank Cheque' ? (
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span>🏦 {bankAccount}</span>
+                            <span>•</span>
+                            <span className="font-mono text-text">Cheque #{instrumentRef || '—'}</span>
+                            <span>•</span>
+                            <span>Issue Date: {chequeDate ? formatDisplayDate(chequeDate) : 'N/A'}</span>
+                          </div>
+                        ) : paymentMode !== 'Cash' ? (
+                          <div className="flex items-center gap-1.5">
+                            <span>🏦 {bankAccount}</span>
+                            {instrumentRef && (
+                              <>
+                                <span>•</span>
+                                <span className="font-mono text-text">Ref: {instrumentRef}</span>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div>💵 Cash Account (In Hand)</div>
+                        )}
+                      </div>
+
+                      {/* Explicit Smart Split Allocation Pills when Disbursement exceeds Bill */}
+                      {excessAdvance > 0 && (
+                        <div className="mt-1.5 pt-1.5 border-t border-border/50 grid grid-cols-2 gap-1.5 text-3xs font-mono">
+                          <div className="flex items-center justify-between px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                            <span className="text-emerald-400 font-sans font-semibold flex items-center gap-1">
+                              <Check className="w-2.5 h-2.5" /> Clears Bill:
+                            </span>
+                            <span className="text-emerald-400 font-bold">{formatINR(billCleared)}</span>
+                          </div>
+                          <div className="flex items-center justify-between px-2 py-0.5 rounded bg-accent/10 border border-accent/25">
+                            <span className="text-accent font-sans font-semibold flex items-center gap-1">
+                              <Sparkles className="w-2.5 h-2.5" /> Overpay Advance:
+                            </span>
+                            <span className="text-accent font-bold">+{formatINR(excessAdvance)}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
+                </div>
 
-                  {/* Step 4: Projected Outcome */}
-                  <div className="relative pt-1 border-t border-border/50">
-                    <span className={`absolute -left-[27px] top-1.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-3xs font-bold ${
-                      matchedBill.amount - parsedAmount <= 0.01
-                        ? 'bg-emerald-500 text-white shadow-xs'
-                        : 'bg-amber-500/20 border-2 border-amber-500 text-amber-400'
-                    }`}>
-                      ✓
-                    </span>
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-bold text-text">Projected Balance</span>
-                      <span className={`font-mono font-bold ${
-                        matchedBill.amount - parsedAmount <= 0.01 ? 'text-emerald-400' : 'text-amber-400'
+                {/* Step 4: Real-time Outcome Card */}
+                <div className={`rounded-lg p-2.5 border transition-all ${
+                  isFullSettlement
+                    ? (excessAdvance > 0
+                        ? 'bg-gradient-to-r from-emerald-950/20 via-surface-raised to-accent/10 border-accent/30 text-text'
+                        : 'bg-gradient-to-r from-emerald-950/20 via-surface-raised to-teal-950/15 border-emerald-500/35 text-text')
+                    : isPartialSettlement
+                    ? 'bg-gradient-to-r from-amber-950/20 via-surface-raised to-amber-950/10 border-amber-500/35 text-text'
+                    : 'bg-surface-raised border-border text-text-muted'
+                }`}>
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className={`p-1 rounded-md shrink-0 ${
+                        isFullSettlement
+                          ? (excessAdvance > 0 ? 'bg-accent/20 text-accent' : 'bg-emerald-500/20 text-emerald-400')
+                          : isPartialSettlement
+                          ? 'bg-amber-500/20 text-amber-400'
+                          : 'bg-surface border border-border text-text-muted'
                       }`}>
-                        ₹{Math.max(0, matchedBill.amount - parsedAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </span>
+                        {isFullSettlement ? (
+                          excessAdvance > 0 ? <Sparkles className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : isPartialSettlement ? (
+                          <Clock className="w-3.5 h-3.5" />
+                        ) : (
+                          <GitCommit className="w-3.5 h-3.5" />
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-3xs uppercase tracking-wider font-bold text-text-muted">
+                          Projected Balance After Posting
+                        </div>
+                        <div className="text-2xs font-semibold text-text">
+                          {isFullSettlement ? (
+                            excessAdvance > 0 ? (
+                              <span className="text-emerald-400 font-bold">
+                                Bill #{matchedBill.ref} 100% Cleared <span className="text-accent">+ {formatINR(excessAdvance)} Advance</span>
+                              </span>
+                            ) : (
+                              <span className="text-emerald-400 font-bold">
+                                Bill #{matchedBill.ref} 100% Fully Settled
+                              </span>
+                            )
+                          ) : isPartialSettlement ? (
+                            <span className="text-amber-400 font-medium">
+                              Partial payment: {formatINR(projectedRemaining)} remains open
+                            </span>
+                          ) : (
+                            <span>Enter payment amount to preview projected balance</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-3xs font-semibold mt-0.5">
-                      {matchedBill.amount - parsedAmount <= 0.01 ? (
-                        <span className="text-emerald-400 font-bold">✨ Bill will be FULLY SETTLED</span>
+
+                    <div className="text-right shrink-0">
+                      {excessAdvance > 0 ? (
+                        <div className="space-y-0.5">
+                          <div className="text-3xs font-mono font-bold text-emerald-400">
+                            Bill Due: ₹0.00
+                          </div>
+                          <div className="text-2xs font-mono font-extrabold text-accent">
+                            Adv: +{formatINR(excessAdvance)}
+                          </div>
+                        </div>
                       ) : (
-                        <span className="text-amber-400">⏳ Partially settled, balance remains in Tally</span>
+                        <div>
+                          <div className={`font-mono text-sm font-extrabold ${
+                            isFullSettlement ? 'text-emerald-400' : isPartialSettlement ? 'text-amber-400' : 'text-text'
+                          }`}>
+                            {formatINR(projectedRemaining)}
+                          </div>
+                          <span className="text-3xs text-text-muted block">Liability Left</span>
+                        </div>
                       )}
                     </div>
                   </div>
                 </div>
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* Supplier Pending Invoices / Quick Settle Card - Only displayed when no bill is entered */}
           {!selectedBillRef && !billSearchInput.trim() && (

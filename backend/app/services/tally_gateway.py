@@ -280,6 +280,7 @@ def create_payment_transaction(
     instrument_ref: Optional[str],
     username: str,
     role: str = "customer",
+    instrument_date: Optional[str] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     def _call():
         clean_mode = "Cash" if "Cash" in payment_mode else ("UPI" if "UPI" in payment_mode else ("Cheque" if "Cheque" in payment_mode else "Net Banking"))
@@ -292,7 +293,7 @@ def create_payment_transaction(
             payment_mode=clean_mode,
             bank_or_cash_ledger=account_ledger,
             cheque_no=instrument_ref or "",
-            cheque_date_str=payment_date,
+            cheque_date_str=instrument_date or payment_date,
             linked_bill_ref=ref,
             host=settings.TALLY_HOST,
             port=settings.TALLY_PORT,
@@ -331,6 +332,7 @@ def create_payment_transaction(
                     "cleared_amount": cleared_part,
                     "advance_amount": adv_part,
                     "cheque_no": instrument_ref or "",
+                    "cheque_date": instrument_date or payment_date,
                 },
                 diff_summary=diff_msg,
             )

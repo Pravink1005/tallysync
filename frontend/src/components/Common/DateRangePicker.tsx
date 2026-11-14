@@ -106,33 +106,6 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
     setIsOpen(false);
   };
 
-  // Preset buttons
-  const applyPreset = (preset: 'today' | 'this_month' | 'last_7' | 'last_30') => {
-    const today = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-
-    if (preset === 'today') {
-      onChange(todayStr, todayStr);
-      setCurrentMonth(new Date(today.getFullYear(), today.getMonth(), 1));
-    } else if (preset === 'this_month') {
-      const firstDay = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-01`;
-      onChange(firstDay, todayStr);
-      setCurrentMonth(new Date(today.getFullYear(), today.getMonth(), 1));
-    } else if (preset === 'last_7') {
-      const past = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
-      const pastStr = `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}`;
-      onChange(pastStr, todayStr);
-      setCurrentMonth(new Date(past.getFullYear(), past.getMonth(), 1));
-    } else if (preset === 'last_30') {
-      const past = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
-      const pastStr = `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}`;
-      onChange(pastStr, todayStr);
-      setCurrentMonth(new Date(past.getFullYear(), past.getMonth(), 1));
-    }
-    setIsOpen(false);
-  };
-
   // Display label on the single button
   const formatDisplayDate = (dStr: string) => {
     const parts = dStr.split('-');
@@ -209,38 +182,8 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
       {/* Popover Calendar Dropdown */}
       {isOpen && (
         <div className="absolute right-0 sm:left-0 top-full mt-2 z-50 bg-surface border border-border rounded-xl shadow-2xl p-4 w-[320px] animate-in fade-in zoom-in-95 duration-150">
-          {/* Header Controls: Presets */}
-          <div className="flex items-center justify-between gap-1.5 pb-3 border-b border-border/80">
-            <span className="text-2xs font-extrabold uppercase tracking-wider text-text-muted">
-              Quick Ranges:
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => applyPreset('this_month')}
-                className="px-2 py-0.5 rounded text-3xs font-bold bg-surface-raised hover:bg-primary/15 text-text hover:text-primary border border-border transition-colors cursor-pointer"
-              >
-                This Month
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset('last_7')}
-                className="px-2 py-0.5 rounded text-3xs font-bold bg-surface-raised hover:bg-primary/15 text-text hover:text-primary border border-border transition-colors cursor-pointer"
-              >
-                7 Days
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset('today')}
-                className="px-2 py-0.5 rounded text-3xs font-bold bg-surface-raised hover:bg-primary/15 text-text hover:text-primary border border-border transition-colors cursor-pointer"
-              >
-                Today
-              </button>
-            </div>
-          </div>
-
           {/* Month / Year Navigator */}
-          <div className="flex items-center justify-between pt-3 pb-2 px-1">
+          <div className="flex items-center justify-between pb-2 px-1">
             <button
               type="button"
               onClick={prevMonth}

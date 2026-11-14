@@ -36,6 +36,24 @@ export function formatTallyDate(dateStr?: any): string {
 }
 
 /**
+ * Formats any Tally (YYYYMMDD) or ISO (YYYY-MM-DD) date into readable "DD-MMM-YYYY" (e.g. "01-Nov-2026")
+ */
+export function formatDisplayDate(dateStr?: any): string {
+  if (dateStr === null || dateStr === undefined) return 'N/A';
+  const clean = String(dateStr).trim().replace(/-/g, '').replace(/\//g, '');
+  if (/^\d{8}$/.test(clean)) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const y = clean.substring(0, 4);
+    const m = parseInt(clean.substring(4, 6), 10) - 1;
+    const d = clean.substring(6, 8);
+    if (m >= 0 && m < 12) {
+      return `${d}-${months[m]}-${y}`;
+    }
+  }
+  return formatTallyDate(dateStr);
+}
+
+/**
  * Normalizes any Tally ERP date (YYYYMMDD) or Indian date (DD-MM-YYYY)
  * to standard HTML5 input date format "YYYY-MM-DD".
  */

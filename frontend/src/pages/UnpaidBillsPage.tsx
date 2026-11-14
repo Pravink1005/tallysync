@@ -366,12 +366,29 @@ export const UnpaidBillsPage: React.FC = () => {
             </table>
           </div>
         ) : (
-          <div className="text-center py-16 text-text-muted text-xs space-y-1">
+          <div className="text-center py-16 text-text-muted text-xs space-y-1.5">
             <div className="text-sm font-semibold text-text">No Unpaid Bills Found</div>
-            <div>
-              {filterCompany === 'ALL'
-                ? 'All invoices across all companies are fully settled or match no filters.'
-                : `All invoices for ${filterCompany} are fully settled.`}
+            <div className="max-w-md mx-auto">
+              {startDate || endDate ? (
+                <span>
+                  No bills found in the selected date range. Click{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartDate('');
+                      setEndDate('');
+                    }}
+                    className="text-primary hover:underline font-bold inline-flex items-center cursor-pointer"
+                  >
+                    Clear Date Filter
+                  </button>{' '}
+                  to view all open bills.
+                </span>
+              ) : filterCompany === 'ALL' ? (
+                'All invoices across all companies are fully settled or match no filters.'
+              ) : (
+                `Zero open bills found in ${filterCompany}. Switch company above or check Demo / Demo_new to view other ledgers.`
+              )}
             </div>
           </div>
         )}

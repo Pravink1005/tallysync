@@ -178,6 +178,7 @@ class PaymentRequest(BaseModel):
     amount: float = Field(..., gt=0)
     bank_account: Optional[str] = None
     instrument_ref: Optional[str] = Field(None, description="UTR / Cheque number")
+    instrument_date: Optional[str] = Field(None, description="Cheque / Instrument Issue Date (YYYY-MM-DD)")
 
 
 class SmartSplitInfo(BaseModel):

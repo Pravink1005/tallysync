@@ -75,6 +75,7 @@ def record_payment(
         instrument_ref=inst_ref if pmode != "Cash" else None,
         username=current_user.username,
         role=current_user.role,
+        instrument_date=req.instrument_date,
     )
 
     if not success:

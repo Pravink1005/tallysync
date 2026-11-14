@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatTallyDate, formatINR, toInputDateFormat, calculateDaysElapsed } from '../utils/formatters';
+import { formatTallyDate, formatDisplayDate, formatINR, toInputDateFormat, calculateDaysElapsed } from '../utils/formatters';
 
 describe('formatTallyDate', () => {
   it('converts compact Tally ERP dates (YYYYMMDD) to DD-MM-YYYY', () => {
@@ -17,6 +17,22 @@ describe('formatTallyDate', () => {
     expect(formatTallyDate('')).toBe('N/A');
     expect(formatTallyDate(null)).toBe('N/A');
     expect(formatTallyDate('N/A')).toBe('N/A');
+  });
+});
+
+describe('formatDisplayDate', () => {
+  it('converts compact Tally dates (YYYYMMDD) to readable DD-MMM-YYYY', () => {
+    expect(formatDisplayDate('20261101')).toBe('01-Nov-2026');
+    expect(formatDisplayDate('20260415')).toBe('15-Apr-2026');
+  });
+
+  it('converts ISO dates (YYYY-MM-DD) to readable DD-MMM-YYYY', () => {
+    expect(formatDisplayDate('2026-11-14')).toBe('14-Nov-2026');
+  });
+
+  it('handles empty or null values', () => {
+    expect(formatDisplayDate('')).toBe('N/A');
+    expect(formatDisplayDate(null)).toBe('N/A');
   });
 });
 
