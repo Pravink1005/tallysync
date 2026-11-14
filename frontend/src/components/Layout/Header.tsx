@@ -76,22 +76,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
           <span className={`w-1.5 h-1.5 rounded-full ${isTallyOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'}`} />
           <span className="font-mono text-3xs">{isTallyOnline ? 'TALLY PORT 9000 ONLINE' : 'TALLY OFFLINE'}</span>
         </div>
-
-        {/* Active Company Selector */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-raised border border-border rounded-lg text-xs shadow-2xs">
-          <Building2 className="w-3.5 h-3.5 text-primary shrink-0" />
-          <select
-            value={selectedCompany}
-            onChange={(e) => setSelectedCompany(e.target.value)}
-            className="bg-transparent font-bold text-text text-xs focus:outline-none cursor-pointer"
-          >
-            {companies.map((c) => (
-              <option key={c} value={c} className="bg-surface text-text">
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
       {/* Right: Actions, Palette Customizer, Settings, User Info */}

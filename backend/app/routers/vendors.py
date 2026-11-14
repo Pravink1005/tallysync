@@ -126,9 +126,106 @@ def get_vendor_statement(
             })
             existing_bill_keys.add(ref_key)
 
-    used_payments = set()
-    invoices: List[BillJourneyItem] = []
+    def _payment_explicitly_matches_bill(p: dict, b_vch: str, b_ref: str) -> bool:
+        p_ref = str(p.get("ref", "")).strip().lower()
+        p_narr = str(p.get("narration", "")).lower()
+        p_allocs = [str(a.get("name", "")).strip().lower() for a in p.get("allocations", []) if isinstance(a, dict)]
+        cand_keys = []
+        if b_vch and b_vch != "N/A":
+            cand_keys.append(b_vch.lower())
+        if b_ref and b_ref != "N/A":
+            cand_keys.append(b_ref.lower())
+        for k in cand_keys:
+            if not k:
+                continue
+            if p_ref == k or k in p_allocs or f"against bill: {k}" in p_narr or f"#{k}" in p_narr or f"inv: {k}" in p_narr:
+                return True
+        return False
 
+    def _payment_has_explicit_target_for_other(p: dict, b_vch: str, b_ref: str) -> bool:
+        p_allocs = [str(a.get("name", "")).strip() for a in p.get("allocations", []) if isinstance(a, dict) and a.get("name")]
+        target = p_allocs[0] if p_allocs else ""
+        if not target:
+            p_narr = str(p.get("narration", ""))
+            if "[Against Bill: " in p_narr:
+                target = p_narr.split("[Against Bill: ")[1].split("]")[0].strip()
+        if not target:
+            target = str(p.get("ref", "")).strip()
+        if not target or target.lower() in ["n/a", "none", "", "general", "advance"]:
+            return False
+        curr_keys = [k.lower() for k in [b_vch, b_ref] if k and k != "N/A"]
+        return target.lower() not in curr_keys
+
+    bill_matched_payments: Dict[int, List[PaymentDisbursementDetail]] = {idx: [] for idx in range(len(bills_raw))}
+    bill_paid_amounts: Dict[int, float] = {idx: 0.0 for idx in range(len(bills_raw))}
+    used_payments = set()
+
+    # Pass 1: Global Explicit Matching for ALL bills first
+    for b_idx, b in enumerate(bills_raw):
+        b_vch = str(b.get("voucher_no", "N/A")).strip()
+        b_ref = str(b.get("ref", "")).strip() or b_vch
+        b_amt = float(b.get("bill_amount") or b.get("amount") or 0.0)
+
+        for p_idx, p in enumerate(payments_raw):
+            if p_idx in used_payments:
+                continue
+            if _payment_explicitly_matches_bill(p, b_vch, b_ref):
+                p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+                p_ref_val = str(p.get("ref", "")).strip()
+                p_narr_val = str(p.get("narration", ""))
+                bill_matched_payments[b_idx].append(
+                    PaymentDisbursementDetail(
+                        voucher_no=str(p.get("voucher_no", "N/A")),
+                        date=str(p.get("date", "N/A")),
+                        amount=p_amt,
+                        instrument=str(p.get("instrument") or "Bank/Transfer"),
+                        bank_account=str(p.get("item") or "Bank Ledger"),
+                        reference=p_ref_val or None,
+                        narration=p_narr_val or None,
+                    )
+                )
+                bill_paid_amounts[b_idx] += p_amt
+                used_payments.add(p_idx)
+                if bill_paid_amounts[b_idx] >= b_amt:
+                    break
+
+    # Pass 2: Sequential match for remaining balance (ONLY truly unallocated / general payments)
+    for b_idx, b in enumerate(bills_raw):
+        b_vch = str(b.get("voucher_no", "N/A")).strip()
+        b_ref = str(b.get("ref", "")).strip() or b_vch
+        b_amt = float(b.get("bill_amount") or b.get("amount") or 0.0)
+
+        if bill_paid_amounts[b_idx] >= b_amt or b.get("is_active_unpaid"):
+            continue
+
+        for p_idx, p in enumerate(payments_raw):
+            if p_idx in used_payments:
+                continue
+            # If payment is explicitly marked against another bill, do not steal it!
+            if _payment_has_explicit_target_for_other(p, b_vch, b_ref):
+                continue
+
+            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+            if p_amt > 0:
+                p_ref_val = str(p.get("ref", "")).strip()
+                p_narr_val = str(p.get("narration", ""))
+                bill_matched_payments[b_idx].append(
+                    PaymentDisbursementDetail(
+                        voucher_no=str(p.get("voucher_no", "N/A")),
+                        date=str(p.get("date", "N/A")),
+                        amount=p_amt,
+                        instrument=str(p.get("instrument") or "Bank/Transfer"),
+                        bank_account=str(p.get("item") or "Bank Ledger"),
+                        reference=p_ref_val or None,
+                        narration=p_narr_val or None,
+                    )
+                )
+                bill_paid_amounts[b_idx] += p_amt
+                used_payments.add(p_idx)
+                if bill_paid_amounts[b_idx] >= b_amt:
+                    break
+
+    invoices: List[BillJourneyItem] = []
     for b_idx, b in enumerate(bills_raw):
         b_vch = str(b.get("voucher_no", "N/A")).strip()
         b_ref = str(b.get("ref", "")).strip() or b_vch
@@ -137,70 +234,8 @@ def get_vendor_statement(
         b_item = str(b.get("item") or "Goods/Services")
         b_type = str(b.get("type") or "Journal")
 
-        matched_payments: List[PaymentDisbursementDetail] = []
-        paid_for_bill = 0.0
-
-        # Pass 1: Explicit matching by bill voucher number, ref, or narration
-        for p_idx, p in enumerate(payments_raw):
-            if p_idx in used_payments:
-                continue
-
-            p_ref = str(p.get("ref", "")).strip()
-            p_narr = str(p.get("narration", ""))
-            p_allocs = [str(a.get("name", "")) for a in p.get("allocations", []) if isinstance(a, dict)]
-            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
-
-            is_match = False
-            if b_vch and b_vch != "N/A" and (
-                p_ref == b_vch or b_vch in p_allocs or f"Against Bill: {b_vch}" in p_narr or f"#{b_vch}" in p_narr
-            ):
-                is_match = True
-            elif b_ref and b_ref != "N/A" and (
-                p_ref == b_ref or b_ref in p_allocs or f"Against Bill: {b_ref}" in p_narr or f"#{b_ref}" in p_narr
-            ):
-                is_match = True
-            elif p_amt == b_amt and abs(p_idx - b_idx) <= 1:
-                is_match = True
-
-            if is_match:
-                matched_payments.append(
-                    PaymentDisbursementDetail(
-                        voucher_no=str(p.get("voucher_no", "N/A")),
-                        date=str(p.get("date", "N/A")),
-                        amount=p_amt,
-                        instrument=str(p.get("instrument") or "Bank/Transfer"),
-                        bank_account=str(p.get("item") or "Bank Ledger"),
-                        reference=p_ref or None,
-                        narration=p_narr or None,
-                    )
-                )
-                paid_for_bill += p_amt
-                used_payments.add(p_idx)
-                if paid_for_bill >= b_amt:
-                    break
-
-        # Pass 2: Sequential match for remaining balance
-        if paid_for_bill < b_amt and not b.get("is_active_unpaid"):
-            for p_idx, p in enumerate(payments_raw):
-                if p_idx in used_payments:
-                    continue
-                p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
-                if p_amt > 0:
-                    matched_payments.append(
-                        PaymentDisbursementDetail(
-                            voucher_no=str(p.get("voucher_no", "N/A")),
-                            date=str(p.get("date", "N/A")),
-                            amount=p_amt,
-                            instrument=str(p.get("instrument") or "Bank/Transfer"),
-                            bank_account=str(p.get("item") or "Bank Ledger"),
-                            reference=str(p.get("ref", "")) or None,
-                            narration=str(p.get("narration", "")) or None,
-                        )
-                    )
-                    paid_for_bill += p_amt
-                    used_payments.add(p_idx)
-                    if paid_for_bill >= b_amt:
-                        break
+        matched_payments = bill_matched_payments[b_idx]
+        paid_for_bill = bill_paid_amounts[b_idx]
 
         bal = max(0.0, b_amt - paid_for_bill)
         if bal <= 0.01:
