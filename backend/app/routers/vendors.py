@@ -156,37 +156,39 @@ def get_vendor_statement(
         curr_keys = [k.lower() for k in [b_vch, b_ref] if k and k != "N/A"]
         return target.lower() not in curr_keys
 
+    payment_remaining = [float(p.get("paid_amount") or p.get("amount") or 0.0) for p in payments_raw]
     bill_matched_payments: Dict[int, List[PaymentDisbursementDetail]] = {idx: [] for idx in range(len(bills_raw))}
     bill_paid_amounts: Dict[int, float] = {idx: 0.0 for idx in range(len(bills_raw))}
-    used_payments = set()
 
-    # Pass 1: Global Explicit Matching for ALL bills first
+    # Pass 1: Global Explicit Matching for ALL bills first (with exact allocation balance tracking)
     for b_idx, b in enumerate(bills_raw):
         b_vch = str(b.get("voucher_no", "N/A")).strip()
         b_ref = str(b.get("ref", "")).strip() or b_vch
         b_amt = float(b.get("bill_amount") or b.get("amount") or 0.0)
+        needed = max(0.0, b_amt - bill_paid_amounts[b_idx])
 
         for p_idx, p in enumerate(payments_raw):
-            if p_idx in used_payments:
+            if payment_remaining[p_idx] <= 0.001 or needed <= 0.001:
                 continue
             if _payment_explicitly_matches_bill(p, b_vch, b_ref):
-                p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+                take = min(needed, payment_remaining[p_idx])
+                payment_remaining[p_idx] -= take
+                bill_paid_amounts[b_idx] += take
+                needed -= take
                 p_ref_val = str(p.get("ref", "")).strip()
                 p_narr_val = str(p.get("narration", ""))
                 bill_matched_payments[b_idx].append(
                     PaymentDisbursementDetail(
                         voucher_no=str(p.get("voucher_no", "N/A")),
                         date=str(p.get("date", "N/A")),
-                        amount=p_amt,
+                        amount=take,
                         instrument=str(p.get("instrument") or "Bank/Transfer"),
                         bank_account=str(p.get("item") or "Bank Ledger"),
                         reference=p_ref_val or None,
                         narration=p_narr_val or None,
                     )
                 )
-                bill_paid_amounts[b_idx] += p_amt
-                used_payments.add(p_idx)
-                if bill_paid_amounts[b_idx] >= b_amt:
+                if needed <= 0.001:
                     break
 
     # Pass 2: Sequential match for remaining balance (ONLY truly unallocated / general payments)
@@ -194,36 +196,37 @@ def get_vendor_statement(
         b_vch = str(b.get("voucher_no", "N/A")).strip()
         b_ref = str(b.get("ref", "")).strip() or b_vch
         b_amt = float(b.get("bill_amount") or b.get("amount") or 0.0)
+        needed = max(0.0, b_amt - bill_paid_amounts[b_idx])
 
-        if bill_paid_amounts[b_idx] >= b_amt or b.get("is_active_unpaid"):
+        if needed <= 0.001 or b.get("is_active_unpaid"):
             continue
 
         for p_idx, p in enumerate(payments_raw):
-            if p_idx in used_payments:
+            if payment_remaining[p_idx] <= 0.001 or needed <= 0.001:
                 continue
             # If payment is explicitly marked against another bill, do not steal it!
             if _payment_has_explicit_target_for_other(p, b_vch, b_ref):
                 continue
 
-            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
-            if p_amt > 0:
-                p_ref_val = str(p.get("ref", "")).strip()
-                p_narr_val = str(p.get("narration", ""))
-                bill_matched_payments[b_idx].append(
-                    PaymentDisbursementDetail(
-                        voucher_no=str(p.get("voucher_no", "N/A")),
-                        date=str(p.get("date", "N/A")),
-                        amount=p_amt,
-                        instrument=str(p.get("instrument") or "Bank/Transfer"),
-                        bank_account=str(p.get("item") or "Bank Ledger"),
-                        reference=p_ref_val or None,
-                        narration=p_narr_val or None,
-                    )
+            take = min(needed, payment_remaining[p_idx])
+            payment_remaining[p_idx] -= take
+            bill_paid_amounts[b_idx] += take
+            needed -= take
+            p_ref_val = str(p.get("ref", "")).strip()
+            p_narr_val = str(p.get("narration", ""))
+            bill_matched_payments[b_idx].append(
+                PaymentDisbursementDetail(
+                    voucher_no=str(p.get("voucher_no", "N/A")),
+                    date=str(p.get("date", "N/A")),
+                    amount=take,
+                    instrument=str(p.get("instrument") or "Bank/Transfer"),
+                    bank_account=str(p.get("item") or "Bank Ledger"),
+                    reference=p_ref_val or None,
+                    narration=p_narr_val or None,
                 )
-                bill_paid_amounts[b_idx] += p_amt
-                used_payments.add(p_idx)
-                if bill_paid_amounts[b_idx] >= b_amt:
-                    break
+            )
+            if needed <= 0.001:
+                break
 
     invoices: List[BillJourneyItem] = []
     for b_idx, b in enumerate(bills_raw):
@@ -272,8 +275,8 @@ def get_vendor_statement(
     # Any remaining payments that weren't linked to a bill are unlinked advance payments
     unlinked_payments: List[PaymentDisbursementDetail] = []
     for p_idx, p in enumerate(payments_raw):
-        if p_idx not in used_payments:
-            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+        if payment_remaining[p_idx] > 0.01:
+            p_amt = round(payment_remaining[p_idx], 2)
             unlinked_payments.append(
                 PaymentDisbursementDetail(
                     voucher_no=str(p.get("voucher_no", "N/A")),

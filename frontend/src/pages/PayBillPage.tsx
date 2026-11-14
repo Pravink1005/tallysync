@@ -168,21 +168,22 @@ export const PayBillPage: React.FC = () => {
     setBillSearchInput(val);
     setIsBillDropdownOpen(true);
 
-    const trimmed = val.trim().toLowerCase();
+    const trimmed = val.trim();
     if (!trimmed) {
       setSelectedBillRef('');
       setAutoDetectedCompany(null);
       return;
     }
 
-    // Check if what they typed exactly matches a bill ref
+    // Check if what they typed exactly matches an unpaid bill ref
     const exactMatch = allBills.find(
-      (b) => b.ref.toLowerCase() === trimmed
+      (b) => b.ref.toLowerCase() === trimmed.toLowerCase()
     );
     if (exactMatch) {
       handleSelectBill(exactMatch);
     } else {
-      setSelectedBillRef('');
+      // Keep typed bill ref active so payment is disbursed against this invoice number
+      setSelectedBillRef(trimmed);
     }
   };
 
@@ -474,8 +475,13 @@ export const PayBillPage: React.FC = () => {
                   {matchedBill ? (
                     <span className="text-success flex items-center gap-1 font-semibold">
                       <Check className="w-3.5 h-3.5" />
-                      Matched Bill #{matchedBill.ref} in {matchedBill.company} (Pending Due: ₹
+                      Matched Unpaid Bill #{matchedBill.ref} in {matchedBill.company} (Pending Due: ₹
                       {matchedBill.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })})
+                    </span>
+                  ) : selectedBillRef ? (
+                    <span className="text-primary flex items-center gap-1 font-medium">
+                      <Check className="w-3.5 h-3.5" />
+                      Disbursing against Bill #{selectedBillRef} (General / On-Demand Reference)
                     </span>
                   ) : billSearchInput.trim() ? (
                     <span className="text-text-muted">
@@ -545,8 +551,22 @@ export const PayBillPage: React.FC = () => {
                         );
                       })
                     ) : (
-                      <div className="px-3 py-4 text-center text-xs text-text-muted">
-                        No unpaid bills found matching &quot;{billSearchInput}&quot;.
+                      <div>
+                        {billSearchInput.trim() && (
+                          <div
+                            onMouseDown={() => {
+                              setSelectedBillRef(billSearchInput.trim());
+                              setIsBillDropdownOpen(false);
+                            }}
+                            className="px-3 py-2 text-xs text-primary hover:bg-primary/10 cursor-pointer flex items-center justify-between font-semibold border-b border-border/50"
+                          >
+                            <span>Disburse against Bill #{billSearchInput.trim()}</span>
+                            <Check className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                        <div className="px-3 py-3 text-center text-xs text-text-muted">
+                          No unpaid bills found matching &quot;{billSearchInput}&quot;. (Invoice may already be fully settled in Tally Prime).
+                        </div>
                       </div>
                     )}
                   </div>
