@@ -32,7 +32,7 @@ def get_companies(current_user: User = Depends(get_current_active_user)) -> Comp
         else:
             open_comps = []
         if not open_comps:
-            open_comps = ["Demo", "Demo_new", "SK LLP"]
+            open_comps = []
 
     # Admin or 'ALL' scope sees all companies
     if current_user.role == "admin" or (current_user.assigned_companies or "ALL") == "ALL":

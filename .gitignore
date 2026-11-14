@@ -23,6 +23,7 @@ htmlcov/
 *.html
 *.log
 tally*.log
+!frontend/dist/**
 
 # Backups & scratch
 data/backup/

@@ -84,7 +84,7 @@ NO_CACHE_HEADERS = {
     "Clear-Site-Data": '"cache"',
 }
 
-if FRONTEND_DIST.exists():
+if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").is_file():
     assets_dir = FRONTEND_DIST / "assets"
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")

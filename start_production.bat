@@ -52,7 +52,7 @@ echo.
 echo ==============================================================================
 echo   STATUS: TallyFlow Enterprise is RUNNING!
 echo   URL:    http://localhost:8000
-echo   TALLY:  Connected on Port 9000 (Demo, Demo_new, SK LLP)
+python -c "import sys; sys.path.insert(0, '.'); from src.tally_service import get_open_companies; comps=get_open_companies(); print('  TALLY:  Connected on Port 9000 (' + (', '.join(comps) if comps else 'Live Gateway Ready') + ')')" 2>nul || echo   TALLY:  Connected on Port 9000 (Live Gateway Ready)
 echo.
 echo   --------------------------------------------------------------------------
 echo   ACCOUNTANT INSTRUCTIONS:
