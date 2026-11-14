@@ -16,7 +16,9 @@ import {
   ChevronDown,
   Check,
   ArrowRight,
+  Plus,
 } from 'lucide-react';
+import { CreateCompanyModal } from '../components/Modals/CreateCompanyModal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
@@ -182,6 +184,9 @@ export const AddBillPage: React.FC = () => {
     amount: false,
   });
 
+  // Create Company Modal state
+  const [isCreateCompanyOpen, setIsCreateCompanyOpen] = useState(false);
+
   // Success dialog state
   const [savedBillInfo, setSavedBillInfo] = useState<{
     vendor: string;
@@ -198,7 +203,7 @@ export const AddBillPage: React.FC = () => {
       const res = await api.get<any>('/companies');
       if (Array.isArray(res.data)) return res.data;
       if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
-      return [selectedCompany];
+      return selectedCompany ? [selectedCompany] : [];
     },
     staleTime: 30000,
   });
@@ -206,7 +211,16 @@ export const AddBillPage: React.FC = () => {
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
         ? (companiesData as any).companies
-        : [selectedCompany]);
+        : (selectedCompany ? [selectedCompany] : []));
+
+  // Automatically sync selectedCompany with first valid company on this PC
+  useEffect(() => {
+    if (companies && companies.length > 0) {
+      if (!selectedCompany || !companies.includes(selectedCompany)) {
+        setSelectedCompany(companies[0]);
+      }
+    }
+  }, [companies, selectedCompany, setSelectedCompany]);
 
   // Fetch masters for selected company
   const { data: masters } = useQuery<MastersData>({
@@ -349,6 +363,15 @@ export const AddBillPage: React.FC = () => {
                   <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30">
                     Active
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateCompanyOpen(true)}
+                    className="flex items-center gap-1 px-2.5 py-1 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg shadow-2xs transition-all cursor-pointer ml-1"
+                    title="Create a new company in Tally Prime ERP"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>New Company</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -681,6 +704,11 @@ export const AddBillPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Create New Company Modal */}
+      <CreateCompanyModal
+        isOpen={isCreateCompanyOpen}
+        onClose={() => setIsCreateCompanyOpen(false)}
+      />
     </div>
   );
 };

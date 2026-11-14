@@ -75,7 +75,7 @@ export const SupplierStatementsPage: React.FC = () => {
     },
     staleTime: 60000,
   });
-  const fallbackCompanies = ['Demo_new', 'Demo', 'SK LLP'];
+  const fallbackCompanies: string[] = [];
   const companies = Array.isArray(companiesList) && companiesList.length > 0 ? companiesList : fallbackCompanies;
 
   // Ensure filterCompany is always valid and in sync

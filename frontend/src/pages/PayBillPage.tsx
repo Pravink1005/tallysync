@@ -102,7 +102,16 @@ export const PayBillPage: React.FC = () => {
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
         ? (companiesData as any).companies
-        : [selectedCompany]);
+        : (selectedCompany ? [selectedCompany] : []));
+
+  // Automatically sync selectedCompany with first valid company on this PC
+  useEffect(() => {
+    if (companies && companies.length > 0) {
+      if (!selectedCompany || !companies.includes(selectedCompany)) {
+        setSelectedCompany(companies[0]);
+      }
+    }
+  }, [companies, selectedCompany, setSelectedCompany]);
 
   // Fetch unpaid bills ACROSS ALL OPEN COMPANIES (No company filter = multi-company scan)
   const { data: allUnpaidData, isLoading: isBillsLoading } = useQuery<PagedBillsResponse>({

@@ -36,7 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [selectedCompany, setSelectedCompanyState] = useState<string>(() => {
-    return localStorage.getItem('tallyflow_selected_company') || 'Demo_new';
+    return localStorage.getItem('tallyflow_selected_company') || '';
   });
 
   const setSelectedCompany = useCallback((comp: string) => {
@@ -90,8 +90,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data.assigned_companies && data.assigned_companies.length > 0) {
       if (data.assigned_companies[0] !== 'ALL') {
         setSelectedCompany(data.assigned_companies[0]);
-      } else {
-        setSelectedCompany('Demo_new');
       }
     }
 
@@ -149,7 +147,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isAuthenticated: !!token && !!user,
         loading: false,
-        assignedCompanies: user?.assigned_companies || ['Demo_new'],
+        assignedCompanies: user?.assigned_companies || [],
         selectedCompany,
         setSelectedCompany,
         login,

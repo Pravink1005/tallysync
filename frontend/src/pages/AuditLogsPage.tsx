@@ -51,6 +51,20 @@ export const AuditLogsPage: React.FC = () => {
   });
   const companies = Array.isArray(companiesList) ? companiesList : [];
 
+  // Fetch registered users for username filter dropdown
+  const { data: usersList = [] } = useQuery<any[]>({
+    queryKey: ['users'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<any[]>('/users');
+        return Array.isArray(res.data) ? res.data : [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60000,
+  });
+
   // Fetch paginated audit logs
   const {
     data: auditData,
@@ -267,10 +281,11 @@ export const AuditLogsPage: React.FC = () => {
             className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:outline-none focus:border-primary cursor-pointer"
           >
             <option value="ALL">All Users</option>
-            <option value="admin">admin</option>
-            <option value="pravin">pravin</option>
-            <option value="customer_test">customer_test</option>
-            <option value="manager_user">manager_user</option>
+            {usersList.map((u: any) => (
+              <option key={u.username} value={u.username}>
+                {u.username}
+              </option>
+            ))}
           </select>
         </div>
 
