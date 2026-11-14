@@ -1,0 +1,197 @@
+"""Endpoints for Purchase Bill operations (Unpaid listings with pagination, Add, Edit, Delete)."""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from backend.app.models import User
+from backend.app.schemas import (
+    PagedBillsResponse,
+    BillItem,
+    BillCreateRequest,
+    BillEditRequest,
+    BillDeleteRequest,
+)
+from backend.app.deps import (
+    get_current_active_user,
+    require_permission,
+    verify_company_scope,
+)
+from backend.app.services.tally_gateway import (
+    fetch_open_companies,
+    fetch_unpaid_bills,
+    create_bill_transaction,
+    update_bill_transaction,
+    delete_bill_transaction,
+)
+
+router = APIRouter(prefix="/api/bills", tags=["Bills"])
+
+
+@router.get("/unpaid", response_model=PagedBillsResponse)
+def get_unpaid_bills(
+    company: Optional[str] = Query(None, description="Filter by company, or omit for all assigned companies"),
+    search: Optional[str] = Query(None, description="Search by supplier name, bill ref, or item"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(10, ge=1, le=2000, description="Items per page"),
+    current_user: User = Depends(require_permission("unpaid_bills")),
+) -> PagedBillsResponse:
+    """Fetch open, unpaid supplier bills with server-side pagination and search."""
+    try:
+        # Determine company scope
+        if company and company != "ALL" and company != "🌐 All Companies":
+            verify_company_scope(company, current_user)
+            target_companies = [company]
+        else:
+            open_comps = fetch_open_companies()
+            if current_user.role == "admin" or (current_user.assigned_companies or "ALL") == "ALL":
+                target_companies = open_comps
+            else:
+                allowed = [c.strip().lower() for c in current_user.assigned_companies.split(",") if c.strip()]
+                target_companies = [c for c in open_comps if c.strip().lower() in allowed]
+
+        all_unpaid = fetch_unpaid_bills(target_companies)
+    except Exception:
+        all_unpaid = []
+
+    # Search filter
+    if search and search.strip():
+        s = search.strip().lower()
+        all_unpaid = [
+            b for b in all_unpaid
+            if s in str(b.get("vendor", "")).lower()
+            or s in str(b.get("ref", "")).lower()
+            or s in str(b.get("item", "")).lower()
+        ]
+
+    total_amount = sum(float(b.get("amount", 0.0)) for b in all_unpaid)
+    total_count = len(all_unpaid)
+    total_pages = max(1, math.ceil(total_count / page_size))
+
+    # Slice for pagination
+    start_idx = (page - 1) * page_size
+    end_idx = min(start_idx + page_size, total_count)
+    paged_slice = all_unpaid[start_idx:end_idx]
+
+    items = []
+    for b in paged_slice:
+        orig = float(b.get("original_amount") or b.get("amount", 0.0))
+        amt = float(b.get("amount", 0.0))
+        items.append(
+            BillItem(
+                company=b.get("company", target_companies[0] if target_companies else "Demo"),
+                vendor=b.get("vendor", "Unknown Vendor"),
+                ref=str(b.get("ref", "")).strip(),
+                date=b.get("date", "2026-11-12"),
+                amount=amt,
+                original_amount=orig,
+                item=b.get("item") or "Goods/Services",
+                partially_paid=(orig > amt),
+            )
+        )
+
+    return PagedBillsResponse(
+        items=items,
+        total=total_count,
+        page=page,
+        pages=total_pages,
+        page_size=page_size,
+        total_amount=total_amount,
+    )
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_bill(
+    req: BillCreateRequest,
+    current_user: User = Depends(require_permission("add_bill")),
+) -> dict:
+    """Create a new purchase bill in Tally Prime and auto-append to Excel."""
+    verify_company_scope(req.company, current_user)
+
+    success, msg = create_bill_transaction(
+        company=req.company,
+        vendor=req.vendor,
+        ref=req.ref,
+        date=req.date,
+        amount=req.amount,
+        item=req.item,
+        username=current_user.username,
+        role=current_user.role,
+    )
+
+    if not success:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+
+    return {"success": True, "message": msg, "ref": req.ref, "company": req.company}
+
+
+@router.put("/{bill_ref}")
+def edit_bill(
+    bill_ref: str,
+    req: BillEditRequest,
+    current_user: User = Depends(require_permission("add_bill")),
+) -> dict:
+    """Modify an existing unpaid bill in Tally Prime (Invoice reference is audit-locked)."""
+    verify_company_scope(req.company, current_user)
+
+    # Paid-bill protection: Check that bill is still open and unpaid
+    unpaid = fetch_unpaid_bills([req.company])
+    open_refs = {str(b.get("ref")).strip().lower() for b in unpaid}
+    if bill_ref.strip().lower() not in open_refs:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Bill '{bill_ref}' cannot be modified because it is already paid, settled, or does not exist in Tally Prime.",
+        )
+
+    success, msg = update_bill_transaction(
+        company=req.company,
+        orig_ref=bill_ref,
+        vendor=req.vendor,
+        date=req.date,
+        amount=req.amount,
+        item=req.item,
+        username=current_user.username,
+        role=current_user.role,
+    )
+
+    if not success:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+
+    return {"success": True, "message": msg, "ref": bill_ref}
+
+
+@router.delete("/{bill_ref}")
+def delete_bill(
+    bill_ref: str,
+    req: BillDeleteRequest,
+    current_user: User = Depends(require_permission("add_bill")),
+) -> dict:
+    """Delete an open purchase bill from Tally Prime (Paid-bill protection enforced)."""
+    verify_company_scope(req.company, current_user)
+
+    # Paid-bill check: verify bill is unpaid in Tally Prime
+    unpaid = fetch_unpaid_bills([req.company])
+    open_refs = {str(b.get("ref")).strip().lower() for b in unpaid}
+    if bill_ref.strip().lower() not in open_refs:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Bill '{bill_ref}' cannot be deleted because it is already paid or settled in Tally Prime.",
+        )
+
+    success, msg = delete_bill_transaction(
+        company=req.company,
+        ref=bill_ref,
+        reason=req.reason,
+        username=current_user.username,
+        role=current_user.role,
+    )
+
+    if not success:
+        # Strict Tally delete verification: 404 when Tally reports DELETED=0
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+
+    return {"success": True, "message": msg, "ref": bill_ref}

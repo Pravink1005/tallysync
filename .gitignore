@@ -1,3 +1,14 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Data, State & Backups
+data/
+.state/
+*backup*/
+*.zip
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

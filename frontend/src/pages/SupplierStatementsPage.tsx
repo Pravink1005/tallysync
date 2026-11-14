@@ -1,0 +1,749 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  FileText,
+  Building2,
+  CreditCard,
+  Hash,
+  RefreshCw,
+  IndianRupee,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  BookOpen,
+  Layers,
+  Scale,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
+  Search,
+  Check,
+  FilePlus2,
+  ExternalLink,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { api } from '../services/api';
+import type { MastersData, VendorStatementResponse, BillJourneyItem, PaymentDisbursementDetail } from '../types';
+import { formatTallyDate, formatINR } from '../utils/formatters';
+
+const getOrdinalPaymentLabel = (index: number, total: number): string => {
+  if (total === 1) return 'Payment Disbursed';
+  const names = [
+    'First Payment',
+    'Second Payment',
+    'Third Payment',
+    'Fourth Payment',
+    'Fifth Payment',
+    'Sixth Payment',
+    'Seventh Payment',
+    'Eighth Payment',
+    'Ninth Payment',
+    'Tenth Payment',
+  ];
+  return names[index] || `${index + 1}th Payment`;
+};
+
+export const SupplierStatementsPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { selectedCompany, hasPermission } = useAuth();
+  const { addToast } = useToast();
+
+  const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || 'Demo');
+  const [selectedVendor, setSelectedVendor] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'SETTLED' | 'UNPAID'>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+
+  const canViewSuppliers = hasPermission('all_suppliers');
+  const PAGE_SIZE = 10;
+
+  // Fetch available companies safely
+  const { data: companiesList = [] } = useQuery<string[]>({
+    queryKey: ['companies'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<any>('/companies');
+        if (Array.isArray(res.data)) return res.data;
+        if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
+        return [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60000,
+  });
+  const fallbackCompanies = ['Demo_new', 'Demo', 'SK LLP'];
+  const companies = Array.isArray(companiesList) && companiesList.length > 0 ? companiesList : fallbackCompanies;
+
+  // Ensure filterCompany is always valid and in sync
+  useEffect(() => {
+    if (companies.length > 0) {
+      if (!filterCompany || !companies.includes(filterCompany)) {
+        const nextComp = selectedCompany && companies.includes(selectedCompany) ? selectedCompany : companies[0];
+        setFilterCompany(nextComp);
+      }
+    }
+  }, [companies, selectedCompany, filterCompany]);
+
+  // Fetch masters to get vendor list for the chosen company
+  const { data: masters, isLoading: mastersLoading } = useQuery<MastersData>({
+    queryKey: ['masters', filterCompany],
+    queryFn: async () => {
+      if (!filterCompany) return { company: '', vendors: [], items: [], banks: [], cash_ledgers: [] };
+      const res = await api.get<MastersData>('/masters', { params: { company: filterCompany } });
+      return res.data;
+    },
+    enabled: !!filterCompany && canViewSuppliers,
+  });
+
+  // Auto-select first vendor when vendor list loads or company changes
+  useEffect(() => {
+    if (masters?.vendors && masters.vendors.length > 0) {
+      if (!selectedVendor || !masters.vendors.includes(selectedVendor)) {
+        setSelectedVendor(masters.vendors[0]);
+        setPage(1);
+      }
+    } else {
+      setSelectedVendor('');
+      setPage(1);
+    }
+  }, [masters?.vendors, filterCompany]);
+
+  const effectiveVendor = selectedVendor || (masters?.vendors && masters.vendors.length > 0 ? masters.vendors[0] : '');
+
+  // Fetch Statement with Invoice Journey for selected vendor in the chosen company
+  const {
+    data: statement,
+    isLoading: statementLoading,
+    isFetching: statementFetching,
+    refetch,
+    error: statementError,
+  } = useQuery<VendorStatementResponse>({
+    queryKey: ['vendor-statement', filterCompany, effectiveVendor],
+    queryFn: async () => {
+      if (!filterCompany || !effectiveVendor) {
+        return {
+          company: filterCompany,
+          vendor: effectiveVendor,
+          total_paid: 0,
+          total_bills: 0,
+          closing_balance: 0,
+          invoices: [],
+          unlinked_payments: [],
+          vouchers: [],
+        };
+      }
+      const res = await api.get<VendorStatementResponse>(
+        `/vendors/${encodeURIComponent(effectiveVendor)}/statement`,
+        { params: { company: filterCompany } }
+      );
+      return res.data;
+    },
+    enabled: !!filterCompany && !!effectiveVendor && canViewSuppliers,
+  });
+
+  useEffect(() => {
+    if (statementError) {
+      addToast({
+        title: 'Statement Error',
+        message: 'Failed to load supplier statement from Tally gateway.',
+        type: 'error',
+      });
+    }
+  }, [statementError, addToast]);
+
+  if (!canViewSuppliers) {
+    return (
+      <div className="p-8 text-center bg-surface border border-border rounded-xl shadow-xs">
+        <AlertCircle className="w-10 h-10 text-error mx-auto mb-3" />
+        <h2 className="text-base font-semibold text-text">Access Restricted</h2>
+        <p className="text-text-muted mt-1 text-sm">
+          Your account does not possess the <code className="font-mono text-primary font-medium">all_suppliers</code> permission required to view supplier ledgers.
+        </p>
+      </div>
+    );
+  }
+
+  const invoices = statement?.invoices || [];
+  const unlinkedPayments = statement?.unlinked_payments || [];
+  const totalPaid = statement?.total_paid || 0;
+  const totalBills = statement?.total_bills || 0;
+  const unpaidAmount = statement?.closing_balance !== undefined ? statement.closing_balance : Math.max(0, totalBills - totalPaid);
+
+  // Filter invoices by status and search query
+  const filteredInvoices = useMemo(() => {
+    return invoices.filter((inv) => {
+      // Status filter
+      if (statusFilter === 'SETTLED' && inv.status !== 'SETTLED') return false;
+      if (statusFilter === 'UNPAID' && inv.status === 'SETTLED') return false;
+
+      // Search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const vchMatch = inv.voucher_no.toLowerCase().includes(q);
+        const refMatch = (inv.bill_ref || '').toLowerCase().includes(q);
+        const descMatch = (inv.item_description || '').toLowerCase().includes(q);
+        return vchMatch || refMatch || descMatch;
+      }
+
+      return true;
+    });
+  }, [invoices, statusFilter, searchQuery]);
+
+  const settledCount = invoices.filter((i) => i.status === 'SETTLED').length;
+  const unsettledCount = invoices.filter((i) => i.status !== 'SETTLED').length;
+
+  const totalPages = Math.ceil(filteredInvoices.length / PAGE_SIZE) || 1;
+  const paginatedInvoices = filteredInvoices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const handleSettleNow = (inv: BillJourneyItem) => {
+    const billRef = inv.bill_ref || inv.voucher_no;
+    navigate(`/pay-bill?ref=${encodeURIComponent(billRef)}&vendor=${encodeURIComponent(effectiveVendor)}&amount=${inv.balance_amount}&company=${encodeURIComponent(filterCompany)}`);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
+        <div>
+          <h2 className="text-xl font-bold text-text flex items-center gap-2">
+            <FileText className="w-5 h-5 text-primary" />
+            <span>Supplier Statements &amp; Ledger Audit</span>
+          </h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            Connected invoice timeline from bill creation to payment disbursement directly verified against Tally Prime ERP.
+          </p>
+        </div>
+      </div>
+
+      {/* Top Controls Bar with Company & Supplier Filters */}
+      <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+          {/* Company Filter Selector */}
+          <div className="flex items-center gap-2 min-w-[200px]">
+            <Building2 className="w-4 h-4 text-primary shrink-0" />
+            <span className="text-xs font-bold text-text-muted whitespace-nowrap">Company:</span>
+            <select
+              value={filterCompany || companies[0] || 'Demo_new'}
+              onChange={(e) => {
+                const newComp = e.target.value;
+                setFilterCompany(newComp);
+                setSelectedVendor('');
+                setPage(1);
+              }}
+              className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-text font-bold text-xs focus:outline-none focus:border-primary cursor-pointer"
+            >
+              {companies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Supplier Dropdown */}
+          <div className="flex items-center gap-2 flex-1">
+            <span className="text-xs font-bold text-text-muted whitespace-nowrap">Supplier / Ledger:</span>
+            <select
+              value={effectiveVendor}
+              onChange={(e) => {
+                setSelectedVendor(e.target.value);
+                setPage(1);
+              }}
+              className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-text font-semibold text-xs focus:outline-none focus:border-primary cursor-pointer"
+              disabled={mastersLoading}
+            >
+              {mastersLoading ? (
+                <option value="">Loading suppliers...</option>
+              ) : masters?.vendors && masters.vendors.length > 0 ? (
+                masters.vendors.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))
+              ) : (
+                <option value="">No suppliers found in {filterCompany}</option>
+              )}
+            </select>
+          </div>
+        </div>
+
+        {/* Refresh Button */}
+        <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+          <button
+            onClick={() => refetch()}
+            disabled={statementFetching || !effectiveVendor}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-raised hover:bg-border/30 text-text border border-border rounded-lg text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${statementFetching ? 'animate-spin text-primary' : ''}`} />
+            <span>Refresh Statement</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Summary Cards with Outstanding / Unpaid Amount */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Active Supplier Card */}
+        <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Active Supplier</span>
+            <Building2 className="w-4 h-4 text-primary" />
+          </div>
+          <div className="text-sm font-bold text-text mt-1.5 truncate" title={effectiveVendor || 'None'}>
+            {effectiveVendor || 'None selected'}
+          </div>
+          <div className="text-2xs text-text-muted mt-0.5">
+            Company: <strong className="text-text">{filterCompany}</strong> • {invoices.length} Invoices Tracked
+          </div>
+        </div>
+
+        {/* Total Invoiced / Bills Card */}
+        <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Total Invoiced / Bills</span>
+            <Layers className="w-4 h-4 text-primary" />
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-primary mt-1.5 font-mono">
+            {formatINR(totalBills)}
+          </div>
+          <div className="text-2xs text-text-muted mt-0.5">Gross purchase liability recorded</div>
+        </div>
+
+        {/* Total Disbursed / Paid Card */}
+        <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Total Disbursed / Paid</span>
+            <IndianRupee className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-emerald-400 mt-1.5 font-mono">
+            {formatINR(totalPaid)}
+          </div>
+          <div className="text-2xs text-text-muted mt-0.5">All settlement vouchers in Tally</div>
+        </div>
+
+        {/* Outstanding / Unpaid Amount Card */}
+        <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Unpaid Amount (Balance)</span>
+            <Scale className={`w-4 h-4 ${unpaidAmount > 0.01 ? 'text-rose-500' : 'text-emerald-400'}`} />
+          </div>
+          <div
+            className={`text-lg sm:text-xl font-extrabold mt-1.5 font-mono ${
+              unpaidAmount > 0.01 ? 'text-rose-500' : 'text-emerald-400'
+            }`}
+          >
+            {formatINR(unpaidAmount)}
+          </div>
+          <div className="text-2xs text-text-muted mt-0.5">
+            {unpaidAmount > 0.01 ? 'Pending payable liability in Tally' : 'Account fully settled'}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Container: Connected Invoice Journey & Settlement Timeline */}
+      <div className="bg-surface border border-border rounded-xl shadow-xs overflow-hidden">
+        {/* Timeline Header & Filter Controls Bar */}
+        <div className="p-4 border-b border-border bg-surface-raised flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-primary" />
+              <h3 className="font-bold text-text text-sm">Invoice Lifecycle &amp; Settlement Timeline</h3>
+            </div>
+            <p className="text-2xs text-text-muted mt-0.5">
+              Connected story for every single invoice from creation date to exact settlement payment voucher.
+            </p>
+          </div>
+
+          {/* Status Tabs and Search Input */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {/* Status Filter Buttons */}
+            <div className="flex items-center bg-surface border border-border rounded-lg p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  statusFilter === 'ALL'
+                    ? 'bg-primary text-white shadow-2xs'
+                    : 'text-text-muted hover:text-text'
+                }`}
+              >
+                All ({invoices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('SETTLED');
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  statusFilter === 'SETTLED'
+                    ? 'bg-emerald-500 text-white shadow-2xs'
+                    : 'text-text-muted hover:text-emerald-400'
+                }`}
+              >
+                Settled ({settledCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('UNPAID');
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  statusFilter === 'UNPAID'
+                    ? 'bg-rose-500 text-white shadow-2xs'
+                    : 'text-text-muted hover:text-rose-400'
+                }`}
+              >
+                Pending ({unsettledCount})
+              </button>
+            </div>
+
+            {/* Quick Search Box */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search invoice or item..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                className="pl-8 pr-3 py-1 bg-surface border border-border rounded-lg text-xs text-text focus:outline-none focus:border-primary w-full sm:w-48"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Timeline Body */}
+        {statementLoading ? (
+          <div className="p-12 text-center text-text-muted text-xs space-y-2">
+            <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
+            <div>Fetching invoice lifecycle and settlement audit from Tally Prime...</div>
+          </div>
+        ) : filteredInvoices.length === 0 ? (
+          <div className="p-12 text-center text-text-muted text-sm space-y-1">
+            <AlertCircle className="w-8 h-8 text-text-muted mx-auto mb-2 opacity-60" />
+            <p className="font-bold text-text">No invoices found matching criteria.</p>
+            <p className="text-xs text-text-muted">
+              {searchQuery
+                ? `No invoices match search term "${searchQuery}".`
+                : `Invoices entered in ${filterCompany} for ${effectiveVendor} will appear here.`}
+            </p>
+          </div>
+        ) : (
+          <div className="p-4 space-y-4">
+            {paginatedInvoices.map((inv) => {
+              const isSettled = inv.status === 'SETTLED';
+              const isPartial = inv.status === 'PARTIALLY_PAID';
+              const isUnpaid = inv.status === 'UNPAID';
+
+              return (
+                <div
+                  key={inv.bill_id}
+                  className="bg-surface-raised border border-border rounded-xl p-4 transition-all hover:border-primary/40 shadow-xs space-y-3.5"
+                >
+                  {/* Top Bar of Invoice Card */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-border/70 gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                        <FilePlus2 className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-sm text-text">
+                            Bill #{inv.bill_ref || inv.voucher_no}
+                          </span>
+                          <span className="text-2xs font-mono text-text-muted bg-surface px-1.5 py-0.5 rounded border border-border">
+                            Voucher: {inv.voucher_type} #{inv.voucher_no}
+                          </span>
+                        </div>
+                        <span className="text-xs text-text-muted block mt-0.5">
+                          {inv.item_description || 'Goods / Services'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Status Badge */}
+                    <div className="flex items-center gap-2 self-start sm:self-auto">
+                      {isSettled && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            SETTLED
+                            {inv.settlement_days !== null && inv.settlement_days !== undefined
+                              ? ` (Cleared in ${inv.settlement_days} day${inv.settlement_days === 1 ? '' : 's'})`
+                              : ''}
+                          </span>
+                        </span>
+                      )}
+
+                      {isPartial && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>PARTIALLY PAID • Bal: {formatINR(inv.balance_amount)}</span>
+                        </span>
+                      )}
+
+                      {isUnpaid && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          <span>PENDING PAYMENT • Due: {formatINR(inv.balance_amount)}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Connected Journey Track (Visual Steps) */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center pt-1">
+                    {/* Step 1: Bill Added */}
+                    <div className="md:col-span-5 bg-surface border border-border rounded-lg p-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-2xs font-bold text-text-muted uppercase tracking-wider">
+                        <span className="flex items-center gap-1 text-primary">
+                          <span className="w-2 h-2 rounded-full bg-primary" />
+                          1. Bill Added (Invoiced)
+                        </span>
+                        <span className="font-mono text-text">{formatTallyDate(inv.bill_date)}</span>
+                      </div>
+                      <div className="text-sm font-extrabold text-primary font-mono pt-0.5">
+                        +{formatINR(inv.bill_amount)}
+                      </div>
+                      <div className="text-2xs text-text-muted space-y-0.5 pt-1 border-t border-border/50">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-text">
+                            Bill Number:{' '}
+                            <strong className="font-mono text-primary font-bold">
+                              {inv.bill_ref || inv.voucher_no}
+                            </strong>
+                          </span>
+                          <span className="truncate max-w-[150px]">{inv.item_description}</span>
+                        </div>
+                        <div className="text-3xs text-text-muted">
+                          Tally Voucher: {inv.voucher_type} #{inv.voucher_no}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Connecting Transition Indicator */}
+                    <div className="md:col-span-2 flex flex-col items-center justify-center py-1 md:py-0">
+                      <div className="flex items-center gap-1 text-text-muted text-xs font-bold">
+                        <span className="hidden md:inline-block w-6 h-[1.5px] bg-border" />
+                        <ArrowRight className="w-4 h-4 text-primary shrink-0" />
+                        <span className="hidden md:inline-block w-6 h-[1.5px] bg-border" />
+                      </div>
+                      <span className="text-3xs text-text-muted mt-0.5">
+                        {isSettled ? 'Disbursed' : isPartial ? 'Partial' : 'Awaiting'}
+                      </span>
+                    </div>
+
+                    {/* Step 2: Payment Settlement Voucher(s) */}
+                    <div className="md:col-span-5 bg-surface border border-border rounded-lg p-3 space-y-2">
+                      {inv.payments && inv.payments.length > 0 ? (
+                        <>
+                          <div className="flex items-center justify-between text-2xs font-bold text-text-muted uppercase tracking-wider">
+                            <span className="flex items-center gap-1 text-emerald-400">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                              <span>2. Payment Settlement ({inv.payments.length} {inv.payments.length === 1 ? 'Voucher' : 'Vouchers'})</span>
+                            </span>
+                            <span className="font-mono text-emerald-400 font-bold">
+                              Total: -{formatINR(inv.paid_amount)}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1.5 pt-0.5">
+                            {inv.payments.map((p, pIdx) => {
+                              const paymentLabel = getOrdinalPaymentLabel(pIdx, inv.payments.length);
+                              return (
+                                <div
+                                  key={`${p.voucher_no}-${pIdx}`}
+                                  className="p-2 bg-surface-raised rounded-md border border-border text-2xs space-y-1"
+                                >
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-bold flex items-center gap-1.5">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                      <span className="text-text font-bold">{paymentLabel}</span>
+                                      <span className="font-mono text-text-muted text-3xs font-normal">
+                                        (Vch #{p.voucher_no})
+                                      </span>
+                                    </span>
+                                    <span className="font-mono font-extrabold text-emerald-400 text-xs">
+                                      -{formatINR(p.amount)}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between text-3xs text-text-muted pt-0.5 border-t border-border/50">
+                                    <span
+                                      className="truncate max-w-[210px]"
+                                      title={p.narration || p.bank_account || p.instrument}
+                                    >
+                                      {p.bank_account && p.bank_account !== 'Bank Ledger'
+                                        ? p.bank_account
+                                        : p.instrument}
+                                      {p.reference ? ` • Ref: ${p.reference}` : ''}
+                                    </span>
+                                    <span className="font-mono text-text-muted font-medium">
+                                      {formatTallyDate(p.date)}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="py-1">
+                          <div className="flex items-center justify-between text-2xs font-bold text-text-muted uppercase tracking-wider">
+                            <span className="flex items-center gap-1 text-rose-400">
+                              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                              2. Awaiting Settlement
+                            </span>
+                            <span className="text-rose-400 font-mono">Pending</span>
+                          </div>
+
+                          <div className="text-sm font-extrabold text-rose-400 font-mono pt-1">
+                            Due: {formatINR(inv.balance_amount)}
+                          </div>
+
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSettleNow(inv)}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-hover text-white rounded-md text-xs font-bold transition-all shadow-xs cursor-pointer"
+                            >
+                              <IndianRupee className="w-3.5 h-3.5" />
+                              <span>Settle Bill Now</span>
+                              <ExternalLink className="w-3 h-3 opacity-80" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Bottom Audit Metric Bar */}
+                  <div className="pt-2.5 border-t border-border/70 flex flex-wrap items-center justify-between text-2xs text-text-muted gap-2">
+                    <div className="flex items-center gap-3">
+                      <span>
+                        Invoiced: <strong className="font-mono text-text">{formatINR(inv.bill_amount)}</strong>
+                      </span>
+                      <span>•</span>
+                      <span>
+                        Disbursed: <strong className="font-mono text-emerald-400">{formatINR(inv.paid_amount)}</strong>
+                      </span>
+                      <span>•</span>
+                      <span>
+                        Outstanding Balance:{' '}
+                        <strong
+                          className={`font-mono ${inv.balance_amount > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}
+                        >
+                          {formatINR(inv.balance_amount)}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-text-muted">
+                      <ShieldCheck className="w-3.5 h-3.5 text-primary" />
+                      <span>Direct Tally Prime Audit Entry</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Numbered Pagination Bar: Only displayed when more than 1 page exists */}
+        {filteredInvoices.length > 0 && totalPages > 1 && (
+          <div className="p-3 border-t border-border bg-surface-raised flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-text-muted">
+            <div>
+              Showing <strong className="text-text">{(page - 1) * PAGE_SIZE + 1}</strong> -{' '}
+              <strong className="text-text">{Math.min(page * PAGE_SIZE, filteredInvoices.length)}</strong> of{' '}
+              <strong className="text-text">{filteredInvoices.length}</strong> invoices ({PAGE_SIZE} per page)
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 transition-colors cursor-pointer"
+                title="Previous Page"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
+                <button
+                  key={pNum}
+                  onClick={() => setPage(pNum)}
+                  className={`min-w-7 h-7 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    pNum === page
+                      ? 'bg-primary text-white shadow-xs'
+                      : 'border border-border bg-surface hover:bg-surface-raised text-text'
+                  }`}
+                >
+                  {pNum}
+                </button>
+              ))}
+
+              <button
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 transition-colors cursor-pointer"
+                title="Next Page"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Section: Direct / Advance Payments (Unlinked to specific single bill) */}
+        {unlinkedPayments.length > 0 && (
+          <div className="p-4 border-t border-border bg-surface/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-bold text-text flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-primary" />
+                  <span>On-Account &amp; Advance Disbursements ({unlinkedPayments.length})</span>
+                </h4>
+                <p className="text-3xs text-text-muted mt-0.5">
+                  Direct disbursements or advances recorded without a specific invoice allocation in Tally.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {unlinkedPayments.map((p, idx) => (
+                <div
+                  key={`${p.voucher_no}-${idx}`}
+                  className="bg-surface border border-border rounded-lg p-2.5 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-text">Payment #{p.voucher_no}</span>
+                    <span className="font-mono text-emerald-400 font-bold">-{formatINR(p.amount)}</span>
+                  </div>
+                  <div className="text-2xs text-text-muted flex items-center justify-between">
+                    <span>{formatTallyDate(p.date)}</span>
+                    <span className="truncate max-w-[150px]">{p.bank_account || p.instrument}</span>
+                  </div>
+                  {p.reference && (
+                    <div className="text-3xs font-mono text-primary truncate">
+                      Ref: {p.reference}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

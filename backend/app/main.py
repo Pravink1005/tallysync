@@ -1,0 +1,120 @@
+"""FastAPI application entrypoint for TallyFlow Enterprise."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+import sys
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from backend.app.config import settings
+from backend.app.routers import (
+    health,
+    auth,
+    companies,
+    masters,
+    bills,
+    payments,
+    vendors,
+    audit,
+    users,
+)
+
+# Configure logging
+logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL, logging.INFO))
+logger = logging.getLogger("tallyflow_api")
+
+app = FastAPI(
+    title="TallyFlow Enterprise API",
+    description="Statutory MCA-Compliant ERP Automation Gateway for Tally Prime Port 9000",
+    version="2.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
+)
+
+# Restrictive CORS Configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+# Exception handler to prevent stack traces leaking to clients (Ground Rule 8)
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.exception(f"Unhandled error processing request: {request.method} {request.url}")
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An internal server error occurred. Please contact system support."},
+    )
+
+
+# Register API Routers
+app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(companies.router)
+app.include_router(masters.router)
+app.include_router(bills.router)
+app.include_router(payments.router)
+app.include_router(vendors.router)
+app.include_router(audit.router)
+app.include_router(users.router)
+
+
+# ------------------------------------------------------------------------------
+# Production SPA Serving: Serve Compiled React App from frontend/dist
+# ------------------------------------------------------------------------------
+FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+
+NO_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+    "Clear-Site-Data": '"cache"',
+}
+
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon():
+        fav = FRONTEND_DIST / "favicon.svg"
+        if fav.exists():
+            return FileResponse(fav)
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+    @app.get("/", include_in_schema=False)
+    def serve_index():
+        return FileResponse(FRONTEND_DIST / "index.html", headers=NO_CACHE_HEADERS)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        # Do not catch API or Swagger documentation routes
+        if full_path.startswith("api/") or full_path in ("docs", "redoc", "openapi.json"):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        target_file = FRONTEND_DIST / full_path
+        if full_path and target_file.is_file():
+            return FileResponse(target_file)
+        return FileResponse(FRONTEND_DIST / "index.html", headers=NO_CACHE_HEADERS)
+else:
+    @app.get("/")
+    def root():
+        return {
+            "name": "TallyFlow Enterprise API",
+            "version": "2.0.0",
+            "docs": "/docs",
+            "status": "active",
+        }

@@ -1,0 +1,329 @@
+"""Thread-safe gateway for Tally Prime Port 9000 XML communication and state synchronization."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from fastapi import HTTPException, status
+from pathlib import Path
+import sys
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from backend.app.config import settings
+from src.audit_service import log_activity
+from src.tally_service import (
+    check_tally_online,
+    get_open_companies,
+    get_master_ledgers,
+    get_all_unpaid_bills,
+    get_all_unpaid_bills_multicompany,
+    post_single_bill,
+    update_bill_record,
+    delete_bill_record,
+    post_single_payment,
+    ensure_master_ledger,
+    get_vendor_statement,
+    append_bill_to_excel,
+    append_payment_to_excel,
+)
+
+# Global re-entrant lock to serialize all writes to Tally Prime & local JSON files
+_tally_write_lock = threading.RLock()
+
+# In-memory read cache with TTL: {cache_key: (timestamp, data)}
+_read_cache: Dict[str, Tuple[float, Any]] = {}
+CACHE_TTL_SECONDS = 5.0
+
+
+def is_tally_reachable() -> bool:
+    """Verify if Tally Prime is running and responding on Port 9000."""
+    try:
+        return check_tally_online(host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+    except Exception:
+        return False
+
+
+def ensure_tally_online() -> None:
+    """Raise 503 Service Unavailable if Tally Prime is offline."""
+    if not is_tally_reachable():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Tally Prime ERP is currently offline or unreachable on {settings.TALLY_HOST}:{settings.TALLY_PORT}. Please ensure Tally Prime is running with Port 9000 server enabled.",
+        )
+
+
+def execute_tally_write(func: Callable[..., Any], *args, **kwargs) -> Any:
+    """Execute a write transaction to Tally Prime under the serialization lock."""
+    ensure_tally_online()
+    with _tally_write_lock:
+        # Invalidate read cache on any write
+        _read_cache.clear()
+        try:
+            return func(*args, **kwargs)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Tally Prime transaction failed: {str(e)}",
+            )
+
+
+def execute_cached_read(cache_key: str, func: Callable[..., Any], ttl: float = CACHE_TTL_SECONDS, *args, **kwargs) -> Any:
+    """Fetch read data with TTL caching to avoid overwhelming Tally's single-threaded XML engine."""
+    now = time.time()
+    if cache_key in _read_cache:
+        cached_time, cached_val = _read_cache[cache_key]
+        if (now - cached_time) < ttl:
+            return cached_val
+
+    ensure_tally_online()
+    data = func(*args, **kwargs)
+    _read_cache[cache_key] = (now, data)
+    return data
+
+
+# Gateway Facade Methods
+def fetch_open_companies() -> List[str]:
+    return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+
+
+def fetch_masters(company: str) -> Dict[str, Any]:
+    return execute_cached_read(f"masters_{company}", get_master_ledgers, ttl=10.0, company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+
+
+def fetch_unpaid_bills(companies: List[str]) -> List[Dict[str, Any]]:
+    comps_tuple = tuple(sorted(companies))
+    return execute_cached_read(f"unpaid_bills_{comps_tuple}", get_all_unpaid_bills_multicompany, ttl=5.0, companies=companies, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+
+
+def create_bill_transaction(
+    company: str,
+    vendor: str,
+    ref: str,
+    date: str,
+    amount: float,
+    item: str,
+    username: str,
+    role: str = "admin",
+) -> Tuple[bool, str]:
+    def _call():
+        res = post_single_bill(
+            company=company,
+            date_str=date,
+            vendor_name=vendor,
+            vendor_group="Sundry Creditors",
+            item_name=item,
+            item_group="Fixed Assets",
+            amount=amount,
+            invoice_no=ref,
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        success = bool(res.get("success"))
+        msg = res.get("message") or ("Bill posted successfully" if success else "Failed to post bill")
+        if success:
+            log_activity(
+                username=username,
+                role=role,
+                action="BILL_CREATE",
+                company=company,
+                target_ref=ref or res.get("reference", "N/A"),
+                new_values={
+                    "vendor": vendor,
+                    "ref": ref or res.get("reference", "N/A"),
+                    "amount": float(amount),
+                    "item": item,
+                    "date": date,
+                },
+                diff_summary=f"Created Bill #{ref} for Rs. {float(amount):,.2f} ({vendor})",
+            )
+            append_bill_to_excel(
+                date_val=date,
+                item_name=item,
+                vendor_name=vendor,
+                amount=amount,
+                company=company,
+            )
+        return success, msg
+    return execute_tally_write(_call)
+
+
+def update_bill_transaction(
+    company: str,
+    orig_ref: str,
+    vendor: str,
+    date: str,
+    amount: float,
+    item: str,
+    username: str,
+    role: str = "admin",
+) -> Tuple[bool, str]:
+    def _call():
+        unpaid = get_all_unpaid_bills(company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+        matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == orig_ref.strip().lower()]
+        old_vch_date = matched[0].get("date", "") if matched else ""
+        old_vch_no = matched[0].get("voucher_no", orig_ref) if matched else orig_ref
+        old_amount = matched[0].get("amount", 0.0) if matched else 0.0
+        old_vendor = matched[0].get("vendor", "") if matched else ""
+        old_item = matched[0].get("item", "") if matched else ""
+
+        success, msg = update_bill_record(
+            company=company,
+            old_bill_ref=orig_ref,
+            old_vch_date=old_vch_date,
+            old_vch_no=old_vch_no,
+            new_vendor=vendor,
+            new_item=item,
+            new_category="Purchase Accounts",
+            new_amount=amount,
+            new_date=date,
+            new_bill_ref=orig_ref,
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        if success:
+            log_activity(
+                username=username,
+                role=role,
+                action="BILL_EDIT",
+                company=company,
+                target_ref=orig_ref,
+                old_values={"vendor": old_vendor, "amount": old_amount, "item": old_item, "date": old_vch_date},
+                new_values={"vendor": vendor, "amount": amount, "item": item, "date": date},
+                diff_summary=f"Updated Bill #{orig_ref}: {msg}",
+            )
+        return success, msg
+    return execute_tally_write(_call)
+
+
+def delete_bill_transaction(
+    company: str,
+    ref: str,
+    reason: str,
+    username: str,
+    role: str = "admin",
+) -> Tuple[bool, str]:
+    def _call():
+        unpaid = get_all_unpaid_bills(company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+        matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == ref.strip().lower()]
+        vch_date = matched[0].get("date", "") if matched else ""
+        vch_no = matched[0].get("voucher_no", ref) if matched else ref
+        amt = matched[0].get("amount", 0.0) if matched else 0.0
+        vendor = matched[0].get("vendor", "") if matched else ""
+
+        success, msg = delete_bill_record(
+            company=company,
+            bill_ref=ref,
+            vch_date=vch_date,
+            vch_no=vch_no,
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        if success:
+            log_activity(
+                username=username,
+                role=role,
+                action="BILL_DELETE",
+                company=company,
+                target_ref=ref,
+                old_values={"vendor": vendor, "amount": amt, "ref": ref, "date": vch_date},
+                diff_summary=f"Permanently deleted Bill #{ref} for Rs. {amt:,.2f} ({reason or 'N/A'})",
+            )
+        return success, msg
+    return execute_tally_write(_call)
+
+
+def create_payment_transaction(
+    company: str,
+    ref: str,
+    vendor: str,
+    payment_mode: str,
+    payment_date: str,
+    amount: float,
+    bank_account: Optional[str],
+    instrument_ref: Optional[str],
+    username: str,
+    role: str = "customer",
+) -> Tuple[bool, str, Dict[str, Any]]:
+    def _call():
+        clean_mode = "Cash" if "Cash" in payment_mode else ("UPI" if "UPI" in payment_mode else ("Cheque" if "Cheque" in payment_mode else "Net Banking"))
+        account_ledger = "Cash" if clean_mode == "Cash" else (bank_account or "Bank Accounts")
+        res = post_single_payment(
+            company=company,
+            date_str=payment_date,
+            vendor_name=vendor,
+            amount=amount,
+            payment_mode=clean_mode,
+            bank_or_cash_ledger=account_ledger,
+            cheque_no=instrument_ref or "",
+            cheque_date_str=payment_date,
+            linked_bill_ref=ref,
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        success = bool(res.get("success"))
+        msg = res.get("message") or ("Payment recorded successfully" if success else "Failed to record payment")
+        if success:
+            adv_part = float(res.get("advance_amount") or 0.0)
+            cleared_part = float(res.get("bill_cleared_amount") or amount)
+            diff_msg = f"Paid Rs. {float(amount):,.2f} to {vendor} ({clean_mode}) [Bill #{ref or 'General'}]"
+            if adv_part > 0:
+                diff_msg = f"Smart Split Payment: Rs. {cleared_part:,.2f} cleared against Bill #{ref} + Rs. {adv_part:,.2f} Advance to {vendor}"
+
+            log_activity(
+                username=username,
+                role=role,
+                action="PAYMENT_RECORDED",
+                company=company,
+                target_ref=ref or res.get("voucher_no", "N/A"),
+                new_values={
+                    "vendor": vendor,
+                    "amount": float(amount),
+                    "mode": clean_mode,
+                    "account": account_ledger,
+                    "cleared_amount": cleared_part,
+                    "advance_amount": adv_part,
+                    "cheque_no": instrument_ref or "",
+                },
+                diff_summary=diff_msg,
+            )
+            append_payment_to_excel(
+                date_val=payment_date,
+                vendor_name=vendor,
+                bank_or_cash=account_ledger,
+                amount=amount,
+                company=company,
+            )
+        return success, msg, res
+    return execute_tally_write(_call)
+
+
+def create_bank_ledger_transaction(company: str, bank_name: str, username: str, role: str = "admin") -> bool:
+    def _call():
+        res = ensure_master_ledger(
+            company=company,
+            ledger_name=bank_name,
+            parent_group="Bank Accounts",
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        success = bool(res.get("success") or res.get("errors") == 0)
+        return success
+    return execute_tally_write(_call)
+
+
+def fetch_vendor_statement(company: str, vendor: str) -> Dict[str, Any]:
+    return execute_cached_read(
+        f"statement_{company}_{vendor}",
+        get_vendor_statement,
+        ttl=10.0,
+        company=company,
+        vendor_name=vendor,
+        host=settings.TALLY_HOST,
+        port=settings.TALLY_PORT,
+    )

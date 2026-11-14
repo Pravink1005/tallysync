@@ -12,8 +12,12 @@ import xml.etree.ElementTree as ET
 import re
 from pathlib import Path
 
-user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+try:
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+except (AttributeError, ValueError):
+    user32 = None
+    kernel32 = None
 
 INDIAN_STATES = [
     "Andaman and Nicobar Islands",
@@ -121,6 +125,9 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
     Automates Tally Prime to create a new company database natively.
     Returns (success: bool, message: str).
     """
+    if user32 is None or kernel32 is None:
+        return False, "Tally RPA is only supported on Windows operating systems."
+
     if not company_name or not company_name.strip():
         return False, "Company Name cannot be empty."
 
@@ -290,6 +297,9 @@ def sync_tally_ini_companies(ini_path=None) -> list[str]:
 
 def load_company_via_rpa(company_name: str) -> tuple[bool, str]:
     """Automates Tally Prime to open/load an existing company into memory via Alt + F3."""
+    if user32 is None or kernel32 is None:
+        return False, "Tally RPA is only supported on Windows operating systems."
+
     if not company_name or not company_name.strip():
         return False, "Company Name cannot be empty."
 

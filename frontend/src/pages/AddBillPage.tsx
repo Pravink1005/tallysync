@@ -1,0 +1,680 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  FilePlus2,
+  CheckCircle2,
+  X,
+  Building2,
+  Calendar,
+  Hash,
+  Package,
+  User,
+  AlertCircle,
+  FileText,
+  Clock,
+  Sparkles,
+  ChevronDown,
+  Check,
+  ArrowRight,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import api from '../services/api';
+import { MastersData, PagedBillsResponse } from '../types';
+
+interface SimpleAutocompleteProps {
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+  options: string[];
+  placeholder: string;
+  icon?: React.ReactNode;
+  required?: boolean;
+}
+
+const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+  icon,
+  required = false,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const matches = options.filter((opt) =>
+    opt.toLowerCase().includes(value.toLowerCase().trim())
+  );
+
+  const isExisting = options.some(
+    (opt) => opt.toLowerCase() === value.trim().toLowerCase()
+  );
+
+  return (
+    <div className="relative space-y-1" ref={containerRef}>
+      <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">
+        {label} {required && <span className="text-error">*</span>}
+      </label>
+
+      <div className="relative flex items-center">
+        {icon && (
+          <div className="absolute left-3 text-text-muted pointer-events-none">
+            {icon}
+          </div>
+        )}
+
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          placeholder={placeholder}
+          required={required}
+          className={`w-full bg-background border border-border text-text text-xs rounded py-2.5 focus:outline-none focus:border-primary transition-colors ${
+            icon ? 'pl-9 pr-8' : 'px-3 pr-8'
+          }`}
+        />
+
+        <div className="absolute right-2 flex items-center gap-1">
+          {value && (
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                setIsOpen(false);
+              }}
+              className="p-1 text-text-muted hover:text-text rounded-full transition-colors"
+              title="Clear text"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            className="p-1 text-text-muted hover:text-text transition-colors"
+            title="Toggle suggestions"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                isOpen ? 'rotate-180 text-primary' : ''
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Helpful Status Tag */}
+      <div className="flex items-center justify-between text-2xs min-h-[16px]">
+        {value.trim() && isExisting && (
+          <span className="text-success flex items-center gap-1 font-medium">
+            <Check className="w-3 h-3" /> Existing in Tally Prime
+          </span>
+        )}
+        {value.trim() && !isExisting && (
+          <span className="text-primary flex items-center gap-1 font-medium">
+            <Sparkles className="w-3 h-3 text-accent" /> New Ledger (will auto-provision in Tally)
+          </span>
+        )}
+      </div>
+
+      {/* Autocomplete Suggestions Popup */}
+      {isOpen && matches.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-40 bg-surface border border-border rounded-lg shadow-xl max-h-48 overflow-y-auto">
+          <div className="px-3 py-1.5 bg-surface-raised border-b border-border text-2xs text-text-muted font-semibold flex justify-between">
+            <span>Matching Tally Ledgers ({matches.length})</span>
+            <span className="text-primary-light">Click to select or keep typing</span>
+          </div>
+          {matches.map((item) => (
+            <div
+              key={item}
+              onMouseDown={() => {
+                onChange(item);
+                setIsOpen(false);
+              }}
+              className="px-3 py-2 text-xs text-text hover:bg-surface-raised cursor-pointer flex items-center justify-between transition-colors"
+            >
+              <span>{item}</span>
+              {item.toLowerCase() === value.trim().toLowerCase() && (
+                <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const AddBillPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const { selectedCompany, setSelectedCompany } = useAuth();
+  const { error, success } = useToast();
+
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  // Form states
+  const [vendor, setVendor] = useState('');
+  const [ref, setRef] = useState('');
+  const [item, setItem] = useState('');
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(todayStr);
+
+  const [touched, setTouched] = useState({
+    vendor: false,
+    ref: false,
+    item: false,
+    amount: false,
+  });
+
+  // Success dialog state
+  const [savedBillInfo, setSavedBillInfo] = useState<{
+    vendor: string;
+    ref: string;
+    item: string;
+    amount: number;
+    company: string;
+  } | null>(null);
+
+  // Fetch loaded companies for selection
+  const { data: companiesData } = useQuery({
+    queryKey: ['companies'],
+    queryFn: async () => {
+      const res = await api.get<{ companies: string[] }>('/companies');
+      return res.data.companies;
+    },
+    staleTime: 30000,
+  });
+  const companies = companiesData || [selectedCompany];
+
+  // Fetch masters for selected company
+  const { data: masters } = useQuery<MastersData>({
+    queryKey: ['masters', selectedCompany],
+    queryFn: async () => {
+      const res = await api.get<MastersData>(
+        `/masters?company=${encodeURIComponent(selectedCompany)}`
+      );
+      return res.data;
+    },
+    staleTime: 15000,
+  });
+
+  // Fetch recent bills in this company for right-hand panel
+  const { data: recentBillsData } = useQuery<PagedBillsResponse>({
+    queryKey: ['unpaid_bills', selectedCompany, 1, 5],
+    queryFn: async () => {
+      const res = await api.get<PagedBillsResponse>(
+        `/bills/unpaid?company=${encodeURIComponent(selectedCompany)}&page=1&page_size=5`
+      );
+      return res.data;
+    },
+    staleTime: 15000,
+  });
+
+  const createBillMutation = useMutation({
+    mutationFn: async () => {
+      const numAmount = parseFloat(amount);
+      return api.post('/bills', {
+        company: selectedCompany,
+        vendor: vendor.trim(),
+        ref: ref.trim(),
+        item: item.trim(),
+        amount: numAmount,
+        date,
+      });
+    },
+    onSuccess: () => {
+      setSavedBillInfo({
+        vendor: vendor.trim(),
+        ref: ref.trim(),
+        item: item.trim(),
+        amount: parseFloat(amount),
+        company: selectedCompany,
+      });
+      queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
+      queryClient.invalidateQueries({ queryKey: ['masters'] });
+      // Reset form
+      setVendor('');
+      setRef('');
+      setItem('');
+      setAmount('');
+      setDate(todayStr);
+      setTouched({ vendor: false, ref: false, item: false, amount: false });
+      success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.detail || 'Failed to post bill to Tally Prime.';
+      error('Posting Failed', msg);
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched({ vendor: true, ref: true, item: true, amount: true });
+
+    if (!selectedCompany) {
+      error('Company Required', 'Please select a target company.');
+      return;
+    }
+    if (!vendor.trim()) {
+      error('Supplier Required', 'Please enter a Supplier / Vendor Name.');
+      return;
+    }
+    if (!ref.trim()) {
+      error('Invoice Required', 'Bill / Invoice Number cannot be empty.');
+      return;
+    }
+    if (!item.trim() || item.trim().length < 2) {
+      error('Item Required', 'Product or Expense Item must be at least 2 characters.');
+      return;
+    }
+    const numAmt = parseFloat(amount);
+    if (isNaN(numAmt) || numAmt <= 0) {
+      error('Invalid Amount', 'Please enter a valid bill amount greater than ₹0.');
+      return;
+    }
+
+    createBillMutation.mutate();
+  };
+
+  const parsedAmount = parseFloat(amount) || 0;
+
+  return (
+    <div className="w-full space-y-6">
+      {/* Page Title & Status */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-text flex items-center gap-2">
+            <FilePlus2 className="w-5 h-5 text-primary" />
+            <span>Create Purchase Bill &amp; Expense Entry</span>
+          </h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            Record a supplier invoice or expense directly into Tally Prime ERP.
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-surface rounded-lg border border-border text-xs font-semibold text-text shadow-xs">
+          <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
+          <span>Tally Prime Gateway Active</span>
+        </div>
+      </div>
+
+      {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
+        {/* Left Column (7/12): Bill Entry Form */}
+        <div className="xl:col-span-7 space-y-5">
+          {/* Target Company Selector Bar */}
+          <div className="bg-surface border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-2xs font-bold uppercase tracking-wider text-text-muted">
+                  Target Company Books *
+                </div>
+                <div className="flex items-center gap-2 mt-1">
+                  <select
+                    value={selectedCompany}
+                    onChange={(e) => setSelectedCompany(e.target.value)}
+                    className="bg-background border border-border text-text font-bold text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-primary transition-colors cursor-pointer"
+                  >
+                    {companies.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30">
+                    Active
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="text-2xs text-text-muted sm:text-right">
+              Posting purchase vouchers to <strong className="text-text">{selectedCompany}</strong>.
+            </div>
+          </div>
+
+          {/* Form Card */}
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-6">
+            <form onSubmit={handleSubmit} className="space-y-5">
+              {/* Supplier / Vendor Name */}
+              <div>
+                <SimpleAutocomplete
+                  label="Supplier / Vendor Name"
+                  value={vendor}
+                  onChange={(val) => setVendor(val)}
+                  options={masters?.vendors || []}
+                  placeholder="Type or select supplier name (e.g. Arun, Blue Star, Pravin)"
+                  icon={<User className="w-4 h-4" />}
+                  required
+                />
+                {touched.vendor && !vendor.trim() && (
+                  <p className="text-2xs text-error flex items-center gap-1 mt-1">
+                    <AlertCircle className="w-3 h-3" /> Supplier / Vendor Name is required.
+                  </p>
+                )}
+              </div>
+
+              {/* Row: Invoice Ref & Bill Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Bill / Invoice Number (MANDATORY) */}
+                <div>
+                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                    Bill / Invoice Number <span className="text-error">*</span>
+                  </label>
+                  <div className="relative">
+                    <Hash className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      value={ref}
+                      onChange={(e) => setRef(e.target.value)}
+                      onBlur={() => setTouched((p) => ({ ...p, ref: true }))}
+                      placeholder="e.g. INV-2026-001"
+                      className={`w-full bg-background border text-text text-xs rounded py-2.5 pl-8 pr-3 focus:outline-none transition-colors ${
+                        touched.ref && !ref.trim()
+                          ? 'border-error focus:border-error'
+                          : 'border-border focus:border-primary'
+                      }`}
+                    />
+                  </div>
+                  {touched.ref && !ref.trim() ? (
+                    <span className="text-2xs text-error font-semibold mt-1 block">
+                      Invoice number is required.
+                    </span>
+                  ) : (
+                    <span className="text-2xs text-text-muted mt-1 block">
+                      Supplier invoice number for tracking.
+                    </span>
+                  )}
+                </div>
+
+                {/* Bill Date with Calendar Picker on Click */}
+                <div>
+                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                    Bill Date <span className="text-error">*</span>
+                  </label>
+                  <div
+                    className="relative cursor-pointer"
+                    onClick={(e) => {
+                      const input = e.currentTarget.querySelector('input');
+                      try {
+                        input?.showPicker();
+                      } catch {
+                        input?.focus();
+                      }
+                    }}
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-primary absolute left-2.5 top-3 pointer-events-none" />
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      onClick={(e) => {
+                        try {
+                          e.currentTarget.showPicker();
+                        } catch {
+                          // Fallback
+                        }
+                      }}
+                      className="w-full bg-background border border-border text-text text-xs rounded py-2.5 pl-8 pr-3 focus:outline-none focus:border-primary transition-colors cursor-pointer"
+                      title="Click anywhere to open calendar"
+                    />
+                  </div>
+                  <span className="text-2xs text-text-muted mt-1 block">
+                    Click to choose invoice date.
+                  </span>
+                </div>
+              </div>
+
+              {/* Row: Product / Expense Item & Amount */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Product / Expense Item */}
+                <div>
+                  <SimpleAutocomplete
+                    label="Product / Expense Item"
+                    value={item}
+                    onChange={(val) => setItem(val)}
+                    options={masters?.items || []}
+                    placeholder="Type or select product/expense item (e.g. Laptop, Supplies)"
+                    icon={<Package className="w-4 h-4" />}
+                    required
+                  />
+                  {touched.item && (!item.trim() || item.trim().length < 2) && (
+                    <p className="text-2xs text-error flex items-center gap-1 mt-1">
+                      <AlertCircle className="w-3 h-3" /> Item must be at least 2 characters.
+                    </p>
+                  )}
+                </div>
+
+                {/* Amount */}
+                <div>
+                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                    Bill Amount (₹) <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    onBlur={() => setTouched((p) => ({ ...p, amount: true }))}
+                    placeholder="0.00"
+                    className={`w-full bg-background border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none transition-colors ${
+                      touched.amount && (!amount || parseFloat(amount) <= 0)
+                        ? 'border-error focus:border-error'
+                        : 'border-border focus:border-primary'
+                    }`}
+                  />
+                  <span className="text-2xs text-text-muted mt-1 block">
+                    Total gross invoice payable amount.
+                  </span>
+                </div>
+              </div>
+
+              {/* Submit CTA */}
+              <div className="pt-4 border-t border-border flex justify-end">
+                <button
+                  type="submit"
+                  disabled={createBillMutation.isPending}
+                  className="w-full sm:w-auto bg-primary hover:bg-primary-hover text-white font-bold text-xs px-7 py-3 rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  <span>
+                    {createBillMutation.isPending
+                      ? `Posting to ${selectedCompany}...`
+                      : `Save Bill to ${selectedCompany} in Tally Prime`}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        {/* Right Column (5/12): Live Digital Voucher Preview & Recent Activity */}
+        <div className="xl:col-span-5 space-y-5">
+          {/* Live Digital Voucher Preview Card */}
+          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-primary" />
+                <h3 className="font-bold text-xs uppercase tracking-wider text-text">
+                  Digital Voucher Slip (Live Preview)
+                </h3>
+              </div>
+              <span className="text-2xs font-mono uppercase bg-primary/10 text-primary px-2 py-0.5 rounded font-bold">
+                Purchase Vch
+              </span>
+            </div>
+
+            {/* Voucher Body */}
+            <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-text-muted">Target Company:</span>
+                <span className="font-bold text-text">{selectedCompany}</span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-text-muted">Voucher Date:</span>
+                <span className="font-semibold text-text">{date || 'N/A'}</span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-text-muted">Invoice Ref #:</span>
+                <span className="font-mono font-bold text-primary">
+                  {ref || '—'}
+                </span>
+              </div>
+
+              <div className="border-t border-border pt-3 space-y-2 text-xs">
+                {/* Debit Line */}
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
+                    <span className="text-text">{item || 'Purchase / Expense Account'}</span>
+                  </div>
+                  <span className="font-mono font-bold text-text">
+                    ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
+                  </span>
+                </div>
+
+                {/* Credit Line */}
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-2xs font-bold text-accent bg-accent/10 px-1 rounded">Cr</span>
+                    <span className="text-text">{vendor || 'Sundry Creditor'}</span>
+                  </div>
+                  <span className="font-mono font-bold text-text">
+                    ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Grand Total */}
+              <div className="border-t border-border pt-3 flex justify-between items-baseline">
+                <span className="text-xs uppercase font-bold text-text-muted">Total Payable:</span>
+                <span className="text-lg font-mono font-bold text-success">
+                  ₹{parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Bills in Company */}
+          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
+                <Clock className="w-4 h-4 text-text-muted" />
+                <span>Recent Pending Bills ({selectedCompany})</span>
+              </div>
+              <span className="text-2xs text-text-muted">
+                {recentBillsData?.total || 0} total unpaid
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {recentBillsData?.items && recentBillsData.items.length > 0 ? (
+                recentBillsData.items.slice(0, 4).map((b) => (
+                  <div
+                    key={`${b.vendor}-${b.ref}`}
+                    className="p-2.5 bg-surface-raised rounded-lg border border-border flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-text">{b.vendor}</div>
+                      <div className="text-2xs text-text-muted flex items-center gap-1">
+                        <span className="font-mono">#{b.ref}</span>
+                        <span>&bull;</span>
+                        <span>{b.item}</span>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono font-bold text-text">
+                        ₹{b.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </div>
+                      <div className="text-2xs text-accent font-medium">Pending</div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="py-6 text-center text-xs text-text-muted">
+                  No unpaid bills found in {selectedCompany}.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Centered Success Dialog */}
+      {savedBillInfo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2 text-success">
+                <CheckCircle2 className="w-5 h-5" />
+                <h3 className="font-bold text-sm text-text">Bill Successfully Posted!</h3>
+              </div>
+              <button
+                onClick={() => setSavedBillInfo(null)}
+                className="text-text-muted hover:text-text p-1 transition-colors rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-surface-raised rounded-lg border border-border space-y-2.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-text-muted">Target Company:</span>
+                <span className="font-bold text-primary">{savedBillInfo.company}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">Supplier / Vendor:</span>
+                <span className="font-bold text-text">{savedBillInfo.vendor}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">Bill / Invoice #:</span>
+                <span className="font-mono text-primary font-bold">{savedBillInfo.ref}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">Product / Expense:</span>
+                <span className="text-text">{savedBillInfo.item}</span>
+              </div>
+              <div className="flex justify-between border-t border-border pt-2">
+                <span className="text-text-muted">Amount Recorded:</span>
+                <span className="font-mono font-bold text-success text-base">
+                  ₹{savedBillInfo.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setSavedBillInfo(null)}
+                className="px-6 py-2 bg-primary text-white text-xs font-bold rounded-lg shadow hover:bg-primary-hover transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

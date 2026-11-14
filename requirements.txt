@@ -1,6 +1,36 @@
-streamlit>=1.30.0
-openpyxl>=3.1.2
+# ==============================================================================
+# TallyFlow Enterprise Production Dependencies
+# MCA Rule 3(1) Compliant ERP Gateway for Tally Prime Port 9000
+# ==============================================================================
+
+# Core ASGI Web Framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+
+# Database & ORM
+sqlalchemy>=2.0.0
+alembic>=1.13.0
+
+# Settings & Validation
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+email-validator>=2.0.0
+python-multipart>=0.0.9
+
+# Security & Authentication
+python-jose[cryptography]>=3.3.0
+
+# PDF Generation & Statutory Reporting
+reportlab>=4.0.0
+
+# Excel Data Interchange & Computation
+openpyxl>=3.1.0
 pandas>=2.0.0
-numpy>=1.24.0
-requests>=2.28.0
+
+# Networking & System Process Controls
+requests>=2.31.0
+httpx>=0.27.0
+psutil>=5.9.0
+
+# Quality Assurance & Testing
 pytest>=8.0.0

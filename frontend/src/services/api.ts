@@ -1,0 +1,64 @@
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { showGlobalToast } from '../context/ToastContext';
+
+export const API_BASE_URL = '/api';
+
+export const api = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  timeout: 30000,
+});
+
+// Request Interceptor: Attach JWT Token & Normalize Path
+api.interceptors.request.use(
+  (config: InternalAxiosRequestConfig) => {
+    if (config.url && config.url.startsWith('/api/')) {
+      config.url = config.url.substring(4);
+    }
+    const token = localStorage.getItem('tallyflow_token');
+    if (token && config.headers) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response Interceptor: 401 Unauthorized handling & Toast Alerts
+api.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError<{ detail?: string }>) => {
+    if (error.response) {
+      const status = error.response.status;
+      const detail = error.response.data?.detail || error.message || 'An unexpected error occurred';
+
+      if (status === 401) {
+        // Clear auth state
+        localStorage.removeItem('tallyflow_token');
+        localStorage.removeItem('tallyflow_user');
+        // Dispatch custom logout event for AuthContext to pick up immediately
+        window.dispatchEvent(new Event('tallyflow_auth_expired'));
+        showGlobalToast('error', 'Session Expired', 'Please sign in again to continue.');
+      } else if (status === 403) {
+        showGlobalToast('error', 'Access Denied', detail);
+      } else if (status === 429) {
+        showGlobalToast('error', 'Account Locked', detail);
+      } else if (status === 503) {
+        showGlobalToast('error', 'Tally Prime Offline', detail);
+      } else if (status >= 400 && status < 500) {
+        showGlobalToast('error', 'Validation Notice', detail);
+      } else {
+        showGlobalToast('error', 'Server Error', detail);
+      }
+    } else {
+      showGlobalToast('error', 'Network Failure', 'Could not establish connection to TallyFlow API.');
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+export default api;
+

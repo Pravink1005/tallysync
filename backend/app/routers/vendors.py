@@ -1,0 +1,268 @@
+"""Endpoints for Supplier statement and connected invoice journey."""
+
+from __future__ import annotations
+
+from typing import List, Dict, Any, Optional
+from datetime import datetime
+from fastapi import APIRouter, Depends, Query
+from backend.app.models import User
+from backend.app.schemas import (
+    VendorStatementResponse,
+    VendorStatementItem,
+    BillJourneyItem,
+    PaymentDisbursementDetail,
+)
+from backend.app.deps import require_permission, verify_company_scope
+from backend.app.services.tally_gateway import fetch_vendor_statement, fetch_unpaid_bills
+
+router = APIRouter(prefix="/api/vendors", tags=["Vendors & Statements"])
+
+
+def _calculate_days_diff(start_date_str: str, end_date_str: str) -> Optional[int]:
+    """Calculate day difference between two Tally date strings (YYYYMMDD or YYYY-MM-DD)."""
+    try:
+        clean_start = str(start_date_str).replace("-", "")[:8]
+        clean_end = str(end_date_str).replace("-", "")[:8]
+        if len(clean_start) == 8 and len(clean_end) == 8:
+            d1 = datetime.strptime(clean_start, "%Y%m%d")
+            d2 = datetime.strptime(clean_end, "%Y%m%d")
+            return max(0, (d2 - d1).days)
+    except Exception:
+        pass
+    return None
+
+
+@router.get("/{name}/statement", response_model=VendorStatementResponse)
+def get_vendor_statement(
+    name: str,
+    company: str = Query(..., description="Target company"),
+    current_user: User = Depends(require_permission("all_suppliers")),
+) -> VendorStatementResponse:
+    """Fetch complete supplier statement with connected bill-to-payment lifecycle story."""
+    verify_company_scope(company, current_user)
+    try:
+        raw_stmt = fetch_vendor_statement(company, name)
+    except Exception:
+        raw_stmt = {}
+
+    transactions = raw_stmt.get("transactions", []) if isinstance(raw_stmt, dict) else (raw_stmt or [])
+    total_paid = float(raw_stmt.get("total_paid", 0.0)) if isinstance(raw_stmt, dict) else 0.0
+    total_bills = float(raw_stmt.get("total_bills", 0.0)) if isinstance(raw_stmt, dict) else 0.0
+
+    bills_raw: List[Dict[str, Any]] = []
+    payments_raw: List[Dict[str, Any]] = []
+    vouchers: List[VendorStatementItem] = []
+
+    for v in transactions:
+        amt = float(v.get("paid_amount") or v.get("bill_amount") or v.get("amount") or 0.0)
+        v_type = str(v.get("type") or v.get("voucher_type") or "Payment")
+        v_no = str(v.get("voucher_no") or "N/A")
+        v_ref = str(v.get("ref") or v.get("reference") or "")
+        v_narr = str(v.get("narration") or "")
+        v_item = str(v.get("item") or "")
+
+        if not v_ref or v_ref.strip().upper() == "N/A":
+            allocations = v.get("allocations", [])
+            if allocations and isinstance(allocations, list):
+                alloc_names = [str(a.get("name")) for a in allocations if a.get("name")]
+                if alloc_names:
+                    v_ref = ", ".join(alloc_names)
+            if not v_ref and v_item:
+                v_ref = v_item
+
+        inst = str(v.get("instrument") or ("Bank/Transfer" if v_type.lower() == "payment" else "Invoice"))
+
+        # Backward compatibility
+        vouchers.append(
+            VendorStatementItem(
+                date=str(v.get("date", "N/A")),
+                voucher_type=v_type,
+                voucher_no=v_no,
+                reference=v_ref or "N/A",
+                amount=amt,
+                instrument=inst,
+            )
+        )
+
+        if float(v.get("bill_amount", 0.0)) > 0 or v_type.lower() in ["journal", "purchase"]:
+            bills_raw.append(v)
+        elif float(v.get("paid_amount", 0.0)) > 0 or v_type.lower() in ["payment", "receipt"]:
+            payments_raw.append(v)
+
+    # Check currently unpaid bills pool for this vendor
+    try:
+        open_bills_pool = fetch_unpaid_bills([company])
+        vendor_open_bills = [
+            b for b in open_bills_pool
+            if b.vendor.strip().lower() == name.strip().lower()
+        ]
+    except Exception:
+        vendor_open_bills = []
+
+    existing_bill_keys = set()
+    for b in bills_raw:
+        vno = str(b.get("voucher_no", "")).strip().lower()
+        r = str(b.get("ref", "")).strip().lower()
+        if vno:
+            existing_bill_keys.add(vno)
+        if r:
+            existing_bill_keys.add(r)
+
+    # Add any active open bills from pool that haven't been recorded in statement
+    for ob in vendor_open_bills:
+        ref_key = str(ob.ref).strip().lower()
+        if ref_key not in existing_bill_keys:
+            bills_raw.append({
+                "date": ob.date,
+                "type": "Journal",
+                "voucher_no": ob.ref,
+                "ref": ob.ref,
+                "item": ob.item or "Goods/Services",
+                "bill_amount": float(ob.amount),
+                "paid_amount": 0.0,
+                "narration": f"Open Purchase Invoice {ob.ref}",
+                "allocations": [],
+                "is_active_unpaid": True,
+            })
+            existing_bill_keys.add(ref_key)
+
+    used_payments = set()
+    invoices: List[BillJourneyItem] = []
+
+    for b_idx, b in enumerate(bills_raw):
+        b_vch = str(b.get("voucher_no", "N/A")).strip()
+        b_ref = str(b.get("ref", "")).strip() or b_vch
+        b_date = str(b.get("date", "N/A"))
+        b_amt = float(b.get("bill_amount") or b.get("amount") or 0.0)
+        b_item = str(b.get("item") or "Goods/Services")
+        b_type = str(b.get("type") or "Journal")
+
+        matched_payments: List[PaymentDisbursementDetail] = []
+        paid_for_bill = 0.0
+
+        # Pass 1: Explicit matching by bill voucher number, ref, or narration
+        for p_idx, p in enumerate(payments_raw):
+            if p_idx in used_payments:
+                continue
+
+            p_ref = str(p.get("ref", "")).strip()
+            p_narr = str(p.get("narration", ""))
+            p_allocs = [str(a.get("name", "")) for a in p.get("allocations", []) if isinstance(a, dict)]
+            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+
+            is_match = False
+            if b_vch and b_vch != "N/A" and (
+                p_ref == b_vch or b_vch in p_allocs or f"Against Bill: {b_vch}" in p_narr or f"#{b_vch}" in p_narr
+            ):
+                is_match = True
+            elif b_ref and b_ref != "N/A" and (
+                p_ref == b_ref or b_ref in p_allocs or f"Against Bill: {b_ref}" in p_narr or f"#{b_ref}" in p_narr
+            ):
+                is_match = True
+            elif p_amt == b_amt and abs(p_idx - b_idx) <= 1:
+                is_match = True
+
+            if is_match:
+                matched_payments.append(
+                    PaymentDisbursementDetail(
+                        voucher_no=str(p.get("voucher_no", "N/A")),
+                        date=str(p.get("date", "N/A")),
+                        amount=p_amt,
+                        instrument=str(p.get("instrument") or "Bank/Transfer"),
+                        bank_account=str(p.get("item") or "Bank Ledger"),
+                        reference=p_ref or None,
+                        narration=p_narr or None,
+                    )
+                )
+                paid_for_bill += p_amt
+                used_payments.add(p_idx)
+                if paid_for_bill >= b_amt:
+                    break
+
+        # Pass 2: Sequential match for remaining balance
+        if paid_for_bill < b_amt and not b.get("is_active_unpaid"):
+            for p_idx, p in enumerate(payments_raw):
+                if p_idx in used_payments:
+                    continue
+                p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+                if p_amt > 0:
+                    matched_payments.append(
+                        PaymentDisbursementDetail(
+                            voucher_no=str(p.get("voucher_no", "N/A")),
+                            date=str(p.get("date", "N/A")),
+                            amount=p_amt,
+                            instrument=str(p.get("instrument") or "Bank/Transfer"),
+                            bank_account=str(p.get("item") or "Bank Ledger"),
+                            reference=str(p.get("ref", "")) or None,
+                            narration=str(p.get("narration", "")) or None,
+                        )
+                    )
+                    paid_for_bill += p_amt
+                    used_payments.add(p_idx)
+                    if paid_for_bill >= b_amt:
+                        break
+
+        bal = max(0.0, b_amt - paid_for_bill)
+        if bal <= 0.01:
+            status = "SETTLED"
+        elif paid_for_bill > 0:
+            status = "PARTIALLY_PAID"
+        else:
+            status = "UNPAID"
+
+        settled_date = None
+        settlement_days = None
+        if status == "SETTLED" and matched_payments:
+            settled_date = matched_payments[-1].date
+            settlement_days = _calculate_days_diff(b_date, settled_date)
+
+        invoices.append(
+            BillJourneyItem(
+                bill_id=f"bill-{b_vch}-{b_idx}",
+                voucher_no=b_vch,
+                voucher_type=b_type,
+                bill_date=b_date,
+                bill_ref=b_ref or b_vch,
+                item_description=b_item,
+                bill_amount=b_amt,
+                paid_amount=paid_for_bill,
+                balance_amount=bal,
+                status=status,
+                settled_date=settled_date,
+                settlement_days=settlement_days,
+                payments=matched_payments,
+            )
+        )
+
+    # Any remaining payments that weren't linked to a bill are unlinked advance payments
+    unlinked_payments: List[PaymentDisbursementDetail] = []
+    for p_idx, p in enumerate(payments_raw):
+        if p_idx not in used_payments:
+            p_amt = float(p.get("paid_amount") or p.get("amount") or 0.0)
+            unlinked_payments.append(
+                PaymentDisbursementDetail(
+                    voucher_no=str(p.get("voucher_no", "N/A")),
+                    date=str(p.get("date", "N/A")),
+                    amount=p_amt,
+                    instrument=str(p.get("instrument") or "Bank/Transfer"),
+                    bank_account=str(p.get("item") or "Bank Ledger"),
+                    reference=str(p.get("ref", "")) or None,
+                    narration=str(p.get("narration", "")) or None,
+                )
+            )
+
+    # Sort invoices newest first for clear auditing
+    invoices.sort(key=lambda inv: str(inv.bill_date), reverse=True)
+
+    closing_balance = float(raw_stmt.get("closing_balance", 0.0)) if isinstance(raw_stmt, dict) else (total_bills - total_paid)
+
+    return VendorStatementResponse(
+        company=company,
+        vendor=name,
+        total_paid=total_paid,
+        total_bills=total_bills,
+        closing_balance=closing_balance,
+        invoices=invoices,
+        unlinked_payments=unlinked_payments,
+        vouchers=vouchers,
+    )

@@ -1,0 +1,80 @@
+/* TallyFlow Enterprise Professional Design Tokens */
+
+:root {
+  /* Light Theme — Crisp modern porcelain & high-contrast corporate slate */
+  --color-bg: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-surface-raised: #F1F5F9;
+  --color-border: #CBD5E1;
+  --color-border-subtle: #E2E8F0;
+  --color-text: #0F172A;
+  --color-text-muted: #64748B;
+
+  /* Executive Sapphire Blue */
+  --color-primary: #2563EB;
+  --color-primary-hover: #1D4ED8;
+  --color-primary-light: #60A5FA;
+  --color-primary-accent: #93C5FD;
+
+  /* Accents */
+  --color-accent: #F59E0B;
+  --color-success: #10B981;
+  --color-error: #EF4444;
+}
+
+.dark {
+  /* Dark Theme — Executive Dark Slate & Navy (Professional Accounting Style) */
+  --color-bg: #0F172A;
+  --color-surface: #1E293B;
+  --color-surface-raised: #273548;
+  --color-border: #334155;
+  --color-border-subtle: #1E293B;
+  --color-text: #F8FAFC;
+  --color-text-muted: #94A3B8;
+
+  /* Executive Sapphire Blue */
+  --color-primary: #2563EB;
+  --color-primary-hover: #3B82F6;
+  --color-primary-light: #60A5FA;
+  --color-primary-accent: #93C5FD;
+
+  /* Accents */
+  --color-accent: #F59E0B;
+  --color-success: #10B981;
+  --color-error: #EF4444;
+}
+
+/* Global density & base styles */
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Inter', Helvetica, Arial, sans-serif;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Compact input controls */
+input, select, textarea, button {
+  font-size: 13px;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
