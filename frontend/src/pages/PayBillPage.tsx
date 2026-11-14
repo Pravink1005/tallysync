@@ -34,9 +34,16 @@ export const PayBillPage: React.FC = () => {
 
   const todayStr = new Date().toISOString().split('T')[0];
 
+  // Helper to normalize invoice references for robust fuzzy matching (strips leading # and whitespace)
+  const normalizeRef = (r: string) => r.trim().replace(/^#+/, '').trim().toLowerCase();
+
   // Form states
-  const [selectedBillRef, setSelectedBillRef] = useState(searchParams.get('ref') || '');
-  const [billSearchInput, setBillSearchInput] = useState(searchParams.get('ref') || '');
+  const [selectedBillRef, setSelectedBillRef] = useState(
+    searchParams.get('ref')?.replace(/^#+/, '').trim() || ''
+  );
+  const [billSearchInput, setBillSearchInput] = useState(
+    searchParams.get('ref')?.replace(/^#+/, '').trim() || ''
+  );
   const [vendor, setVendor] = useState(searchParams.get('vendor') || '');
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>('UPI');
@@ -50,6 +57,26 @@ export const PayBillPage: React.FC = () => {
   // Bill dropdown suggestion open state
   const [isBillDropdownOpen, setIsBillDropdownOpen] = useState(false);
   const billDropdownRef = useRef<HTMLDivElement>(null);
+
+  // React to URL search parameter changes (e.g. clicking 'Settle' from Unpaid Bills)
+  useEffect(() => {
+    const qRef = searchParams.get('ref');
+    const qVendor = searchParams.get('vendor');
+    const qAmount = searchParams.get('amount');
+    const qCompany = searchParams.get('company');
+
+    if (qRef) {
+      const clean = qRef.trim().replace(/^#+/, '');
+      setSelectedBillRef(clean);
+      setBillSearchInput(clean);
+    }
+    if (qVendor) setVendor(qVendor);
+    if (qAmount) setAmount(qAmount);
+    if (qCompany) {
+      setSelectedCompany(qCompany);
+      setAutoDetectedCompany(qCompany);
+    }
+  }, [searchParams, setSelectedCompany]);
 
   // Add Bank Modal state
   const [isAddBankOpen, setIsAddBankOpen] = useState(false);
@@ -136,11 +163,11 @@ export const PayBillPage: React.FC = () => {
 
   // Filter bills matching the typed bill search input
   const matchingBills = useMemo(() => {
-    const q = billSearchInput.trim().toLowerCase();
-    if (!q) return allBills.slice(0, 8);
+    const q = normalizeRef(billSearchInput);
+    if (!q) return allBills.slice(0, 10);
     return allBills.filter(
       (b) =>
-        b.ref.toLowerCase().includes(q) ||
+        normalizeRef(b.ref).includes(q) ||
         b.vendor.toLowerCase().includes(q) ||
         (b.company && b.company.toLowerCase().includes(q))
     );
@@ -148,16 +175,36 @@ export const PayBillPage: React.FC = () => {
 
   // Exact matched bill
   const matchedBill = useMemo<BillItem | undefined>(() => {
-    if (!selectedBillRef) return undefined;
+    const q = normalizeRef(selectedBillRef || billSearchInput);
+    if (!q) return undefined;
     return allBills.find(
-      (b) => b.ref.toLowerCase() === selectedBillRef.toLowerCase()
+      (b) => normalizeRef(b.ref) === q
     );
-  }, [selectedBillRef, allBills]);
+  }, [selectedBillRef, billSearchInput, allBills]);
+
+  // When matchedBill is found (upon typing, allBills load, or settle click), auto-fill vendor, amount, company!
+  useEffect(() => {
+    if (matchedBill) {
+      if (!vendor || vendor !== matchedBill.vendor) {
+        setVendor(matchedBill.vendor);
+      }
+      if (!amount || parseFloat(amount) === 0) {
+        setAmount(matchedBill.amount.toString());
+      }
+      if (matchedBill.company && matchedBill.company !== selectedCompany) {
+        setSelectedCompany(matchedBill.company);
+        setAutoDetectedCompany(matchedBill.company);
+      } else if (matchedBill.company) {
+        setAutoDetectedCompany(matchedBill.company);
+      }
+    }
+  }, [matchedBill]);
 
   // Function to select and auto-fill a bill
   const handleSelectBill = (b: BillItem) => {
-    setSelectedBillRef(b.ref);
-    setBillSearchInput(b.ref);
+    const cleanRef = b.ref.replace(/^#+/, '').trim();
+    setSelectedBillRef(cleanRef);
+    setBillSearchInput(cleanRef);
     setVendor(b.vendor);
     setAmount(b.amount.toString());
     setIsBillDropdownOpen(false);
@@ -166,7 +213,7 @@ export const PayBillPage: React.FC = () => {
     if (b.company && b.company !== selectedCompany) {
       setSelectedCompany(b.company);
       setAutoDetectedCompany(b.company);
-      success('Company Auto-Detected', `Switched target company to '${b.company}' for Bill #${b.ref}.`);
+      success('Company Auto-Detected', `Switched target company to '${b.company}' for Bill #${cleanRef}.`);
     } else {
       setAutoDetectedCompany(b.company || selectedCompany);
     }
@@ -177,22 +224,22 @@ export const PayBillPage: React.FC = () => {
     setBillSearchInput(val);
     setIsBillDropdownOpen(true);
 
-    const trimmed = val.trim();
-    if (!trimmed) {
+    const norm = normalizeRef(val);
+    if (!norm) {
       setSelectedBillRef('');
       setAutoDetectedCompany(null);
       return;
     }
 
-    // Check if what they typed exactly matches an unpaid bill ref
+    // Check if what they typed matches an unpaid bill ref
     const exactMatch = allBills.find(
-      (b) => b.ref.toLowerCase() === trimmed.toLowerCase()
+      (b) => normalizeRef(b.ref) === norm
     );
     if (exactMatch) {
       handleSelectBill(exactMatch);
     } else {
       // Keep typed bill ref active so payment is disbursed against this invoice number
-      setSelectedBillRef(trimmed);
+      setSelectedBillRef(val.trim().replace(/^#+/, ''));
     }
   };
 
@@ -200,20 +247,11 @@ export const PayBillPage: React.FC = () => {
   const handleClearBill = () => {
     setSelectedBillRef('');
     setBillSearchInput('');
+    setVendor('');
+    setAmount('');
     setAutoDetectedCompany(null);
     setIsBillDropdownOpen(false);
   };
-
-  // When bills load or change, auto-match if user already typed a bill number
-  useEffect(() => {
-    if (billSearchInput.trim() && allBills.length > 0 && !selectedBillRef) {
-      const trimmed = billSearchInput.trim().toLowerCase();
-      const match = allBills.find((b) => b.ref.toLowerCase() === trimmed);
-      if (match) {
-        handleSelectBill(match);
-      }
-    }
-  }, [allBills, billSearchInput, selectedBillRef]);
 
   // Live Smart Split calculations
   const splitPreview = useMemo(() => {

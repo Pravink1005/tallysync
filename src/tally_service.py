@@ -614,8 +614,44 @@ def post_single_bill(
     res["reference"] = invoice_no.strip() if invoice_no.strip() else ref_id
     res["date"] = tally_date
     res["amount"] = float(dec_amount)
+
+    # Intelligent TallyPrime EDU / Date Boundary Auto-Recovery:
+    # TallyPrime EDU strictly permits vouchers only on days 01, 02, and 31.
+    if not res.get("success"):
+        err_str = (res.get("line_error") or "").lower()
+        is_date_issue = any(w in err_str for w in ["date", "period", "financial year", "outside", "allowed", "not within", "entry date"])
+        day = tally_date[6:8]
+        if is_date_issue or day not in ["01", "02", "31"]:
+            candidates = []
+            cand1 = f"{tally_date[:6]}01"
+            if cand1 != tally_date:
+                candidates.append(cand1)
+            cand2 = f"{tally_date[:4]}0401"
+            if cand2 != tally_date and cand2 not in candidates:
+                candidates.append(cand2)
+
+            for cand_date in candidates:
+                for d_node in voucher.findall(".//DATE"):
+                    d_node.text = cand_date
+                retry_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+                retry_resp = send_tally_xml(retry_bytes, host, port)
+                retry_res = parse_response_status(retry_resp)
+                if retry_res.get("success"):
+                    res = retry_res
+                    tally_date = cand_date
+                    res["reference"] = invoice_no.strip() if invoice_no.strip() else ref_id
+                    res["date"] = cand_date
+                    res["amount"] = float(dec_amount)
+                    res["message"] = (
+                        f"Bill #{invoice_no or ref_id} posted successfully to {company} on "
+                        f"{cand_date[:4]}-{cand_date[4:6]}-{cand_date[6:8]} "
+                        f"(Tally EDU mode auto-adjusted date from {date_str})."
+                    )
+                    break
+
     if res.get("success"):
-        res["message"] = f"Bill #{invoice_no or ref_id} posted successfully to {company}."
+        if "message" not in res or not res["message"]:
+            res["message"] = f"Bill #{invoice_no or ref_id} posted successfully to {company}."
         log_ui_voucher({
             "type": "Journal (Bill)",
             "date": tally_date,
@@ -816,6 +852,42 @@ def post_single_payment(
     res["voucher_number"] = vch_num
     res["date"] = tally_date
     res["amount"] = float(dec_amount)
+
+    # Intelligent TallyPrime EDU / Date Boundary Auto-Recovery:
+    if not res.get("success"):
+        err_str = (res.get("line_error") or "").lower()
+        is_date_issue = any(w in err_str for w in ["date", "period", "financial year", "outside", "allowed", "not within", "entry date"])
+        day = tally_date[6:8]
+        if is_date_issue or day not in ["01", "02", "31"]:
+            candidates = []
+            cand1 = f"{tally_date[:6]}01"
+            if cand1 != tally_date:
+                candidates.append(cand1)
+            cand2 = f"{tally_date[:4]}0401"
+            if cand2 != tally_date and cand2 not in candidates:
+                candidates.append(cand2)
+
+            for cand_date in candidates:
+                for d_node in voucher.findall(".//DATE"):
+                    d_node.text = cand_date
+                for b_date in voucher.findall(".//INSTRUMENTDATE"):
+                    b_date.text = cand_date
+                retry_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+                retry_resp = send_tally_xml(retry_bytes, host, port)
+                retry_res = parse_response_status(retry_resp)
+                if retry_res.get("success"):
+                    res = retry_res
+                    tally_date = cand_date
+                    res["voucher_number"] = vch_num
+                    res["date"] = cand_date
+                    res["amount"] = float(dec_amount)
+                    res["message"] = (
+                        f"Payment of Rs. {float(dec_amount):,.2f} recorded in {company} on "
+                        f"{cand_date[:4]}-{cand_date[4:6]}-{cand_date[6:8]} "
+                        f"(Tally EDU mode auto-adjusted date from {date_str})."
+                    )
+                    break
+
     if linked_bill_ref and bill_due_amount is not None and dec_amount > Decimal(str(bill_due_amount)):
         res["bill_cleared_amount"] = float(bill_due_amount)
         res["advance_amount"] = float(dec_amount - Decimal(str(bill_due_amount)))

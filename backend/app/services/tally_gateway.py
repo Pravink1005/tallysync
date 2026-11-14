@@ -172,7 +172,11 @@ def create_bill_transaction(
             if "SVCurrentCompany" in raw_err:
                 msg = f"Company '{target_company}' is not open in Tally Prime. Active companies: {', '.join(open_comps) if open_comps else 'None'}. Please open '{target_company}' in Tally Prime."
             elif any(w in raw_err.lower() for w in ["date", "period", "financial year"]):
-                msg = f"Voucher date '{date}' is outside the active financial year in Tally Prime for '{target_company}'. In Tally Prime, press Alt+F2 to change Current Period."
+                msg = (
+                    f"Voucher date '{date}' was rejected by Tally Prime for '{target_company}'. "
+                    f"If running Tally in Educational Mode (TallyPrime EDU), vouchers are restricted to the 1st, 2nd, or 31st of the month. "
+                    f"Also ensure the date falls inside the active financial year (press Alt+F2 in Tally Prime to view Current Period)."
+                )
             else:
                 msg = f"Failed to post bill to {target_company}: {raw_err}"
 
@@ -294,7 +298,18 @@ def create_payment_transaction(
             port=settings.TALLY_PORT,
         )
         success = bool(res.get("success"))
-        msg = res.get("message") or ("Payment recorded successfully" if success else f"Failed to record payment: {res.get('line_error') or 'Tally rejected payment voucher'}")
+        raw_err = res.get("line_error") or res.get("message") or "Tally rejected payment voucher"
+        if not success:
+            if any(w in str(raw_err).lower() for w in ["date", "period", "financial year"]):
+                msg = (
+                    f"Payment date '{payment_date}' was rejected by Tally Prime for '{company}'. "
+                    f"If running Tally in Educational Mode (TallyPrime EDU), vouchers are restricted to the 1st, 2nd, or 31st of the month. "
+                    f"Also ensure the date falls inside the active financial year (press Alt+F2 in Tally Prime)."
+                )
+            else:
+                msg = f"Failed to record payment: {raw_err}"
+        else:
+            msg = res.get("message") or "Payment recorded successfully"
         if success:
             adv_part = float(res.get("advance_amount") or 0.0)
             cleared_part = float(res.get("bill_cleared_amount") or amount)
