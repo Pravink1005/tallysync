@@ -192,15 +192,21 @@ export const AddBillPage: React.FC = () => {
   } | null>(null);
 
   // Fetch loaded companies for selection
-  const { data: companiesData } = useQuery({
+  const { data: companiesData } = useQuery<string[]>({
     queryKey: ['companies'],
     queryFn: async () => {
-      const res = await api.get<{ companies: string[] }>('/companies');
-      return res.data.companies;
+      const res = await api.get<any>('/companies');
+      if (Array.isArray(res.data)) return res.data;
+      if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
+      return [selectedCompany];
     },
     staleTime: 30000,
   });
-  const companies = companiesData || [selectedCompany];
+  const companies: string[] = Array.isArray(companiesData)
+    ? companiesData
+    : (companiesData && Array.isArray((companiesData as any).companies)
+        ? (companiesData as any).companies
+        : [selectedCompany]);
 
   // Fetch masters for selected company
   const { data: masters } = useQuery<MastersData>({

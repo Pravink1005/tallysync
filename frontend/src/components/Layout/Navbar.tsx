@@ -12,58 +12,61 @@ export const Navbar: React.FC = () => {
       label: 'Add Bill',
       icon: FilePlus2,
       visible: hasPermission('add_bill'),
-      badge: '📥',
+      accentColor: 'text-primary',
     },
     {
       to: '/pay-bill',
-      label: 'Pay Bill',
+      label: 'Pay Bill & Settlement',
       icon: IndianRupee,
       visible: hasPermission('pay_bill'),
-      badge: '₹',
+      accentColor: 'text-emerald-400',
     },
     {
       to: '/unpaid-bills',
-      label: 'Unpaid Bills',
+      label: 'Unpaid Bills Ledger',
       icon: Clock,
       visible: hasPermission('unpaid_bills'),
-      badge: '🔴',
+      accentColor: 'text-rose-400',
     },
     {
       to: '/suppliers',
-      label: 'Supplier Statements',
+      label: 'Supplier Statements & Timeline',
       icon: BookOpen,
       visible: hasPermission('all_suppliers'),
-      badge: '🟢',
+      accentColor: 'text-blue-400',
     },
     {
       to: '/audit-logs',
-      label: 'MCA Audit Trail',
+      label: 'MCA Rule 3(1) Audit Trail',
       icon: ShieldCheck,
       visible: isAdmin(),
-      badge: '🛡️',
+      accentColor: 'text-amber-400',
     },
   ];
 
   return (
-    <nav className="bg-surface-raised border-b border-border px-4 flex items-center gap-1 overflow-x-auto text-xs font-medium">
+    <nav className="bg-surface border-b border-border px-4 py-1.5 flex items-center gap-1.5 overflow-x-auto text-xs font-semibold shadow-2xs">
       {navItems
         .filter((item) => item.visible)
-        .map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              `flex items-center gap-1.5 px-3 py-2 border-b-2 transition-colors whitespace-nowrap ${
-                isActive
-                  ? 'border-primary text-primary font-bold bg-surface'
-                  : 'border-transparent text-text-muted hover:text-text hover:bg-surface/50'
-              }`
-            }
-          >
-            <span>{item.badge}</span>
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
+        .map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-primary/10 text-primary border-primary/30 font-bold shadow-2xs'
+                    : 'border-transparent text-text-muted hover:text-text hover:bg-surface-raised'
+                }`
+              }
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
     </nav>
   );
 };

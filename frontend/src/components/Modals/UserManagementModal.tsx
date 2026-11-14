@@ -93,16 +93,22 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
   });
 
   // Query companies for selector
-  const { data: companiesData } = useQuery<{ companies: string[] }>({
+  const { data: companiesData } = useQuery<string[]>({
     queryKey: ['companies'],
     queryFn: async () => {
-      const res = await api.get<{ companies: string[] }>('/companies');
-      return res.data;
+      const res = await api.get<any>('/companies');
+      if (Array.isArray(res.data)) return res.data;
+      if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
+      return ['Demo_new', 'Demo', 'SK LLP'];
     },
     enabled: isOpen,
   });
 
-  const allCompanies = companiesData?.companies || ['Demo_new', 'Demo', 'SK LLP'];
+  const allCompanies: string[] = Array.isArray(companiesData)
+    ? companiesData
+    : (companiesData && Array.isArray((companiesData as any).companies)
+        ? (companiesData as any).companies
+        : ['Demo_new', 'Demo', 'SK LLP']);
 
   // Start editing a user
   const handleStartEdit = (u: User) => {

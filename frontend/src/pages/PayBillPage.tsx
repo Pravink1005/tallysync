@@ -19,6 +19,7 @@ import {
   ArrowRight,
   ShieldCheck,
   Zap,
+  GitCommit,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -87,15 +88,21 @@ export const PayBillPage: React.FC = () => {
   }, [queryCompany]);
 
   // Fetch loaded companies for selector
-  const { data: companiesData } = useQuery({
+  const { data: companiesData } = useQuery<string[]>({
     queryKey: ['companies'],
     queryFn: async () => {
-      const res = await api.get<{ companies: string[] }>('/companies');
-      return res.data.companies;
+      const res = await api.get<any>('/companies');
+      if (Array.isArray(res.data)) return res.data;
+      if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
+      return [selectedCompany];
     },
     staleTime: 30000,
   });
-  const companies = companiesData || [selectedCompany];
+  const companies: string[] = Array.isArray(companiesData)
+    ? companiesData
+    : (companiesData && Array.isArray((companiesData as any).companies)
+        ? (companiesData as any).companies
+        : [selectedCompany]);
 
   // Fetch unpaid bills ACROSS ALL OPEN COMPANIES (No company filter = multi-company scan)
   const { data: allUnpaidData, isLoading: isBillsLoading } = useQuery<PagedBillsResponse>({
@@ -844,6 +851,96 @@ export const PayBillPage: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            {/* Live Bill Settlement Timeline Card */}
+            {matchedBill && (
+              <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between pb-2 border-b border-border/80">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-text">
+                    <GitCommit className="w-4 h-4 text-primary" />
+                    <span>Live Settlement Timeline</span>
+                  </div>
+                  <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                    Bill #{matchedBill.ref}
+                  </span>
+                </div>
+
+                {/* Timeline Stepper */}
+                <div className="relative pl-5 space-y-3 border-l-2 border-border/80 ml-2 py-1 text-xs">
+                  {/* Step 1: Invoiced */}
+                  <div className="relative">
+                    <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center text-3xs text-primary font-bold">
+                      1
+                    </span>
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-semibold text-text">Bill Invoiced</span>
+                      <span className="font-mono font-bold text-primary">
+                        +₹{(matchedBill.original_amount || matchedBill.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="text-3xs text-text-muted">Recorded: {matchedBill.date} • {matchedBill.item}</div>
+                  </div>
+
+                  {/* Step 2: Past Payments */}
+                  {matchedBill.original_amount && matchedBill.original_amount > matchedBill.amount && (
+                    <div className="relative">
+                      <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500/20 border-2 border-emerald-500 flex items-center justify-center text-3xs text-emerald-400 font-bold">
+                        2
+                      </span>
+                      <div className="flex items-baseline justify-between">
+                        <span className="font-semibold text-text">Prior Payments Cleared</span>
+                        <span className="font-mono font-bold text-emerald-400">
+                          -₹{(matchedBill.original_amount - matchedBill.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="text-3xs text-text-muted">Verified in Tally General Ledger</div>
+                    </div>
+                  )}
+
+                  {/* Step 3: Current Payment */}
+                  <div className="relative">
+                    <span className="absolute -left-[27px] top-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-3xs font-bold animate-pulse">
+                      3
+                    </span>
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-bold text-text">This Disbursement</span>
+                      <span className="font-mono font-extrabold text-emerald-400">
+                        -₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
+                      </span>
+                    </div>
+                    <div className="text-3xs text-text-muted">
+                      Mode: {paymentMode} {instrumentRef ? `• Ref: ${instrumentRef}` : ''}
+                    </div>
+                  </div>
+
+                  {/* Step 4: Projected Outcome */}
+                  <div className="relative pt-1 border-t border-border/50">
+                    <span className={`absolute -left-[27px] top-1.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-3xs font-bold ${
+                      matchedBill.amount - parsedAmount <= 0.01
+                        ? 'bg-emerald-500 text-white shadow-xs'
+                        : 'bg-amber-500/20 border-2 border-amber-500 text-amber-400'
+                    }`}>
+                      ✓
+                    </span>
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-bold text-text">Projected Balance</span>
+                      <span className={`font-mono font-bold ${
+                        matchedBill.amount - parsedAmount <= 0.01 ? 'text-emerald-400' : 'text-amber-400'
+                      }`}>
+                        ₹{Math.max(0, matchedBill.amount - parsedAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="text-3xs font-semibold mt-0.5">
+                      {matchedBill.amount - parsedAmount <= 0.01 ? (
+                        <span className="text-emerald-400 font-bold">✨ Bill will be FULLY SETTLED</span>
+                      ) : (
+                        <span className="text-amber-400">⏳ Partially settled, balance remains in Tally</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Supplier Pending Invoices / Quick Settle Card */}
