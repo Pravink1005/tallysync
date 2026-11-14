@@ -52,6 +52,8 @@ export interface BillItem {
   original_amount: number;
   item: string;
   partially_paid: boolean;
+  created_at?: string;
+  time?: string;
 }
 
 export interface PagedBillsResponse {

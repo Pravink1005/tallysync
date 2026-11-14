@@ -131,6 +131,8 @@ class BillItem(BaseModel):
     original_amount: Optional[float] = None
     item: Optional[str] = "Goods/Services"
     partially_paid: bool = False
+    created_at: Optional[str] = None
+    time: Optional[str] = None
 
 
 class PagedBillsResponse(BaseModel):

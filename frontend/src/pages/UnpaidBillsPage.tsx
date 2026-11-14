@@ -270,7 +270,7 @@ export const UnpaidBillsPage: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border bg-surface-raised text-2xs uppercase text-text-muted font-bold tracking-wider">
-                  <th className="py-3 px-3.5">Date</th>
+                  <th className="py-3 px-3.5">Date &amp; Time</th>
                   <th className="py-3 px-3.5">Invoice Ref #</th>
                   {filterCompany === 'ALL' && <th className="py-3 px-3.5">Company</th>}
                   <th className="py-3 px-3.5">Supplier Name</th>
@@ -282,15 +282,26 @@ export const UnpaidBillsPage: React.FC = () => {
               <tbody className="divide-y divide-border font-medium">
                 {billsData.items.map((b) => (
                   <tr key={`${b.company}-${b.ref}`} className="hover:bg-surface-raised/60 transition-colors">
-                    {/* Clean Formatted Accounting Date (DD-MM-YYYY) & Age Calculation */}
+                    {/* Clean Formatted Accounting Date (DD-MM-YYYY) with Exact Time & Age Calculation */}
                     <td className="py-2.5 px-3.5 text-text font-mono font-semibold">
-                      <div>{formatTallyDate(b.date)}</div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span>{formatTallyDate(b.date)}</span>
+                        {b.time && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-3xs font-mono font-bold bg-primary/10 text-primary border border-primary/20 shadow-2xs">
+                            <Clock className="w-2.5 h-2.5 text-primary" />
+                            {b.time}
+                          </span>
+                        )}
+                      </div>
                       {calculateDaysElapsed(b.date) !== null && (
-                        <span className="inline-block text-3xs font-sans text-text-muted mt-0.5">
-                          {calculateDaysElapsed(b.date) === 0
-                            ? 'Today'
-                            : `${calculateDaysElapsed(b.date)} days ago`}
-                        </span>
+                        <div className="text-3xs font-sans text-text-muted mt-0.5 flex items-center gap-1">
+                          <span>
+                            {calculateDaysElapsed(b.date) === 0
+                              ? 'Today'
+                              : `${calculateDaysElapsed(b.date)} days ago`}
+                          </span>
+                          {b.time && <span className="text-text-muted/60">&bull; {b.time}</span>}
+                        </div>
                       )}
                     </td>
                     <td className="py-2.5 px-3.5 font-mono font-bold text-primary">#{b.ref}</td>

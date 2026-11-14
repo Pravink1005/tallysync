@@ -122,8 +122,10 @@ def create_bill_transaction(
                     target_company = matched[0]
                 else:
                     prefix_matched = [c for c in open_comps if c.strip().lower() in company.strip().lower() or company.strip().lower() in c.strip().lower()]
-                    hint = f" (Did you mean '{prefix_matched[0]}'?)." if prefix_matched else "."
-                    return False, f"Company '{company}' is not currently loaded in Tally Prime{hint} Active companies: {', '.join(open_comps)}. Please open '{company}' in Tally Prime or select an active company."
+                    if prefix_matched:
+                        target_company = prefix_matched[0]
+                    else:
+                        return False, f"Company '{company}' is not currently loaded in Tally Prime. Active companies: {', '.join(open_comps)}. Please open '{company}' in Tally Prime or select an active company."
 
         res = post_single_bill(
             company=target_company,
