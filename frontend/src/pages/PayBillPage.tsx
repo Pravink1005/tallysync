@@ -963,59 +963,61 @@ export const PayBillPage: React.FC = () => {
             )}
           </div>
 
-          {/* Supplier Pending Invoices / Quick Settle Card */}
-          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-border">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
-                <Clock className="w-4 h-4 text-text-muted" />
-                <span>
-                  {vendor.trim()
-                    ? `Other Unpaid Invoices for ${vendor}`
-                    : `Pending Invoices in ${selectedCompany}`}
-                </span>
+          {/* Supplier Pending Invoices / Quick Settle Card - Only displayed when no bill is entered */}
+          {!selectedBillRef && !billSearchInput.trim() && (
+            <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
+                  <Clock className="w-4 h-4 text-text-muted" />
+                  <span>
+                    {vendor.trim()
+                      ? `Other Unpaid Invoices for ${vendor}`
+                      : `Pending Invoices in ${selectedCompany}`}
+                  </span>
+                </div>
+                <span className="text-2xs text-text-muted">Quick Settle</span>
               </div>
-              <span className="text-2xs text-text-muted">Quick Settle</span>
-            </div>
 
-            <div className="space-y-2">
-              {(vendor.trim() && vendorOtherBills.length > 0
-                ? vendorOtherBills.slice(0, 4)
-                : allBills.filter((b) => b.company === selectedCompany).slice(0, 4)
-              ).map((b) => (
-                <div
-                  key={`${b.company}-${b.ref}`}
-                  className="p-2.5 bg-surface-raised rounded-lg border border-border flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-text">{b.vendor}</div>
-                    <div className="text-2xs text-text-muted flex items-center gap-1 mt-0.5">
-                      <span className="font-mono">#{b.ref}</span>
-                      <span>&bull;</span>
-                      <span>{b.item}</span>
+              <div className="space-y-2">
+                {(vendor.trim() && vendorOtherBills.length > 0
+                  ? vendorOtherBills.slice(0, 4)
+                  : allBills.filter((b) => b.company === selectedCompany).slice(0, 4)
+                ).map((b) => (
+                  <div
+                    key={`${b.company}-${b.ref}`}
+                    className="p-2.5 bg-surface-raised rounded-lg border border-border flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-text">{b.vendor}</div>
+                      <div className="text-2xs text-text-muted flex items-center gap-1 mt-0.5">
+                        <span className="font-mono">#{b.ref}</span>
+                        <span>&bull;</span>
+                        <span>{b.item}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono font-bold text-text">
+                        ₹{b.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectBill(b)}
+                        className="px-2.5 py-1 bg-primary/10 hover:bg-primary text-primary hover:text-white rounded text-2xs font-bold transition-colors cursor-pointer"
+                      >
+                        Settle
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono font-bold text-text">
-                      ₹{b.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectBill(b)}
-                      className="px-2.5 py-1 bg-primary/10 hover:bg-primary text-primary hover:text-white rounded text-2xs font-bold transition-colors cursor-pointer"
-                    >
-                      Settle
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))}
 
-              {((vendor.trim() && vendorOtherBills.length === 0) || allBills.length === 0) && (
-                <div className="py-5 text-center text-xs text-text-muted">
-                  No other pending invoices found for this supplier.
-                </div>
-              )}
+                {((vendor.trim() && vendorOtherBills.length === 0) || allBills.length === 0) && (
+                  <div className="py-5 text-center text-xs text-text-muted">
+                    No other pending invoices found for this supplier.
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 

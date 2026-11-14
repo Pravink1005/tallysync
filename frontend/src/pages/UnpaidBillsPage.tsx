@@ -15,12 +15,14 @@ import {
   Lock,
   Layers,
   FileText,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
 import { PagedBillsResponse, BillItem } from '../types';
-import { formatTallyDate, formatINR } from '../utils/formatters';
+import { formatTallyDate, formatINR, toInputDateFormat, calculateDaysElapsed } from '../utils/formatters';
+import { DateRangePicker } from '../components/Common/DateRangePicker';
 
 export const UnpaidBillsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -30,6 +32,8 @@ export const UnpaidBillsPage: React.FC = () => {
 
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || 'ALL');
   const [editBill, setEditBill] = useState<BillItem | null>(null);
   const [deleteBill, setDeleteBill] = useState<BillItem | null>(null);
@@ -60,7 +64,7 @@ export const UnpaidBillsPage: React.FC = () => {
 
   // Fetch unpaid bills (15 per page)
   const { data: billsData, isLoading } = useQuery<PagedBillsResponse>({
-    queryKey: ['unpaid_bills', filterCompany, page, searchTerm],
+    queryKey: ['unpaid_bills', filterCompany, page, searchTerm, startDate, endDate],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: page.toString(),
@@ -71,6 +75,12 @@ export const UnpaidBillsPage: React.FC = () => {
       }
       if (searchTerm.trim()) {
         params.set('search', searchTerm.trim());
+      }
+      if (startDate) {
+        params.set('start_date', startDate);
+      }
+      if (endDate) {
+        params.set('end_date', endDate);
       }
       const res = await api.get<PagedBillsResponse>(`/bills/unpaid?${params.toString()}`);
       return res.data;
@@ -84,7 +94,7 @@ export const UnpaidBillsPage: React.FC = () => {
     setEditVendor(bill.vendor);
     setEditItem(bill.item);
     setEditAmount(bill.amount.toString());
-    setEditDate(bill.date);
+    setEditDate(toInputDateFormat(bill.date) || new Date().toISOString().slice(0, 10));
   };
 
   // Edit Mutation
@@ -196,8 +206,8 @@ export const UnpaidBillsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Search & Company Filter Controls Bar */}
-      <div className="bg-surface border border-border rounded-xl p-3 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Search & Company & Date Filter Controls Bar */}
+      <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Search Input */}
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
@@ -213,6 +223,17 @@ export const UnpaidBillsPage: React.FC = () => {
           />
         </div>
 
+        {/* Single Unified Date Range Picker (1st to 14th full cover) */}
+        <DateRangePicker
+          startDate={startDate}
+          endDate={endDate}
+          onChange={(start, end) => {
+            setStartDate(start);
+            setEndDate(end);
+            setPage(1);
+          }}
+        />
+
         {/* Company Filter Selector */}
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 text-xs text-text-muted font-semibold whitespace-nowrap">
@@ -225,7 +246,7 @@ export const UnpaidBillsPage: React.FC = () => {
               setFilterCompany(e.target.value);
               setPage(1);
             }}
-            className="bg-surface-raised border border-border rounded-lg px-3 py-1.5 text-xs text-text font-bold focus:outline-none focus:border-primary cursor-pointer"
+            className="bg-surface-raised border border-border rounded-lg px-3 py-1.5 text-xs text-text font-bold focus:outline-none focus:border-primary cursor-pointer shadow-2xs"
           >
             <option value="ALL">🌐 All Companies (Global View)</option>
             {companies.map((c) => (
@@ -261,9 +282,16 @@ export const UnpaidBillsPage: React.FC = () => {
               <tbody className="divide-y divide-border font-medium">
                 {billsData.items.map((b) => (
                   <tr key={`${b.company}-${b.ref}`} className="hover:bg-surface-raised/60 transition-colors">
-                    {/* Clean Formatted Accounting Date (DD-MM-YYYY) */}
-                    <td className="py-2.5 px-3.5 text-text-muted font-mono font-semibold">
-                      {formatTallyDate(b.date)}
+                    {/* Clean Formatted Accounting Date (DD-MM-YYYY) & Age Calculation */}
+                    <td className="py-2.5 px-3.5 text-text font-mono font-semibold">
+                      <div>{formatTallyDate(b.date)}</div>
+                      {calculateDaysElapsed(b.date) !== null && (
+                        <span className="inline-block text-3xs font-sans text-text-muted mt-0.5">
+                          {calculateDaysElapsed(b.date) === 0
+                            ? 'Today'
+                            : `${calculateDaysElapsed(b.date)} days ago`}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5 font-mono font-bold text-primary">#{b.ref}</td>
                     {filterCompany === 'ALL' && (
@@ -461,15 +489,24 @@ export const UnpaidBillsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                    Bill Date
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">
+                      Bill Date
+                    </label>
+                    {calculateDaysElapsed(editDate) !== null && (
+                      <span className="text-3xs text-primary font-semibold">
+                        {calculateDaysElapsed(editDate) === 0
+                          ? 'Today'
+                          : `${calculateDaysElapsed(editDate)} days elapsed`}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="date"
                     required
                     value={editDate}
                     onChange={(e) => setEditDate(e.target.value)}
-                    className="w-full bg-background border border-border text-text text-xs rounded px-3 py-1.5 focus:outline-none focus:border-primary cursor-pointer"
+                    className="w-full bg-background border border-border text-text text-xs rounded px-3 py-1.5 focus:outline-none focus:border-primary cursor-pointer font-mono font-bold"
                   />
                 </div>
               </div>

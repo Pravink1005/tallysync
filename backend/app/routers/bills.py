@@ -30,15 +30,30 @@ from backend.app.services.tally_gateway import (
 router = APIRouter(prefix="/api/bills", tags=["Bills"])
 
 
+def _normalize_date_for_filter(d_val: Any) -> str:
+    """Normalize date to comparable string YYYYMMDD."""
+    if not d_val:
+        return ""
+    clean = str(d_val).strip().replace("-", "").replace("/", "")
+    if len(clean) == 8 and clean.isdigit():
+        if int(clean[:4]) > 1900:  # YYYYMMDD
+            return clean
+        else:  # DDMMYYYY
+            return f"{clean[4:]}{clean[2:4]}{clean[:2]}"
+    return clean
+
+
 @router.get("/unpaid", response_model=PagedBillsResponse)
 def get_unpaid_bills(
     company: Optional[str] = Query(None, description="Filter by company, or omit for all assigned companies"),
     search: Optional[str] = Query(None, description="Search by supplier name, bill ref, or item"),
+    start_date: Optional[str] = Query(None, description="Filter bills from date (YYYY-MM-DD, DD-MM-YYYY or YYYYMMDD)"),
+    end_date: Optional[str] = Query(None, description="Filter bills to date (YYYY-MM-DD, DD-MM-YYYY or YYYYMMDD)"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=2000, description="Items per page"),
     current_user: User = Depends(require_permission("unpaid_bills")),
 ) -> PagedBillsResponse:
-    """Fetch open, unpaid supplier bills with server-side pagination and search."""
+    """Fetch open, unpaid supplier bills with server-side pagination, search, and date range filters."""
     try:
         # Determine company scope
         if company and company != "ALL" and company != "🌐 All Companies":
@@ -65,6 +80,23 @@ def get_unpaid_bills(
             or s in str(b.get("ref", "")).lower()
             or s in str(b.get("item", "")).lower()
         ]
+
+    # Date range filter
+    if start_date and start_date.strip():
+        s_norm = _normalize_date_for_filter(start_date)
+        if s_norm:
+            all_unpaid = [
+                b for b in all_unpaid
+                if _normalize_date_for_filter(b.get("date")) >= s_norm
+            ]
+
+    if end_date and end_date.strip():
+        e_norm = _normalize_date_for_filter(end_date)
+        if e_norm:
+            all_unpaid = [
+                b for b in all_unpaid
+                if _normalize_date_for_filter(b.get("date")) <= e_norm
+            ]
 
     total_amount = sum(float(b.get("amount", 0.0)) for b in all_unpaid)
     total_count = len(all_unpaid)

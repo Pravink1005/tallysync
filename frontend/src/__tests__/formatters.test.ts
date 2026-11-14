@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatTallyDate, formatINR } from '../utils/formatters';
+import { formatTallyDate, formatINR, toInputDateFormat, calculateDaysElapsed } from '../utils/formatters';
 
 describe('formatTallyDate', () => {
   it('converts compact Tally ERP dates (YYYYMMDD) to DD-MM-YYYY', () => {
@@ -17,6 +17,27 @@ describe('formatTallyDate', () => {
     expect(formatTallyDate('')).toBe('N/A');
     expect(formatTallyDate(null)).toBe('N/A');
     expect(formatTallyDate('N/A')).toBe('N/A');
+  });
+});
+
+describe('toInputDateFormat', () => {
+  it('converts Tally YYYYMMDD to HTML5 date YYYY-MM-DD', () => {
+    expect(toInputDateFormat('20261114')).toBe('2026-11-14');
+  });
+
+  it('converts DD-MM-YYYY to YYYY-MM-DD', () => {
+    expect(toInputDateFormat('14-11-2026')).toBe('2026-11-14');
+  });
+
+  it('preserves existing YYYY-MM-DD', () => {
+    expect(toInputDateFormat('2026-11-14')).toBe('2026-11-14');
+  });
+});
+
+describe('calculateDaysElapsed', () => {
+  it('calculates days between bill date and today', () => {
+    expect(calculateDaysElapsed('2026-11-14')).toBe(0);
+    expect(calculateDaysElapsed('2026-11-10')).toBeGreaterThanOrEqual(4);
   });
 });
 
