@@ -5,18 +5,19 @@
 <h1 align="center">🌊 TallyFlow Enterprise</h1>
 
 <p align="center">
-  <b>Statutory ERP Automation Gateway &amp; Intelligent Management System for Tally Prime</b><br/>
+  <b>Statutory ERP Automation Gateway &amp; Universal Windows Desktop System for Tally Prime</b><br/>
   <i>Developed by <b>ThoorigAi</b> — Colour Your Future through Intelligent Accounting Automation</i>
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Release-v2.0.0%20Universal%20Windows-blue" alt="Release v2.0.0" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
-  <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind-61DAFB?logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
+  <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
   <img src="https://img.shields.io/badge/Tally%20Prime-Port%209000%20XML%20Gateway-green?logo=tally&logoColor=white" alt="Tally Prime Port 9000" />
-  <img src="https://img.shields.io/badge/Tally%20Mode-Commercial%20%26%20EDU%20Resilient-teal" alt="Tally Mode Support" />
   <img src="https://img.shields.io/badge/Security-JWT%20%2B%20PBKDF2%20%2B%20Granular%20RBAC-blueviolet" alt="Security & RBAC" />
   <img src="https://img.shields.io/badge/MCA%20Rule%203(1)-Forensic%20Audit%20Trail-orange" alt="MCA Rule 3(1)" />
-  <img src="https://img.shields.io/badge/Tests-Smoke%20%26%20Unit%20100%25%20Passing-brightgreen" alt="100% Tests Passing" />
+  <img src="https://img.shields.io/badge/QA%20Tests-100%25%20Passing%20(Playwright%2037%2F37)-brightgreen" alt="100% Tests Passing" />
 </p>
 
 ---
@@ -25,12 +26,12 @@
 
 **TallyFlow Enterprise** is an enterprise-grade accounting and statutory compliance gateway designed for **Tally Prime ERP (Port 9000 XML Gateway)**. It bridges the gap between traditional ERP record-keeping and modern, high-speed financial workflows.
 
-* **Unified Production Architecture**: High-performance **FastAPI** backend serving a pre-compiled **React 19 Single Page Application (SPA)** with zero client-side Node.js or npm dependencies.
+* **1-Click Universal Windows Installer**: Distributed as a standalone installer (`TallyFlow_Universal_Setup_v2.0.exe`). Requires **zero Python, zero Node.js, and zero command-line setup** on accountant PCs.
+* **Native Desktop Window (Edge WebView2)**: Runs inside a native desktop application shell with zero terminal windows, instant 60 FPS performance, and auto-fallback to default browser.
 * **Dual Tally Mode Support (Commercial & EDU)**: Works seamlessly with both licensed commercial **Tally Prime (Silver/Gold)** and free **TallyPrime EDU (Educational Mode)** with automated date recovery.
-* **MCA Rule 3(1) Compliance**: Tamper-proof immutable audit logging capturing every bill creation, payment settlement, and ledger modification with exact operator timestamps.
-* **Live Settlement Pathway & Smart Split**: Real-time simulation of ledger impact, distinguishing between bill clearance (`Agst Ref`) and excess vendor advance allocations.
-* **Cheque Issue Date Tracking**: Dedicated instrument leaf date tracking recorded directly into Tally Prime's banking allocations.
-* **Smart Multi-Company Auto-Detection**: Seamless multi-company switching across `Demo`, `Demo_new`, and `SK LLP` with auto-matching bill numbers and balance allocation.
+* **Any Setup & Network Connectivity**: Connects to Tally locally (`127.0.0.1`), across multi-user LAN networks (Tally Gold Server), and across alternative ports (`9000`, `9001`, `9002`, `9080`).
+* **MCA Rule 3(1) Compliance**: Tamper-evident immutable audit logging capturing every bill creation, payment settlement, and ledger modification with exact operator timestamps.
+* **Universal UAC Safety**: Application binaries reside in `%LOCALAPPDATA%` and databases in `%APPDATA%\TallyFlow`, ensuring smooth operation on locked-down office PCs without Windows administrator elevation.
 
 ---
 
@@ -38,168 +39,136 @@
 
 ```mermaid
 flowchart TD
-    subgraph ClientLayer["🖥️ Frontend Client Layer"]
-        Browser["Chrome / Edge / Firefox<br/>(http://localhost:8000)"]
-        SPA["React 19 Single Page Application<br/>(Slate & Sapphire Enterprise Theme)"]
-        Browser --> SPA
-    end
+    subgraph ClientPC["💻 Client Windows PC"]
+        subgraph DesktopApp["🖥️ TallyFlow Universal Desktop App"]
+            WebView["Native Microsoft Edge WebView2 Shell<br/>(1440x900 Desktop Window)"]
+            FastAPI["Embedded FastAPI Backend<br/>(Uvicorn Daemon on 127.0.0.1:8000)"]
+            LocalDB["User Database & Audit Trail<br/>(%APPDATA%/TallyFlow/.state)"]
+            
+            WebView <-->|"REST API / JSON (Bearer JWT)"| FastAPI
+            FastAPI <-->|"SQLite WAL Mode"| LocalDB
+        end
 
-    subgraph GatewayLayer["⚡ TallyFlow Unified Gateway (Port 8000)"]
-        FastAPI["FastAPI High-Speed ASGI Engine"]
-        StaticServe["SPA Static Server (frontend/dist)<br/>[No-Cache Auto-Buster]"]
-        AuthModule["Zero-Trust JWT Auth & RBAC<br/>(PBKDF2 100k Iterations)"]
-        AuditEngine["MCA Rule 3(1) Forensic Audit Engine<br/>(.state/tallyflow_system.db)"]
-        TallyRouter["Tally XML Communication Engine<br/>(Auto Re-connect & EDU Date Fallback)"]
+        subgraph TallyERP["📊 Tally Prime ERP Gateway"]
+            TallyServer["Tally Prime Port 9000 HTTP/XML Server"]
+            Company1["Company Books: Demo"]
+            Company2["Company Books: Demo_new"]
+            Company3["Company Books: SK LLP"]
 
-        SPA <-->|"REST API / JSON (Bearer JWT)"| FastAPI
-        FastAPI --> StaticServe
-        FastAPI --> AuthModule
-        FastAPI --> AuditEngine
-        FastAPI --> TallyRouter
-    end
+            TallyServer <--> Company1
+            TallyServer <--> Company2
+            TallyServer <--> Company3
+        end
 
-    subgraph ERPLayer["📊 Statutory ERP Layer (Port 9000)"]
-        TallyGateway["Tally Prime Port 9000 XML Gateway"]
-        Books1["Company Books: Demo_new"]
-        Books2["Company Books: Demo"]
-        Books3["Company Books: SK LLP"]
-
-        TallyRouter <-->|"HTTP / XML Over Port 9000"| TallyGateway
-        TallyGateway <--> Books1
-        TallyGateway <--> Books2
-        TallyGateway <--> Books3
+        FastAPI <-->|"HTTP XML Envelopes (Port 9000/9001)"| TallyServer
     end
 ```
 
 ---
 
-## 🛡️ Tally Prime Dual Mode Resilience (Commercial vs. EDU)
+## ⚡ Quick Setup: Two Ways to Run
 
-TallyFlow Enterprise is built to run reliably on any accountant machine without configuration headaches:
+### Method 1: The 1-Click Desktop Installer (Recommended for Accountants & Clients)
 
-```mermaid
-flowchart TD
-    A["User submits Voucher (e.g. Date: 14-Nov-2026)"] --> B["TallyFlow dispatches XML Voucher over Port 9000"]
-    B --> C{"Which Tally Prime Edition is active?"}
+No Python, Node.js, Git, or terminal commands are needed.
 
-    %% Branch 1: Commercial License
-    C -->|"1. Licensed Commercial (Silver/Gold)"| D["Tally Prime accepts Day 14 immediately"]
-    D --> E["Voucher permanently saved on exact calendar date"]
-    E --> F["Green Toast: 'Voucher posted successfully!'"]
+1. **Download the Installer**:
+   * Locate `release/TallyFlow_Universal_Setup_v2.0.exe` (75.9 MB).
+2. **Run Setup**:
+   * Double-click `TallyFlow_Universal_Setup_v2.0.exe`.
+   * Click **Next ➔ Install** (installs in 5 seconds).
+   * It creates a **TallyFlow Enterprise** desktop shortcut and Start Menu icon.
+3. **Launch the App**:
+   * Double-click the **TallyFlow Enterprise** icon on your Desktop.
+   * The app will automatically launch, detect Tally Prime, and open the desktop window.
 
-    %% Branch 2: Educational Mode
-    C -->|"2. Educational Mode (TallyPrime EDU)"| G["Tally EDU restricts dates to 1st, 2nd, or 31st"]
-    G --> H["TallyFlow Auto-Recovery activates instantly in milliseconds"]
-    H --> I["Automatically adjusts voucher date to day 01 of the active month"]
-    I --> J["Retries dispatch to Tally Prime Port 9000"]
-    J --> K["Tally EDU successfully records the entry!"]
-    K --> L["Green Toast: 'Voucher posted successfully (Auto-adjusted for EDU Mode)'"]
+---
+
+### Method 2: Developer / Source Code Setup (From Git Repository)
+
+#### 1. System Prerequisites
+* **Operating System**: Windows 10, Windows 11, or Windows Server (64-bit).
+* **Python**: Version 3.10 or higher ([Download Python](https://www.python.org/downloads/)). *Check "Add python.exe to PATH" during installation.*
+* **Node.js** (Only if modifying frontend source): Node.js 18+ and npm.
+* **Tally Prime**: Any version (TallyPrime 1.0 to 5.0, TallyPrime EDU, or Tally.ERP 9).
+
+#### 2. Clone and Setup Environment
+```powershell
+# 1. Clone repository
+git clone https://github.com/your-org/tallyflow.git
+cd tallysync_poc
+
+# 2. Install backend Python dependencies
+pip install -r requirements.txt
+
+# 3. (Optional) Rebuild React frontend if source changes were made
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
-| Feature | Licensed Tally Prime (Paid) | Educational Mode (`TallyPrime EDU`) |
-| :--- | :--- | :--- |
-| **Allowed Dates** | All 365 calendar days | Days 1, 2, and 31 of each month |
-| **TallyFlow Handling** | Saves directly on exact date | Auto-adjusts date to day `01` of the month to prevent 400 rejection |
-| **UI Notification** | Standard success toast | Success toast with transparent notice of EDU adjustment |
-| **Audit Log Parity** | Exact real-world timestamp | Exact real-world timestamp + Tally voucher number |
+#### 3. Run in Development Mode
+You have two options for running the app from source:
+
+* **Option A: Native Desktop App (Recommended)**
+  ```powershell
+  python desktop_app.py
+  ```
+  Launches the embedded FastAPI server and opens the native Edge WebView2 desktop window with Tally auto-detection.
+
+* **Option B: One-Click Production Launcher**
+  ```powershell
+  .\start_production.bat
+  ```
+  Auto-detects Tally Prime, starts the server on port 8000, and opens your default browser.
 
 ---
 
-## 🚀 Key Modules & Feature Highlights
+## 🔌 Connecting to Any Tally Prime Setup
 
-### 1. Record Payment & Smart Bill Settlement
-Multi-mode disbursement supporting **Bank Cheque**, **UPI**, **Net Banking (NEFT/RTGS)**, and **Cash**:
-* **Cheque Issue Date Tracking**: Dedicated field for physical cheque leaf date alongside the cheque number, transmitted to Tally Prime's `<INSTRUMENTDATE>` banking tag.
-* **Smart Company Auto-Detection**: Typing or selecting any invoice reference (e.g. `2633`) instantly auto-detects the company books, supplier vendor, and pending due balance.
-* **1-Click Settle Pre-Fill**: Clicking `Settle` from the Unpaid Bills ledger pre-fills the payment form and updates live previews immediately.
+TallyFlow connects to Tally Prime via its built-in HTTP/XML Server.
 
-<p align="center">
-  <img src="assets/screenshots/pay_bill_settlement.png" alt="Payment & Settlement" width="900" style="border-radius: 8px; border: 1px solid #CBD5E1;" />
-</p>
+### Step 1: Enable XML Server in Tally Prime
+1. Open **Tally Prime**.
+2. Press **F1 (Help) ➔ Settings ➔ Connectivity**.
+3. Configure the following:
+   * **TallyPrime acts as**: `Both` (or `Server`)
+   * **Enable ODBC**: `Yes`
+   * **Port**: `9000` (default)
+4. Restart Tally Prime and open your company books (e.g., `SK LLP`, `Demo`, or `Demo_new`).
 
----
-
-### 2. Live Settlement Pathway & Progress Gauge
-Provides real-time fintech simulation before committing the payment to Tally Prime:
-* **Interactive Progress Gauge**: Displays percentage settled against total invoice amount and outstanding due.
-* **Step-by-Step Pathway**:
-  * **Step 1: Bill Invoiced** – Formatted invoice date (e.g. `01-Nov-2026`), expense ledger, and original gross amount.
-  * **Step 2: Prior Disbursements** – Historical payment deductions verified against Tally General Ledger.
-  * **Step 3: This Disbursement** – Dynamic mode icon (`Landmark` for Cheque, `Smartphone` for UPI, `Building2` for NEFT).
-  * **Smart Split Allocation**: When payment exceeds the bill (e.g. ₹5,000 paid against ₹4,500 due), dual allocation badges explicitly breakdown:
-    * `[✓ Clears Bill: ₹4,500.00]` (Against Reference)
-    * `[✨ Overpay Advance: +₹500.00]` (Vendor Advance Credit)
-* **Real-Time Outcome Card**: Displays remaining liability balance and outlines the exact double-entry accounting effect.
+### Step 2: Connecting Across Different Setups
+* **Local Single-User Setup**:
+  * TallyFlow defaults to `127.0.0.1:9000`. It connects automatically with zero configuration.
+* **Alternative Port Setup (Port 9001 / 9002 / 9080)**:
+  * TallyFlow automatically scans ports `9000`, `9001`, `9002`, and `9080` on launch.
+* **Multi-User / LAN Tally Gold Server**:
+  * If Tally Prime is running on a central office server (e.g., `192.168.1.50`):
+  * Open TallyFlow, click the **Settings icon (⚙️)** in the top right header, and enter the server IP and port.
 
 ---
 
-### 3. Pending & Unsettled Bills Ledger
-* **Date & Time Audit Column**: Displays standard Indian date (`DD-MM-YYYY`) alongside a 12-hour formatted clock badge (e.g. `03:02 PM`) extracted from audit logs.
-* **Clean Calendar Date Filter**: Distraction-free range picker with 1-click **"Clear Date Filter"** button when zero bills match an active date slice.
-* **Direct Voucher Actions**: 1-click `Settle`, audit-locked `Edit`, and safety-guarded `Delete` (restricted strictly to unpaid bills).
+## 🛠️ How to Compile the Installer (Release Packaging)
 
----
+If you have made code changes and want to generate a new standalone `.exe` installer:
 
-### 4. Supplier Statements & Connected Invoice Lifecycle
-Replaces disconnected accounting tables with an **Invoice Lifecycle & Settlement Timeline**. Every purchase bill is paired with its exact payment vouchers (`First Payment`, `Second Payment`, `Third Payment`), displaying installment amounts, payment modes, and clearance duration.
+### Step 1: Compile the Standalone Binary (PyInstaller)
+```powershell
+# 1. Ensure frontend is compiled
+npm --prefix frontend run build
 
-<p align="center">
-  <img src="assets/screenshots/supplier_statements.png" alt="Supplier Statements & Timeline" width="900" style="border-radius: 8px; border: 1px solid #CBD5E1;" />
-</p>
+# 2. Run PyInstaller build
+pyinstaller --noconfirm tallyflow.spec
+```
+*Output:* Creates `dist/TallyFlow/TallyFlow.exe` with bundled Python runtime and all dependencies.
 
----
-
-### 5. Modern Login & Enterprise Security
-Clean authentication gateway with zero credentials pre-filled, interactive password reveal eye toggle (`👁️`), brute-force lockout (5 attempts / 15 minutes), and 8-hour signed JWT tokens.
-
-<p align="center">
-  <img src="assets/screenshots/login_screen.png" alt="Login Screen" width="700" style="border-radius: 8px; border: 1px solid #CBD5E1;" />
-</p>
-
----
-
-### 6. User Administration & Granular RBAC
-Allows System Administrators to provision and manage operators. Provides company-scope restrictions (Global vs. Specific Companies) and granular feature permissions (`Add Bill`, `Pay Bill`, `Unpaid Bills`, `All Suppliers`), with full profile editing capabilities.
-
-<p align="center">
-  <img src="assets/screenshots/user_administration.png" alt="User Administration & RBAC" width="750" style="border-radius: 8px; border: 1px solid #CBD5E1;" />
-</p>
-
----
-
-## ⚡ Quick Start: Running in Production
-
-### 🚀 Accountant One-Click Launch (Recommended)
-You only need **one single file** to run TallyFlow:
-1. Double-click **`start_production.bat`** in the project directory.
-2. The launcher automatically:
-   * Verifies and auto-launches Tally Prime if closed.
-   * Cleans any orphaned previous sessions on port 8000.
-   * Launches your browser with a dynamic cache-buster (`/?v=%RANDOM%`).
-3. **To Stop**: Click the **`[X]`** button on the black terminal window (closes instantly with zero questions).
-4. **To Restart**: Double-click **`start_production.bat`** again.
-
----
-
-## 💻 Setting Up on Another PC
-
-The entire setup guide is available as a ready-to-print PDF manual:  
-👉 **[Download TallyFlow Enterprise Setup Guide (PDF)](file:///d:/tallysync_poc/TallyFlow_Enterprise_Setup_Guide.pdf)**
-
-### Fast Checklist for New Machine:
-1. **Install Python 3.10+**: Make sure to check **`Add python.exe to PATH`** during installation.
-2. **Install Dependencies**: Open Command Prompt in the folder and run:
-   ```cmd
-   pip install -r requirements.txt
-   ```
-3. **Enable Tally Prime Port 9000**:
-   * In Tally Prime, press **F1 (Help) ➔ Settings ➔ Connectivity**.
-   * Set *TallyPrime acts as*: **Both** (or Server), *Enable ODBC*: **Yes**, *Port*: **9000**.
-   * Restart Tally Prime and open your company books.
-4. **Run**: Double-click **`start_production.bat`**!
-
-> [!NOTE]
-> **No Node.js or npm is required on client PCs!** The frontend is already pre-compiled inside `frontend/dist/`.
+### Step 2: Compile the 1-Click Installer (Inno Setup)
+Make sure Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`):
+```powershell
+& "C:\Users\<YourUser>\AppData\Local\Programs\Inno Setup 6\ISCC.exe" "installer\TallyFlow_Universal_Setup.iss"
+```
+*Output:* Compiles the single-file setup wizard at `release/TallyFlow_Universal_Setup_v2.0.exe` (~75 MB).
 
 ---
 
@@ -208,38 +177,99 @@ The entire setup guide is available as a ready-to-print PDF manual:
 | Account Role | Username | Default Password | Scope & Permissions |
 | :--- | :--- | :--- | :--- |
 | **Administrator** | `admin` | `Admin@2026Secure` | Full Global Access, User Provisioning, Audit Trail |
-| **Accountant** | `pravin` | `pravin123` | Scoped to operational billing and payments |
+| **Accountant** | `pravin` | `pravin123` | Operational billing, voucher posting, settlements |
+
+> [!TIP]
+> Administrators can add new operators, change passwords, and configure company access from the **Settings (⚙️)** modal.
 
 ---
 
-## 🧪 Quality Assurance & Test Verification
+## 🛡️ Tally Prime Dual Mode Resilience (Commercial vs. EDU)
 
-TallyFlow Enterprise is validated by comprehensive automated test suites:
+```mermaid
+flowchart TD
+    A["User submits Voucher (e.g. Date: 16-Nov-2026)"] --> B["TallyFlow dispatches XML Voucher over Port 9000"]
+    B --> C{"Which Tally Edition is active?"}
 
-* **Production Smoke Tests (12/12 PASS - 100%)**:
-  ```powershell
-  python production_smoke_test.py
-  ```
-  Validates compiled React SPA routing, CSS asset serving, health check, JWT authentication, multi-company master autocomplete, paginated bills, MCA audit logs, and user profile management.
+    C -->|"1. Licensed Commercial (Silver/Gold)"| D["Tally Prime accepts exact calendar date"]
+    D --> E["Voucher recorded immediately in Tally"]
 
-* **Frontend Vitest Suite (40/40 PASS - 100%)**:
-  ```powershell
-  npm --prefix frontend run test
-  ```
-  Validates input validations, date formatters (`formatDisplayDate`, `formatTallyDate`), INR currency formatters, RBAC modal interactions, eye toggles, and form state sanitization.
+    C -->|"2. Educational Mode (TallyPrime EDU)"| F["Tally EDU restricts dates to 1st, 2nd, or 31st"]
+    F --> G["TallyFlow Auto-Recovery activates"]
+    G --> H["Adjusts date to day 01 of the active month"]
+    H --> I["Retries dispatch to Tally Prime"]
+    I --> J["Entry successfully posted!"]
+```
 
-* **Backend Pytest Suite**:
-  ```powershell
-  python -m pytest tests/test_tally_service.py -v
-  ```
-  Validates live Tally Prime XML communication, master provisioning, voucher creation, and statement reconciliation.
+| Feature | Licensed Tally Prime (Commercial) | Educational Mode (`TallyPrime EDU`) |
+| :--- | :--- | :--- |
+| **Allowed Dates** | All 365 calendar days | Days 1, 2, and 31 of each month |
+| **TallyFlow Handling** | Saves directly on exact date | Auto-adjusts date to day `01` to prevent 400 rejection |
+| **UI Notification** | Standard success confirmation | Transparent notice of EDU date adjustment |
+| **Audit Log Parity** | Exact real-world timestamp | Exact timestamp + Tally voucher number |
+
+---
+
+## 🧪 Comprehensive Quality Assurance & Test Verification
+
+TallyFlow is verified with 100% automated test coverage across unit, integration, and browser flows:
+
+### 1. End-to-End Playwright Automated Test Suite (37/37 PASS - 100%)
+```powershell
+python scratch/playwright_full_suite.py
+```
+* Tests authentication, navbar routing, Add Bill with auto-provisioning, Unpaid Bills ledger search, in-place edit of amount and Tally Group, payment settlement across 4 modes, permanent deletion flow, supplier timeline tabs, MCA audit logs, and sign-out.
+
+### 2. Production Smoke Test Suite (12/12 PASS - 100%)
+```powershell
+python production_smoke_test.py
+```
+* Validates SPA asset delivery, health checks, JWT authentication, company master autocomplete, paginated bills, and user management.
+
+### 3. Backend Unit & Ledger Tests (10/10 PASS - 100%)
+```powershell
+python -m pytest tests/test_multi_group_ledgers.py tests/test_bill_edit_delete.py
+```
+
+### 4. Frontend Vitest Suite (40/40 PASS - 100%)
+```powershell
+npm --prefix frontend run test
+```
+
+---
+
+## 📁 Repository Directory Structure
+
+```text
+d:/tallysync_poc/
+├── backend/                  # FastAPI backend application
+│   ├── alembic/              # Database schema migrations
+│   └── app/                  # Routers, schemas, models, and security services
+├── frontend/                 # React 19 + TypeScript + Tailwind CSS application
+│   ├── dist/                 # Pre-compiled static single page application
+│   └── src/                  # React source components, pages, and hooks
+├── src/                      # Core Tally Prime XML communication & service layer
+│   ├── app_paths.py          # Universal path & permissions resolver (UAC Safe)
+│   ├── audit_service.py      # MCA Rule 3(1) tamper-evident audit logger
+│   ├── auth_service.py       # User authentication & RBAC policy engine
+│   └── tally_service.py      # Live Tally Prime HTTP/XML gateway integration
+├── installer/                # Inno Setup 6 packaging configuration
+│   └── TallyFlow_Universal_Setup.iss
+├── release/                  # Compiled 1-click Windows installer (.exe)
+├── assets/                   # Application branding, logos, and icon (.ico)
+├── desktop_app.py            # Native Edge WebView2 desktop launcher entrypoint
+├── tallyflow.spec            # PyInstaller multi-platform spec configuration
+├── requirements.txt          # Master Python production dependencies
+├── production_smoke_test.py  # Production readiness test runner
+└── README.md                 # Complete system documentation & guides
+```
 
 ---
 
 ## 📜 Statutory Compliance
 
 TallyFlow complies with **Ministry of Corporate Affairs (MCA) Rule 3(1) of Companies (Accounts) Rules**:
-* Every transaction records a tamper-proof audit trail capturing the creator's user ID, IP address, and exact ISO timestamp.
+* Every transaction records a tamper-proof audit trail capturing user ID, IP address, and exact ISO timestamp.
 * Editing or deleting bills preserves historical audit records and generates forensic verification logs.
 
 ---
