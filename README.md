@@ -230,7 +230,7 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | `Failed to load Python DLL ... python3xx.dll` | The installed files are incomplete (usually removed by antivirus). Install the latest release again. If it comes back, restore the file from **Windows Security ➔ Protection history** and add `%LOCALAPPDATA%\Programs\TallyFlow` as an exclusion. |
 | `No module named uvicorn` when running `start_production.bat` | The launcher now installs packages automatically. If it still fails, run `python -m pip install -r requirements.txt` and check your internet connection. |
 | Window shows "Starting TallyFlow..." for a long time | Normal for up to a minute on the first launch after an install or update (antivirus scan). |
-| App window opens but shows **Network Failure** on every screen | The built-in server failed to start. Install v2.0.4 or later (fixes this for double-click launches) and check `%APPDATA%\TallyFlow\logspp.log` for the error. |
+| App window opens but shows **Network Failure** on every screen | The built-in server failed to start. Install v2.0.4 or later (fixes this for double-click launches) and check `%APPDATA%\TallyFlow\logs\app.log` for the error. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. |
 
 ---
