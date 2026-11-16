@@ -22,6 +22,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
@@ -152,9 +153,23 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+_download_lock = threading.Lock()
+
+
 def download_update(info: UpdateInfo,
                     progress: Optional[Callable[[int, int], None]] = None) -> Path:
-    """Download (or reuse a cached copy of) the installer and verify it."""
+    """Download (or reuse a cached copy of) the installer and verify it.
+
+    Serialized: if the background pre-download is still running when the user
+    clicks "Install now", this waits for it and then reuses the cached file
+    instead of writing the same .part file twice.
+    """
+    with _download_lock:
+        return _download_update_locked(info, progress)
+
+
+def _download_update_locked(info: UpdateInfo,
+                            progress: Optional[Callable[[int, int], None]] = None) -> Path:
     _setup_logging()
     if not info.download_url.startswith(ALLOWED_DOWNLOAD_HOSTS):
         raise RuntimeError(f"Refusing download from untrusted URL: {info.download_url}")
