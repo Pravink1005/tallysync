@@ -7,6 +7,8 @@
   .\build_release.ps1 -Version 2.0.3 -Notes "Fixed bill date import"
   .\build_release.ps1 -Version 2.0.4 -Notes "Critical Tally fix" -Mandatory
   .\build_release.ps1 -Version 2.0.5 -Notes "Test build" -SkipPublish   # build only
+  .\build_release.ps1 -Version 2.0.5 -Notes "..." -PublishOnly          # publish an already-built
+                                                                       # version (e.g. after a failed upload)
 
 .NOTES
   Requires: Python with requirements + pyinstaller, Inno Setup 6, git signed in
@@ -16,7 +18,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Notes = "Bug fixes and improvements.",
     [switch]$Mandatory,
-    [switch]$SkipPublish
+    [switch]$SkipPublish,
+    [switch]$PublishOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,7 +34,18 @@ function Fail($msg) { Write-Host "`n[ERROR] $msg" -ForegroundColor Red; exit 1 }
 # --- 1. Validate -------------------------------------------------------------
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "Version must look like 2.0.3" }
 $current = (Select-String -Path "src\version.py" -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-if ([version]$Version -le [version]$current) { Fail "Version $Version must be greater than current $current" }
+$exe = "release\TallyFlow_Universal_Setup_v$Version.exe"
+$manifestPath = "release\update.json"
+if ($PublishOnly) {
+    if ($Version -ne $current) { Fail "-PublishOnly needs the already-built version ($current), not $Version" }
+    if (-not (Test-Path $exe) -or -not (Test-Path $manifestPath)) { Fail "$exe or $manifestPath not found - build it first" }
+    $built = Get-Content $manifestPath -Raw | ConvertFrom-Json
+    if ($built.version -ne $Version -or $built.sha256 -ne (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) {
+        Fail "$manifestPath does not match $exe - rebuild with -SkipPublish first"
+    }
+    $Mandatory = [bool]$built.mandatory
+    if ($built.notes) { $Notes = $built.notes }
+} elseif ([version]$Version -le [version]$current) { Fail "Version $Version must be greater than current $current" }
 
 if (-not $SkipPublish) {
     $branchNow = (git rev-parse --abbrev-ref HEAD).Trim()
@@ -45,6 +59,7 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
           "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { Fail "Inno Setup 6 not found. Install it: winget install JRSoftware.InnoSetup" }
 
+if (-not $PublishOnly) {
 # --- 2. Bump version -----------------------------------------------------------
 Step "Setting version $current -> $Version"
 $versionFile = @"
@@ -74,10 +89,8 @@ try {
     Fail "$_ (version reset to $current)"
 }
 
-$exe = "release\TallyFlow_Universal_Setup_v$Version.exe"
-$sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+$sha =(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 $manifest = [ordered]@{ version = $Version; sha256 = $sha; mandatory = [bool]$Mandatory; notes = $Notes }
-$manifestPath = "release\update.json"
 [IO.File]::WriteAllText("$Root\$manifestPath", ($manifest | ConvertTo-Json))
 Write-Host "Installer: $exe"
 Write-Host "SHA-256:   $sha"
@@ -93,10 +106,15 @@ git add src/version.py
 git commit -m "Release v$Version" | Out-Null
 git push origin $Branch
 if ($LASTEXITCODE -ne 0) { Fail "git push failed" }
+}  # end of build steps (skipped with -PublishOnly)
 
 # --- 5. Create GitHub release + upload assets ------------------------------
 Step "Publishing GitHub release v$Version"
-$cred = "protocol=https`nhost=github.com`nusername=Pravink1005`n`n" | git credential fill
+# Windows PowerShell 5.1 mangles text piped into native commands, so feed git via a file.
+$credIn = [IO.Path]::GetTempFileName()
+[IO.File]::WriteAllText($credIn, "protocol=https`nhost=github.com`nusername=Pravink1005`n`n")
+$cred = cmd /c "git credential fill < `"$credIn`""
+Remove-Item $credIn -ErrorAction SilentlyContinue
 $token = ($cred | Where-Object { $_ -like "password=*" }) -replace '^password=', ''
 if (-not $token) { Fail "No GitHub login found. Run 'git push' once to sign in, then re-run." }
 $headers = @{ Authorization = "Bearer $token"; Accept = "application/vnd.github+json" }
