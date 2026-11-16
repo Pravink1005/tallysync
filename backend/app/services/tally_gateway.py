@@ -26,6 +26,7 @@ from src.tally_service import (
     delete_bill_record,
     post_single_payment,
     ensure_master_ledger,
+    ensure_tally_group,
     get_vendor_statement,
     append_bill_to_excel,
     append_payment_to_excel,
@@ -110,6 +111,7 @@ def create_bill_transaction(
     item: str,
     username: str,
     role: str = "admin",
+    item_group: str = "Fixed Assets",
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -133,7 +135,7 @@ def create_bill_transaction(
             vendor_name=vendor,
             vendor_group="Sundry Creditors",
             item_name=item,
-            item_group="Fixed Assets",
+            item_group=item_group or "Fixed Assets",
             amount=amount,
             invoice_no=ref,
             host=settings.TALLY_HOST,
@@ -193,6 +195,7 @@ def update_bill_transaction(
     item: str,
     username: str,
     role: str = "admin",
+    item_group: str = "Fixed Assets",
 ) -> Tuple[bool, str]:
     def _call():
         unpaid = get_all_unpaid_bills(company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
@@ -210,7 +213,7 @@ def update_bill_transaction(
             old_vch_no=old_vch_no,
             new_vendor=vendor,
             new_item=item,
-            new_category="Purchase Accounts",
+            new_category=item_group or "Fixed Assets",
             new_amount=amount,
             new_date=date,
             new_bill_ref=orig_ref,
@@ -281,6 +284,7 @@ def create_payment_transaction(
     username: str,
     role: str = "customer",
     instrument_date: Optional[str] = None,
+    debit_group: Optional[str] = "Sundry Creditors",
 ) -> Tuple[bool, str, Dict[str, Any]]:
     def _call():
         clean_mode = "Cash" if "Cash" in payment_mode else ("UPI" if "UPI" in payment_mode else ("Cheque" if "Cheque" in payment_mode else "Net Banking"))
@@ -295,6 +299,7 @@ def create_payment_transaction(
             cheque_no=instrument_ref or "",
             cheque_date_str=instrument_date or payment_date,
             linked_bill_ref=ref,
+            debit_group=debit_group or "Sundry Creditors",
             host=settings.TALLY_HOST,
             port=settings.TALLY_PORT,
         )
@@ -353,6 +358,34 @@ def create_bank_ledger_transaction(company: str, bank_name: str, username: str, 
             company=company,
             ledger_name=bank_name,
             parent_group="Bank Accounts",
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        success = bool(res.get("success") or res.get("errors") == 0)
+        return success
+    return execute_tally_write(_call)
+
+
+def create_ledger_transaction(company: str, ledger_name: str, parent_group: str, username: str, role: str = "admin") -> bool:
+    def _call():
+        res = ensure_master_ledger(
+            company=company,
+            ledger_name=ledger_name,
+            parent_group=parent_group,
+            host=settings.TALLY_HOST,
+            port=settings.TALLY_PORT,
+        )
+        success = bool(res.get("success") or res.get("errors") == 0)
+        return success
+    return execute_tally_write(_call)
+
+
+def create_group_transaction(company: str, group_name: str, parent_group: str, username: str, role: str = "admin") -> bool:
+    def _call():
+        res = ensure_tally_group(
+            company=company,
+            group_name=group_name,
+            parent_group=parent_group,
             host=settings.TALLY_HOST,
             port=settings.TALLY_PORT,
         )

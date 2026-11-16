@@ -76,6 +76,7 @@ def record_payment(
         username=current_user.username,
         role=current_user.role,
         instrument_date=req.instrument_date,
+        debit_group=req.debit_group or "Sundry Creditors",
     )
 
     if not success:

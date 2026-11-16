@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FilePlus2,
@@ -17,6 +17,7 @@ import {
   Check,
   ArrowRight,
   Plus,
+  Layers,
 } from 'lucide-react';
 import { CreateCompanyModal } from '../components/Modals/CreateCompanyModal';
 import { useAuth } from '../context/AuthContext';
@@ -32,6 +33,7 @@ interface SimpleAutocompleteProps {
   placeholder: string;
   icon?: React.ReactNode;
   required?: boolean;
+  typeLabel?: string;
 }
 
 const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
@@ -42,6 +44,7 @@ const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
   placeholder,
   icon,
   required = false,
+  typeLabel = 'Ledger',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,13 +59,15 @@ const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const matches = options.filter((opt) =>
-    opt.toLowerCase().includes(value.toLowerCase().trim())
-  );
-
   const isExisting = options.some(
     (opt) => opt.toLowerCase() === value.trim().toLowerCase()
   );
+
+  // If value is an exact match of an existing option, show all options on dropdown open
+  // so the user can easily switch to another option without having to backspace first!
+  const matches = value.trim() && !isExisting
+    ? options.filter((opt) => opt.toLowerCase().includes(value.toLowerCase().trim()))
+    : options;
 
   return (
     <div className="relative space-y-1" ref={containerRef}>
@@ -130,33 +135,45 @@ const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
         )}
         {value.trim() && !isExisting && (
           <span className="text-primary flex items-center gap-1 font-medium">
-            <Sparkles className="w-3 h-3 text-accent" /> New Ledger (will auto-provision in Tally)
+            <Sparkles className="w-3 h-3 text-accent" /> New {typeLabel} (will auto-provision in Tally)
           </span>
         )}
       </div>
 
       {/* Autocomplete Suggestions Popup */}
-      {isOpen && matches.length > 0 && (
+      {isOpen && (
         <div className="absolute left-0 right-0 top-full mt-1 z-40 bg-surface border border-border rounded-lg shadow-xl max-h-48 overflow-y-auto">
-          <div className="px-3 py-1.5 bg-surface-raised border-b border-border text-2xs text-text-muted font-semibold flex justify-between">
-            <span>Matching Tally Ledgers ({matches.length})</span>
-            <span className="text-primary-light">Click to select or keep typing</span>
-          </div>
-          {matches.map((item) => (
-            <div
-              key={item}
-              onMouseDown={() => {
-                onChange(item);
-                setIsOpen(false);
-              }}
-              className="px-3 py-2 text-xs text-text hover:bg-surface-raised cursor-pointer flex items-center justify-between transition-colors"
-            >
-              <span>{item}</span>
-              {item.toLowerCase() === value.trim().toLowerCase() && (
-                <Check className="w-3.5 h-3.5 text-primary shrink-0" />
-              )}
+          {matches.length > 0 ? (
+            <>
+              <div className="px-3 py-1.5 bg-surface-raised border-b border-border text-2xs text-text-muted font-semibold flex justify-between">
+                <span>Matching Tally {typeLabel === 'Group' ? 'Groups' : 'Ledgers'} ({matches.length})</span>
+                <span className="text-primary-light">Click to select or keep typing</span>
+              </div>
+              {matches.map((item) => (
+                <div
+                  key={item}
+                  onMouseDown={() => {
+                    onChange(item);
+                    setIsOpen(false);
+                  }}
+                  className={`px-3 py-2 text-xs hover:bg-surface-raised cursor-pointer flex items-center justify-between transition-colors ${
+                    item.toLowerCase() === value.trim().toLowerCase()
+                      ? 'bg-primary/10 text-primary font-semibold'
+                      : 'text-text'
+                  }`}
+                >
+                  <span>{item}</span>
+                  {item.toLowerCase() === value.trim().toLowerCase() && (
+                    <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                  )}
+                </div>
+              ))}
+            </>
+          ) : (
+            <div className="p-3 text-xs text-text-muted">
+              Press enter or keep typing. <strong className="text-primary font-semibold">&quot;{value.trim()}&quot;</strong> will auto-provision in Tally.
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>
@@ -174,6 +191,7 @@ export const AddBillPage: React.FC = () => {
   const [vendor, setVendor] = useState('');
   const [ref, setRef] = useState('');
   const [item, setItem] = useState('');
+  const [group, setGroup] = useState('Fixed Assets');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayStr);
 
@@ -181,17 +199,31 @@ export const AddBillPage: React.FC = () => {
     vendor: false,
     ref: false,
     item: false,
+    group: false,
     amount: false,
   });
 
   // Create Company Modal state
   const [isCreateCompanyOpen, setIsCreateCompanyOpen] = useState(false);
 
+  // Standard clean Tally Groups (No parenthetical examples)
+  const defaultGroups = [
+    'Fixed Assets',
+    'Indirect Expenses',
+    'Direct Expenses',
+    'Duties & Taxes',
+    'Purchase Accounts',
+    'Current Assets',
+    'Current Liabilities',
+    'Capital Account',
+  ];
+
   // Success dialog state
   const [savedBillInfo, setSavedBillInfo] = useState<{
     vendor: string;
     ref: string;
     item: string;
+    group?: string;
     amount: number;
     company: string;
   } | null>(null);
@@ -246,6 +278,17 @@ export const AddBillPage: React.FC = () => {
     staleTime: 15000,
   });
 
+  // Memoized available groups list combining standard groups and masters groups
+  const allAvailableGroups = useMemo(() => {
+    const list = [...defaultGroups];
+    (masters?.groups || []).forEach((g) => {
+      if (g && !list.includes(g)) {
+        list.push(g);
+      }
+    });
+    return list;
+  }, [masters?.groups, defaultGroups]);
+
   const createBillMutation = useMutation({
     mutationFn: async () => {
       const numAmount = parseFloat(amount);
@@ -254,6 +297,7 @@ export const AddBillPage: React.FC = () => {
         vendor: vendor.trim(),
         ref: ref.trim(),
         item: item.trim(),
+        group: group,
         amount: numAmount,
         date,
       });
@@ -263,6 +307,7 @@ export const AddBillPage: React.FC = () => {
         vendor: vendor.trim(),
         ref: ref.trim(),
         item: item.trim(),
+        group: group,
         amount: parseFloat(amount),
         company: selectedCompany,
       });
@@ -272,9 +317,10 @@ export const AddBillPage: React.FC = () => {
       setVendor('');
       setRef('');
       setItem('');
+      setGroup('Fixed Assets');
       setAmount('');
       setDate(todayStr);
-      setTouched({ vendor: false, ref: false, item: false, amount: false });
+      setTouched({ vendor: false, ref: false, item: false, group: false, amount: false });
       success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
     },
     onError: (err: any) => {
@@ -285,7 +331,7 @@ export const AddBillPage: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setTouched({ vendor: true, ref: true, item: true, amount: true });
+    setTouched({ vendor: true, ref: true, item: true, group: true, amount: true });
 
     if (!selectedCompany) {
       error('Company Required', 'Please select a target company.');
@@ -301,6 +347,10 @@ export const AddBillPage: React.FC = () => {
     }
     if (!item.trim() || item.trim().length < 2) {
       error('Item Required', 'Product or Expense Item must be at least 2 characters.');
+      return;
+    }
+    if (!group.trim()) {
+      error('Group Required', 'Tally Group is required.');
       return;
     }
     const numAmt = parseFloat(amount);
@@ -474,50 +524,69 @@ export const AddBillPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Row: Product / Expense Item & Amount */}
+              {/* Row: Product / Item & Tally Group */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Product / Expense Item */}
+                {/* Product / Item */}
                 <div>
                   <SimpleAutocomplete
-                    label="Product / Expense Item"
+                    label="Product / Item"
                     value={item}
                     onChange={(val) => setItem(val)}
                     options={masters?.items || []}
-                    placeholder="Type or select product/expense item (e.g. Laptop, Supplies)"
+                    placeholder="e.g. Laptop, Split AC, Office Furniture"
                     icon={<Package className="w-4 h-4" />}
                     required
                   />
                   {touched.item && (!item.trim() || item.trim().length < 2) && (
                     <p className="text-2xs text-error flex items-center gap-1 mt-1">
-                      <AlertCircle className="w-3 h-3" /> Item must be at least 2 characters.
+                      <AlertCircle className="w-3 h-3" /> Product / Item must be at least 2 characters.
                     </p>
                   )}
                 </div>
 
-                {/* Amount */}
+                {/* Tally Group Autocomplete */}
                 <div>
-                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                    Bill Amount (₹) <span className="text-error">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                  <SimpleAutocomplete
+                    label="Tally Group"
+                    value={group}
+                    onChange={(val) => setGroup(val)}
+                    options={allAvailableGroups}
+                    placeholder="e.g. Fixed Assets, Indirect Expenses"
+                    icon={<Layers className="w-4 h-4" />}
                     required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, amount: true }))}
-                    placeholder="0.00"
-                    className={`w-full bg-background border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none transition-colors ${
-                      touched.amount && (!amount || parseFloat(amount) <= 0)
-                        ? 'border-error focus:border-error'
-                        : 'border-border focus:border-primary'
-                    }`}
+                    typeLabel="Group"
                   />
-                  <span className="text-2xs text-text-muted mt-1 block">
-                    Total gross invoice payable amount.
-                  </span>
+                  {touched.group && !group.trim() && (
+                    <p className="text-2xs text-error flex items-center gap-1 mt-1">
+                      <AlertCircle className="w-3 h-3" /> Tally Group is required.
+                    </p>
+                  )}
                 </div>
+              </div>
+
+              {/* Bill Amount */}
+              <div>
+                <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                  Bill Amount (₹) <span className="text-error">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  onBlur={() => setTouched((p) => ({ ...p, amount: true }))}
+                  placeholder="0.00"
+                  className={`w-full bg-background border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none transition-colors ${
+                    touched.amount && (!amount || parseFloat(amount) <= 0)
+                      ? 'border-error focus:border-error'
+                      : 'border-border focus:border-primary'
+                  }`}
+                />
+                <span className="text-2xs text-text-muted mt-1 block">
+                  Total gross invoice payable amount.
+                </span>
               </div>
 
               {/* Submit CTA */}
@@ -577,7 +646,10 @@ export const AddBillPage: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
                     <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
-                    <span className="text-text">{item || 'Purchase / Expense Account'}</span>
+                    <span className="text-text font-medium">{item || 'Product / Item'}</span>
+                    <span className="text-3xs text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">
+                      {group}
+                    </span>
                   </div>
                   <span className="font-mono font-bold text-text">
                     ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
@@ -588,7 +660,10 @@ export const AddBillPage: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
                     <span className="text-2xs font-bold text-accent bg-accent/10 px-1 rounded">Cr</span>
-                    <span className="text-text">{vendor || 'Sundry Creditor'}</span>
+                    <span className="text-text font-medium">{vendor || 'Supplier / Vendor'}</span>
+                    <span className="text-3xs text-accent font-bold bg-accent/10 px-1.5 py-0.2 rounded">
+                      Sundry Creditors
+                    </span>
                   </div>
                   <span className="font-mono font-bold text-text">
                     ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
@@ -682,8 +757,13 @@ export const AddBillPage: React.FC = () => {
                 <span className="font-mono text-primary font-bold">{savedBillInfo.ref}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-text-muted">Product / Expense:</span>
-                <span className="text-text">{savedBillInfo.item}</span>
+                <span className="text-text-muted">Product / Item:</span>
+                <span className="font-semibold text-text flex items-center gap-1.5">
+                  <span>{savedBillInfo.item}</span>
+                  <span className="text-3xs text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">
+                    {savedBillInfo.group || 'Fixed Assets'}
+                  </span>
+                </span>
               </div>
               <div className="flex justify-between border-t border-border pt-2">
                 <span className="text-text-muted">Amount Recorded:</span>

@@ -52,8 +52,9 @@ describe('toInputDateFormat', () => {
 
 describe('calculateDaysElapsed', () => {
   it('calculates days between bill date and today', () => {
-    expect(calculateDaysElapsed('2026-11-14')).toBe(0);
-    expect(calculateDaysElapsed('2026-11-10')).toBeGreaterThanOrEqual(4);
+    const todayStr = new Date().toISOString().split('T')[0];
+    expect(calculateDaysElapsed(todayStr)).toBe(0);
+    expect(calculateDaysElapsed('2026-01-01')).toBeGreaterThanOrEqual(10);
   });
 });
 

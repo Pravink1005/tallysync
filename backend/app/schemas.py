@@ -106,17 +106,41 @@ class CompanyCreateRequest(BaseModel):
     address: Optional[str] = None
 
 
+class DebitLedgerItem(BaseModel):
+    name: str
+    group: str
+    balance: Optional[float] = 0.0
+
+
 class MastersResponse(BaseModel):
     company: str
     vendors: List[str]
     items: List[str]
     banks: List[str]
     cash_ledgers: List[str]
+    groups: List[str] = Field(default_factory=list)
+    fixed_assets: List[str] = Field(default_factory=list)
+    direct_expenses: List[str] = Field(default_factory=list)
+    indirect_expenses: List[str] = Field(default_factory=list)
+    duties_and_taxes: List[str] = Field(default_factory=list)
+    debit_ledgers: List[DebitLedgerItem] = Field(default_factory=list)
 
 
 class BankCreateRequest(BaseModel):
     company: str
     bank_name: str = Field(..., min_length=2)
+
+
+class LedgerCreateRequest(BaseModel):
+    company: str
+    ledger_name: str = Field(..., min_length=2, max_length=100)
+    parent_group: str = Field(..., min_length=2, max_length=100)
+
+
+class GroupCreateRequest(BaseModel):
+    company: str
+    group_name: str = Field(..., min_length=2, max_length=100)
+    parent_group: Optional[str] = Field(default="Primary", max_length=100)
 
 
 # ==============================================================================
@@ -151,6 +175,7 @@ class BillCreateRequest(BaseModel):
     date: str = Field(..., description="Date (YYYY-MM-DD or DD-MMM-YYYY)")
     amount: float = Field(..., gt=0, description="Amount must be greater than zero")
     item: str = Field(..., min_length=2, description="Item / Service description must be at least 2 characters")
+    group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense (Fixed Assets, Indirect Expenses, Direct Expenses, Duties & Taxes, Purchase Accounts)")
 
 
 class BillEditRequest(BaseModel):
@@ -159,6 +184,7 @@ class BillEditRequest(BaseModel):
     date: str = Field(..., min_length=1)
     amount: float = Field(..., gt=0)
     item: str = Field(..., min_length=2)
+    group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense")
 
 
 class BillDeleteRequest(BaseModel):
@@ -179,6 +205,7 @@ class PaymentRequest(BaseModel):
     bank_account: Optional[str] = None
     instrument_ref: Optional[str] = Field(None, description="UTR / Cheque number")
     instrument_date: Optional[str] = Field(None, description="Cheque / Instrument Issue Date (YYYY-MM-DD)")
+    debit_group: Optional[str] = Field(default="Sundry Creditors", description="Debit ledger group (Fixed Assets, Direct Expenses, Indirect Expenses, Duties & Taxes, Sundry Creditors)")
 
 
 class SmartSplitInfo(BaseModel):

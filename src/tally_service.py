@@ -307,12 +307,46 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
                 pass
 
         all_l = sorted(fb_vendors | fb_items | fb_banks | {"Cash"})
+        fb_fixed_assets = ["Laptop", "Office Furniture", "Computer & Peripherals", "Air Conditioner"]
+        fb_indirect_expenses = ["Office Rent", "Electricity Charges", "Printing & Stationery", "Tea & Pantry", "Internet & Telephone", "Staff Welfare"]
+        fb_direct_expenses = ["Freight Charges", "Loading & Unloading", "Direct Wages"]
+        fb_duties_taxes = ["CGST Output", "SGST Output", "IGST Output", "TDS Payable", "GST Payable"]
+
+        fb_debit_ledgers = []
+        seen_names = set()
+        for v in sorted(fb_vendors):
+            if v not in seen_names:
+                fb_debit_ledgers.append({"name": v, "group": "Sundry Creditors", "balance": 0.0})
+                seen_names.add(v)
+        for fa in fb_fixed_assets:
+            if fa not in seen_names:
+                fb_debit_ledgers.append({"name": fa, "group": "Fixed Assets", "balance": 0.0})
+                seen_names.add(fa)
+        for ie in fb_indirect_expenses:
+            if ie not in seen_names:
+                fb_debit_ledgers.append({"name": ie, "group": "Indirect Expenses", "balance": 0.0})
+                seen_names.add(ie)
+        for de in fb_direct_expenses:
+            if de not in seen_names:
+                fb_debit_ledgers.append({"name": de, "group": "Direct Expenses", "balance": 0.0})
+                seen_names.add(de)
+        for dt in fb_duties_taxes:
+            if dt not in seen_names:
+                fb_debit_ledgers.append({"name": dt, "group": "Duties & Taxes", "balance": 0.0})
+                seen_names.add(dt)
+
         return {
             "all_ledgers": all_l,
             "vendors": sorted(fb_vendors),
             "items": sorted(fb_items),
             "banks": sorted(fb_banks),
             "cash": ["Cash"],
+            "groups": sorted(set(STANDARD_ITEM_GROUPS) | {"Sundry Creditors", "Sundry Debtors", "Bank Accounts", "Cash-in-hand"}),
+            "fixed_assets": sorted(fb_fixed_assets),
+            "direct_expenses": sorted(fb_direct_expenses),
+            "indirect_expenses": sorted(fb_indirect_expenses),
+            "duties_and_taxes": sorted(fb_duties_taxes),
+            "debit_ledgers": fb_debit_ledgers,
             "ledger_details": {},
         }
 
@@ -347,6 +381,11 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
     items = []
     banks = []
     cash = []
+    fixed_assets = []
+    direct_expenses = []
+    indirect_expenses = []
+    duties_and_taxes = []
+    debit_ledgers = []
     details = {}
 
     for l in root.findall(".//LEDGER"):
@@ -358,7 +397,7 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
             or bool(re.search(r"\b[0-9A-F]{6}\b", name))
         ):
             continue
-        parent = l.findtext("PARENT") or ""
+        parent = (l.findtext("PARENT") or "").strip()
         bal_str = l.findtext("CLOSINGBALANCE") or "0.00"
         try:
             bal_float = float(bal_str)
@@ -377,10 +416,23 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
 
         if "sundry creditor" in p_lower and not is_product_item:
             vendors.append(name)
+            debit_ledgers.append({"name": name, "group": "Sundry Creditors", "balance": bal_float})
         elif "bank account" in p_lower or p_lower in ["bank accounts", "bank occ a/c", "bank od a/c"]:
             banks.append(name)
         elif "cash" in p_lower or name.lower() == "cash":
             cash.append(name)
+        elif "fixed asset" in p_lower or any(w in p_lower for w in ["asset", "machinery", "computer", "furniture", "vehicle", "laptop"]):
+            fixed_assets.append(name)
+            debit_ledgers.append({"name": name, "group": "Fixed Assets", "balance": bal_float})
+        elif "direct expense" in p_lower or any(w in p_lower for w in ["freight", "wages", "direct expense"]):
+            direct_expenses.append(name)
+            debit_ledgers.append({"name": name, "group": "Direct Expenses", "balance": bal_float})
+        elif "indirect expense" in p_lower or any(w in p_lower for w in ["rent", "salary", "electricity", "printing", "telephone", "indirect expense", "office"]):
+            indirect_expenses.append(name)
+            debit_ledgers.append({"name": name, "group": "Indirect Expenses", "balance": bal_float})
+        elif "duty" in p_lower or "tax" in p_lower or "gst" in p_lower or "tds" in p_lower or "tcs" in p_lower:
+            duties_and_taxes.append(name)
+            debit_ledgers.append({"name": name, "group": "Duties & Taxes", "balance": bal_float})
         else:
             # Clean item name so users never see any trailing (Group Name) suffixes like (Direct Expenses), (Fixed Assets), etc.
             clean_item = re.sub(r"\s*\(.*\)$", "", name).strip()
@@ -392,9 +444,66 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
                 if clean_item not in details:
                     clean_parent = inferred_group if (inferred_group and "debtor" not in inferred_group.lower() and "creditor" not in inferred_group.lower()) else ("Fixed Assets" if ("debtor" in parent.lower() or "creditor" in parent.lower()) else parent)
                     details[clean_item] = {"parent": clean_parent, "balance": bal_float, "raw_tally_name": name}
+            
+            # Also add to debit_ledgers if it represents an expense, asset, or liability
+            if not any(b_name in p_lower for b_name in ["bank account", "bank occ", "bank od", "cash", "sundry debtor"]):
+                debit_ledgers.append({"name": name, "group": parent or "Other Liabilities", "balance": bal_float})
 
     if "Cash" not in cash:
         cash.append("Cash")
+
+    # If specific groups have no ledgers yet in Tally, add standard accounts for immediate convenience
+    default_fixed_assets = ["Laptop", "Office Furniture", "Computer & Peripherals", "Air Conditioner"]
+    default_indirect_expenses = ["Office Rent", "Electricity Charges", "Printing & Stationery", "Tea & Pantry", "Internet & Telephone", "Staff Welfare"]
+    default_direct_expenses = ["Freight Charges", "Loading & Unloading", "Direct Wages"]
+    default_duties_taxes = ["CGST Output", "SGST Output", "IGST Output", "TDS Payable", "GST Payable"]
+
+    # Clean and merge all items (products) into fixed_assets so all products are available in product dropdown
+    clean_products = set()
+    for fa in fixed_assets:
+        c_fa = re.sub(r"\s*\(.*\)$", "", fa).strip()
+        if c_fa and len(c_fa) > 1 and not c_fa.lower().startswith("bill from") and c_fa.lower() != "goods/services":
+            clean_products.add(c_fa)
+    for it in items:
+        if it and len(it) > 1 and it.lower() != "goods/services":
+            clean_products.add(it)
+    for d_fa in default_fixed_assets:
+        clean_products.add(d_fa)
+
+    # Rebuild fixed_assets with clean product names
+    fixed_assets = sorted(clean_products)
+
+    # Ensure all clean products are in debit_ledgers under 'Fixed Assets'
+    # and remove any dirty names with (Fixed Assets) or (Loans & Advances) from debit_ledgers
+    filtered_debit_ledgers = [
+        d for d in debit_ledgers
+        if not (d["group"] == "Fixed Assets" and bool(re.search(r"\(.*\)$", d["name"])))
+        and not d["name"].lower().startswith("bill from")
+        and d["name"].lower() != "goods/services"
+    ]
+    seen_debit_names = {d["name"].lower() for d in filtered_debit_ledgers}
+    for p in fixed_assets:
+        if p.lower() not in seen_debit_names:
+            filtered_debit_ledgers.append({"name": p, "group": "Fixed Assets", "balance": 0.0})
+            seen_debit_names.add(p.lower())
+
+    for ie in default_indirect_expenses:
+        if ie.lower() not in seen_debit_names:
+            indirect_expenses.append(ie)
+            filtered_debit_ledgers.append({"name": ie, "group": "Indirect Expenses", "balance": 0.0})
+            seen_debit_names.add(ie.lower())
+    for de in default_direct_expenses:
+        if de.lower() not in seen_debit_names:
+            direct_expenses.append(de)
+            filtered_debit_ledgers.append({"name": de, "group": "Direct Expenses", "balance": 0.0})
+            seen_debit_names.add(de.lower())
+    for dt in default_duties_taxes:
+        if dt.lower() not in seen_debit_names:
+            duties_and_taxes.append(dt)
+            filtered_debit_ledgers.append({"name": dt, "group": "Duties & Taxes", "balance": 0.0})
+            seen_debit_names.add(dt.lower())
+
+    debit_ledgers = filtered_debit_ledgers
 
     # Exclude any expense accounts like 'Air Cooler Desert 70L (Bank Charges)' from the bank list
     clean_banks = [
@@ -402,12 +511,24 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
         if not any(x in b.lower() for x in ["bank charges", "charges", "fixed asset", "direct expense", "indirect expense"])
     ]
     merged_banks = sorted(set(clean_banks) | set(DEFAULT_BANKS))
+    collected_groups = set(STANDARD_ITEM_GROUPS)
+    for l_info in details.values():
+        p = l_info.get("parent")
+        if p and p.strip():
+            collected_groups.add(p.strip())
+
     return {
         "all_ledgers": sorted(set(all_ledgers) | set(merged_banks)),
         "vendors": sorted(set(vendors)),
         "items": sorted(set(items)),
         "banks": merged_banks,
         "cash": sorted(set(cash)),
+        "groups": sorted(collected_groups),
+        "fixed_assets": sorted(set(fixed_assets)),
+        "direct_expenses": sorted(set(direct_expenses)),
+        "indirect_expenses": sorted(set(indirect_expenses)),
+        "duties_and_taxes": sorted(set(duties_and_taxes)),
+        "debit_ledgers": sorted(debit_ledgers, key=lambda x: (x["group"], x["name"])),
         "ledger_details": details,
     }
 
@@ -514,6 +635,42 @@ def ensure_master_ledger(
         if alt_status.get("success"):
             return alt_status
 
+    return status
+
+
+def ensure_tally_group(
+    company: str,
+    group_name: str,
+    parent_group: str = "Primary",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+) -> dict:
+    """Ensure an Account Group exists in Tally Prime under specified parent group."""
+    group_name = group_name.strip()
+    parent_group = parent_group.strip() or "Primary"
+    if not check_tally_online(host, port):
+        return {"success": True, "created": 1, "errors": 0, "offline": True}
+
+    grp_env = ET.Element("ENVELOPE")
+    g_h = ET.SubElement(grp_env, "HEADER")
+    ET.SubElement(g_h, "VERSION").text = "1"
+    ET.SubElement(g_h, "TALLYREQUEST").text = "Import"
+    ET.SubElement(g_h, "TYPE").text = "Data"
+    ET.SubElement(g_h, "ID").text = "All Masters"
+    g_b = ET.SubElement(grp_env, "BODY")
+    g_d = ET.SubElement(g_b, "DESC")
+    g_s = ET.SubElement(g_d, "STATICVARIABLES")
+    ET.SubElement(g_s, "SVCURRENTCOMPANY").text = company
+    g_data = ET.SubElement(g_b, "DATA")
+    g_m = ET.SubElement(g_data, "TALLYMESSAGE")
+    g_n = ET.SubElement(g_m, "GROUP", {"NAME": group_name, "ACTION": "Create"})
+    ET.SubElement(g_n, "NAME").text = group_name
+    ET.SubElement(g_n, "PARENT").text = parent_group
+    xml_bytes = ET.tostring(grp_env, encoding="utf-8", xml_declaration=True)
+    resp_text = send_tally_xml(xml_bytes, host, port)
+    status = parse_response_status(resp_text)
+    if status.get("errors", 0) > 0 and "already exists" in (status.get("line_error") or "").lower():
+        return {"success": True, "created": 1, "errors": 0, "already_exists": True}
     return status
 
 
@@ -688,6 +845,7 @@ def post_single_payment(
     linked_bill_ref: str = "",
     upi_app: str = "",
     bill_due_amount: float | Decimal = None,
+    debit_group: str = "Sundry Creditors",
     host: str = "127.0.0.1",
     port: int = 9000,
 ) -> dict:
@@ -732,8 +890,20 @@ def post_single_payment(
         # Ensure Bank master exists under Bank Accounts
         ensure_master_ledger(company, bank_or_cash_ledger, "Bank Accounts", host, port)
 
-    # Ensure Vendor exists under Sundry Creditors
-    ensure_master_ledger(company, vendor_name, "Sundry Creditors", host, port)
+    # Determine proper master group for the debit ledger (Preserve existing group if ledger already exists in Tally)
+    target_debit_group = debit_group or "Sundry Creditors"
+    try:
+        current_masters = get_master_ledgers(company, host, port)
+        existing_details = current_masters.get("ledger_details", {})
+        if vendor_name in existing_details:
+            actual_parent = existing_details[vendor_name].get("parent")
+            if actual_parent and actual_parent.strip():
+                target_debit_group = actual_parent
+    except Exception:
+        pass
+
+    # Ensure Debit master exists under its proper group
+    ensure_master_ledger(company, vendor_name, target_debit_group, host, port)
 
     envelope = ET.Element("ENVELOPE")
     header = ET.SubElement(envelope, "HEADER")
@@ -773,7 +943,15 @@ def post_single_payment(
     if narration.strip():
         final_narration = narration.strip()
     else:
-        parts = [f"Payment to {vendor_name} ({payment_mode})"]
+        if "asset" in target_debit_group.lower():
+            action_desc = f"Payment for {vendor_name}"
+        elif "expense" in target_debit_group.lower():
+            action_desc = f"Expense payment for {vendor_name}"
+        elif any(w in target_debit_group.lower() for w in ["tax", "duty", "gst", "tds"]):
+            action_desc = f"Tax payment for {vendor_name}"
+        else:
+            action_desc = f"Payment to {vendor_name}"
+        parts = [f"{action_desc} ({payment_mode})"]
         if cheque_no:
             parts.append(f"Ref/Inst No: {cheque_no}")
         if linked_bill_ref:

@@ -211,6 +211,7 @@ def create_bill(
         date=req.date,
         amount=req.amount,
         item=req.item,
+        item_group=req.group or "Fixed Assets",
         username=current_user.username,
         role=current_user.role,
     )
@@ -246,6 +247,7 @@ def edit_bill(
         date=req.date,
         amount=req.amount,
         item=req.item,
+        item_group=req.group or "Fixed Assets",
         username=current_user.username,
         role=current_user.role,
     )

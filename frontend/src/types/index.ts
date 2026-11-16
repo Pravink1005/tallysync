@@ -35,12 +35,24 @@ export interface HealthStatus {
   environment: string;
 }
 
+export interface DebitLedgerItem {
+  name: string;
+  group: string;
+  balance?: number;
+}
+
 export interface MastersData {
   company: string;
   vendors: string[];
   items: string[];
   banks: string[];
   cash_ledgers: string[];
+  groups?: string[];
+  fixed_assets?: string[];
+  direct_expenses?: string[];
+  indirect_expenses?: string[];
+  duties_and_taxes?: string[];
+  debit_ledgers?: DebitLedgerItem[];
 }
 
 export interface BillItem {
