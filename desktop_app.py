@@ -21,6 +21,35 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.app_paths import get_app_dir, get_data_dir, get_state_dir
+
+
+def _redirect_missing_std_streams() -> Path:
+    """Give windowed builds a real stdout/stderr.
+
+    A PyInstaller app built with console=False and started from Explorer (a
+    double-click) has sys.stdout and sys.stderr set to None. Uvicorn's logging
+    setup writes to them, crashes inside its background thread, and the API
+    server silently never starts. Send both streams to a log file instead.
+    """
+    log_dir = get_data_dir() / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "app.log"
+    try:  # keep the log small: start fresh when it passes 2 MB
+        if log_file.exists() and log_file.stat().st_size > 2 * 1024 * 1024:
+            log_file.unlink()
+    except OSError:
+        pass
+    if sys.stdout is None or sys.stderr is None:
+        stream = open(log_file, "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = stream
+        if sys.stderr is None:
+            sys.stderr = stream
+    return log_file
+
+
+APP_LOG = _redirect_missing_std_streams()
+
 from src.tally_service import check_tally_online
 from src.tally_sync import find_tally_executable, launch_tally
 from src.update_ui import UpdateController
@@ -60,16 +89,24 @@ def scan_tally_ports() -> tuple[str, int, bool]:
 
 def start_uvicorn():
     """Start Uvicorn FastAPI server in background thread."""
-    import uvicorn
-    from backend.app.main import app
+    import traceback
+    try:
+        import uvicorn
+        from backend.app.main import app
 
-    uvicorn.run(
-        app,
-        host=HOST,
-        port=PORT,
-        log_level="warning",
-        access_log=False,
-    )
+        uvicorn.run(
+            app,
+            host=HOST,
+            port=PORT,
+            log_level="warning",
+            access_log=False,
+        )
+    except BaseException:
+        # Never fail silently: the window would load but every API call fails.
+        with open(APP_LOG, "a", encoding="utf-8") as f:
+            f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] API server crashed:\n")
+            f.write(traceback.format_exc())
+        raise
 
 
 def auto_launch_tally_if_needed():
