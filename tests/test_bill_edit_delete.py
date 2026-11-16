@@ -83,7 +83,8 @@ def test_delete_bill_cleans_state_ui_log(tmp_path):
     import json
     from pathlib import Path
 
-    log_file = Path(".state/ui_vouchers_log.json")
+    from src.app_paths import get_state_dir
+    log_file = get_state_dir() / "ui_vouchers_log.json"  # test data dir (see conftest.py)
     log_file.parent.mkdir(parents=True, exist_ok=True)
     initial_data = [
         {"ref": "INV-TO-DELETE", "vendor": "Some Vendor", "amount": 100.0},

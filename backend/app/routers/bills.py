@@ -86,10 +86,15 @@ def get_unpaid_bills(
     current_user: User = Depends(require_permission("unpaid_bills")),
 ) -> PagedBillsResponse:
     """Fetch open, unpaid supplier bills with server-side pagination, search, and date range filters."""
+    # Company access check must stay outside the try below, otherwise its 403
+    # would be swallowed and the request would silently return an empty list.
+    specific_company = bool(company and company != "ALL" and company != "🌐 All Companies")
+    if specific_company:
+        verify_company_scope(company, current_user)
+
     try:
         # Determine company scope
-        if company and company != "ALL" and company != "🌐 All Companies":
-            verify_company_scope(company, current_user)
+        if specific_company:
             target_companies = [company]
         else:
             open_comps = fetch_open_companies()

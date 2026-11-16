@@ -205,6 +205,13 @@ Every installed copy offers the update the next time it starts.
 
 **Requirements:** Python with `requirements.txt` + `pyinstaller pywebview pystray`, Inno Setup 6 (`winget install JRSoftware.InnoSetup`), and git signed in to GitHub with write access to this repository.
 
+### Frontend changes
+`frontend/dist` (the built UI) is committed and bundled as-is. If you changed anything under `frontend/src`, rebuild it before releasing and commit the result:
+```powershell
+npm --prefix frontend ci       # first time only
+npm --prefix frontend run build
+```
+
 ### Manual build (without publishing)
 ```powershell
 python -m PyInstaller tallyflow.spec --clean --noconfirm
@@ -265,31 +272,37 @@ flowchart TD
 
 ---
 
-## 🧪 Comprehensive Quality Assurance & Test Verification
+## 🧪 Testing
 
-TallyFlow is verified with 100% automated test coverage across unit, integration, and browser flows:
-
-### 1. End-to-End Playwright Automated Test Suite (37/37 PASS - 100%)
+### 1. Python unit & API tests (safe to run anywhere)
 ```powershell
-python scratch/playwright_full_suite.py
+python -m pytest
 ```
-* Tests authentication, navbar routing, Add Bill with auto-provisioning, Unpaid Bills ledger search, in-place edit of amount and Tally Group, payment settlement across 4 modes, permanent deletion flow, supplier timeline tabs, MCA audit logs, and sign-out.
+Current result: **105 passed, 34 skipped** (the skipped tests need a live Tally, see below).
 
-### 2. Production Smoke Test Suite (12/12 PASS - 100%)
+A normal test run never touches your real setup (enforced in `conftest.py`):
+* App data (system database, audit trail, snapshots, voucher logs) goes to a temporary folder that is deleted afterwards.
+* Connections to Tally's XML ports (9000 / 9001 / 9002 / 9080) are refused.
+* Starting or killing `tally.exe` and editing the real `tally.ini` are blocked.
+
+### 2. Live Tally integration tests (test company only!)
+```powershell
+python -m pytest --live-tally        # or set TALLYFLOW_LIVE_TALLY=1
+```
+These **post, edit and delete real vouchers and ledgers** in the `Demo` / `Demo_new` companies of the running Tally Prime. Only run them against a test company, never against real books. `tests/test_playwright_qa.py` is also included in this mode (needs `pip install playwright`).
+
+### 3. Frontend tests
+```powershell
+npm --prefix frontend ci       # first time only
+npm --prefix frontend run test
+```
+Current result: **40 passed**.
+
+### 4. Production smoke test (against a running server + live Tally)
 ```powershell
 python production_smoke_test.py
 ```
-* Validates SPA asset delivery, health checks, JWT authentication, company master autocomplete, paginated bills, and user management.
-
-### 3. Backend Unit & Ledger Tests (10/10 PASS - 100%)
-```powershell
-python -m pytest tests/test_multi_group_ledgers.py tests/test_bill_edit_delete.py
-```
-
-### 4. Frontend Vitest Suite (40/40 PASS - 100%)
-```powershell
-npm --prefix frontend run test
-```
+Checks SPA delivery, health, JWT login, company masters, paginated bills and user management on a running TallyFlow server.
 
 ---
 
@@ -301,12 +314,14 @@ tallysync/
 │   ├── alembic/              # Database schema migrations
 │   └── app/                  # Routers, schemas, models, and security services
 ├── frontend/                 # React 19 + TypeScript + Tailwind CSS application
-│   ├── dist/                 # Pre-compiled static single page application
+│   ├── dist/                 # Pre-compiled static single page application (bundled into the app)
+│   ├── index.html            # Vite entry page (needed to rebuild dist/)
 │   └── src/                  # React source components, pages, and hooks
 ├── src/                      # Core Tally Prime XML communication & service layer
 │   ├── app_paths.py          # Universal path & permissions resolver (UAC Safe)
 │   ├── audit_service.py      # MCA Rule 3(1) tamper-evident audit logger
 │   ├── auth_service.py       # User authentication & RBAC policy engine
+│   ├── sqlite_utils.py       # SQLite connections that close automatically
 │   ├── tally_service.py      # Live Tally Prime HTTP/XML gateway integration
 │   ├── updater.py            # Auto-update: check, download, verify, install
 │   ├── update_ui.py          # In-app "Install now / Later" update dialog
@@ -320,6 +335,9 @@ tallysync/
 ├── desktop_app.py            # Native Edge WebView2 desktop launcher entrypoint
 ├── tallyflow.spec            # PyInstaller multi-platform spec configuration
 ├── requirements.txt          # Master Python production dependencies
+├── tests/, backend/tests/    # Python unit, API and (opt-in) live Tally tests
+├── conftest.py               # Test safety net: isolated data, no real Tally access
+├── pytest.ini                # Test configuration (run with `python -m pytest`)
 ├── production_smoke_test.py  # Production readiness test runner
 └── README.md                 # Complete system documentation & guides
 ```

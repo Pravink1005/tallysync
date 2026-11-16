@@ -44,7 +44,8 @@ def test_concurrency_20_parallel_bills(client: TestClient, customer_demo_headers
         assert body.get("success") is True
 
     # 2. Verify all local JSON state files remain valid JSON
-    state_dir = Path(".state")
+    from src.app_paths import get_state_dir
+    state_dir = get_state_dir()  # test data dir (see conftest.py)
     if state_dir.exists():
         for json_file in state_dir.glob("*.json"):
             try:

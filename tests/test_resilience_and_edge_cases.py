@@ -91,7 +91,8 @@ def test_special_characters_in_bill_and_payment():
 
 def test_corrupt_snapshot_handling(tmp_path):
     """Verify that get_tally_snapshot handles a corrupted JSON file gracefully without throwing."""
-    snap_file = Path(".state/tally_snapshot.json")
+    from src.app_paths import get_state_dir
+    snap_file = get_state_dir() / "tally_snapshot.json"  # test data dir (see conftest.py)
     snap_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Write truncated / invalid JSON

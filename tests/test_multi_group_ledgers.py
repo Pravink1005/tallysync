@@ -28,6 +28,7 @@ def test_get_master_ledgers_multi_group_offline():
         assert "Duties & Taxes" in groups
 
 
+@pytest.mark.live_tally  # reads real ledgers from the Demo_new company
 def test_api_masters_endpoint_returns_debit_ledgers():
     """Verify GET /api/masters includes all 5 core Tally groups."""
     client = TestClient(app)

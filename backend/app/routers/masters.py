@@ -26,6 +26,8 @@ def get_masters(
     verify_company_scope(company, current_user)
     try:
         raw_masters = fetch_masters(company)
+    except HTTPException:
+        raise  # e.g. 503 when Tally is offline - the UI shows "Tally Prime Offline"
     except Exception:
         raw_masters = {}
 

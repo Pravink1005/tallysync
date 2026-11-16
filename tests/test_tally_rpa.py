@@ -24,7 +24,8 @@ def test_create_company_rpa_mocked_success():
          patch("src.tally_rpa.find_tally_hwnd", return_value=12345), \
          patch("src.tally_rpa.user32") as mock_user32, \
          patch("src.tally_rpa.time.sleep"), \
-         patch("src.tally_service.get_open_companies", return_value=["Demo", "NewCo Pvt Ltd"]):
+         patch("src.tally_service.get_open_companies", return_value=["Demo", "NewCo Pvt Ltd"]), \
+         patch("src.tally_rpa.sync_tally_ini_companies", return_value=[]):  # never touch the real tally.ini
         
         mock_user32.OpenDesktopW.return_value = 999
         mock_user32.GetForegroundWindow.return_value = 555

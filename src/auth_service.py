@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 from typing import Any
 from src.app_paths import get_state_dir
+from src.sqlite_utils import connect_wal
 
 # Default database location in .state
 DEFAULT_DB_PATH = get_state_dir() / "tallyflow_system.db"
@@ -28,14 +29,8 @@ AVAILABLE_PERMISSIONS = {
 
 
 def get_db_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
-    """Open or initialize a SQLite connection with WAL mode enabled."""
-    target_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(target_path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    return conn
+    """Open or initialize a SQLite connection with WAL mode enabled (closes at the end of a ``with`` block)."""
+    return connect_wal(Path(db_path) if db_path else DEFAULT_DB_PATH)
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:

@@ -276,7 +276,8 @@ def test_delete_bill_record_returns_false_when_deleted_is_zero(tmp_path, monkeyp
 
 def test_delete_bill_record_state_file_preservation_on_failure(tmp_path):
     """Directly test that local ui log file and snapshot file are untouched on failure."""
-    state_dir = Path(".state")
+    from src.app_paths import get_state_dir
+    state_dir = get_state_dir()  # test data dir (see conftest.py)
     state_dir.mkdir(parents=True, exist_ok=True)
     ui_log = state_dir / "ui_vouchers_log.json"
     snap = state_dir / "tally_snapshot.json"

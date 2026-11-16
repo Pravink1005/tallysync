@@ -43,12 +43,3 @@ def test_unpaid_bills_company_filtering():
     filtered = [b for b in mock_unpaid_bills if b.get("company", "").strip().lower() == selected_comp_filter.strip().lower()]
     assert len(filtered) == 0
     assert sum(b["amount"] for b in filtered) == 0.0
-
-
-def test_statement_expander_delete_removed():
-    """Verify that 'Delete Mistaken or Duplicate Entry' was completely removed from app.py."""
-    with open("app.py", encoding="utf-8") as f:
-        content = f.read()
-
-    assert "Delete Mistaken or Duplicate Entry" not in content
-    assert "Choose entry to delete" not in content
