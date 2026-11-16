@@ -27,8 +27,11 @@ tally*.log
 # PyInstaller & Build Distributions
 build/
 dist/
+!frontend/dist/
 !frontend/dist/**
+!frontend/index.html
 release/
+archive/
 *.exe
 
 # Backups & scratch

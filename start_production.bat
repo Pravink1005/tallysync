@@ -18,6 +18,28 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:: 1b. Auto-install missing Python packages from requirements.txt
+set "TF_CHECK_IMPORTS=import fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic_settings, email_validator, multipart, jose, reportlab, openpyxl, pandas, requests, httpx, psutil"
+python -c "%TF_CHECK_IMPORTS%" >nul 2>&1
+if errorlevel 1 (
+    echo [*] Required packages are missing. Installing from requirements.txt...
+    echo     ^(First-time setup - this can take a few minutes. Internet is required.^)
+    python -m pip install --disable-pip-version-check -r requirements.txt
+    python -c "%TF_CHECK_IMPORTS%" >nul 2>&1
+    if errorlevel 1 (
+        echo.
+        echo [ERROR] Package installation failed. See the messages above.
+        echo         Check your internet connection, then run start_production.bat again.
+        echo         If it still fails, install Python 3.12 and try again.
+        echo.
+        pause
+        exit /b 1
+    )
+    echo [OK] All required packages installed.
+) else (
+    echo [OK] All required packages are installed.
+)
+
 :: 2. Smart Tally Prime Auto-Launch & Detection
 echo [*] Checking Tally Prime status...
 tasklist /fi "imagename eq tally.exe" 2>nul | findstr /i "tally.exe" >nul
@@ -68,3 +90,8 @@ echo [Live Activity Logs]:
 
 :: 6. Run Uvicorn directly in the foreground
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+
+:: If the server stops or fails to start, keep the window open so the error is readable
+echo.
+echo [!] TallyFlow server has stopped. See the log above for details.
+pause
