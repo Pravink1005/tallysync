@@ -154,6 +154,7 @@ class BillItem(BaseModel):
     amount: float
     original_amount: Optional[float] = None
     item: Optional[str] = "Goods/Services"
+    group: Optional[str] = "Fixed Assets"
     partially_paid: bool = False
     created_at: Optional[str] = None
     time: Optional[str] = None

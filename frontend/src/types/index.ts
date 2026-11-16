@@ -63,6 +63,7 @@ export interface BillItem {
   amount: number;
   original_amount: number;
   item: string;
+  group?: string;
   partially_paid: boolean;
   created_at?: string;
   time?: string;

@@ -180,6 +180,7 @@ def get_unpaid_bills(
                 amount=amt,
                 original_amount=orig,
                 item=b.get("item") or "Goods/Services",
+                group=b.get("group") or "Fixed Assets",
                 partially_paid=(orig > amt),
                 created_at=raw_ts,
                 time=formatted_time,

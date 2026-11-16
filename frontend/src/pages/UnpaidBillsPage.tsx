@@ -42,6 +42,7 @@ export const UnpaidBillsPage: React.FC = () => {
   // Form states for Edit Dialog
   const [editVendor, setEditVendor] = useState('');
   const [editItem, setEditItem] = useState('');
+  const [editGroup, setEditGroup] = useState('Fixed Assets');
   const [editAmount, setEditAmount] = useState('');
   const [editDate, setEditDate] = useState('');
 
@@ -93,6 +94,7 @@ export const UnpaidBillsPage: React.FC = () => {
     setEditBill(bill);
     setEditVendor(bill.vendor);
     setEditItem(bill.item);
+    setEditGroup(bill.group || 'Fixed Assets');
     setEditAmount(bill.amount.toString());
     setEditDate(toInputDateFormat(bill.date) || new Date().toISOString().slice(0, 10));
   };
@@ -106,6 +108,7 @@ export const UnpaidBillsPage: React.FC = () => {
         company: targetComp,
         vendor: editVendor.trim(),
         item: editItem.trim(),
+        group: editGroup.trim() || 'Fixed Assets',
         amount: parseFloat(editAmount),
         date: editDate,
       });
@@ -499,6 +502,36 @@ export const UnpaidBillsPage: React.FC = () => {
                   onChange={(e) => setEditItem(e.target.value)}
                   className="w-full bg-background border border-border text-text text-xs rounded px-3 py-1.5 focus:outline-none focus:border-primary"
                 />
+              </div>
+
+              <div>
+                <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                  Tally Group
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={editGroup}
+                    onChange={(e) => setEditGroup(e.target.value)}
+                    placeholder="e.g. Fixed Assets, Indirect Expenses"
+                    list="edit-bill-group-options"
+                    className="w-full bg-background border border-border text-text text-xs rounded px-3 py-1.5 focus:outline-none focus:border-primary font-medium"
+                  />
+                  <datalist id="edit-bill-group-options">
+                    <option value="Fixed Assets" />
+                    <option value="Indirect Expenses" />
+                    <option value="Direct Expenses" />
+                    <option value="Duties & Taxes" />
+                    <option value="Purchase Accounts" />
+                    <option value="Current Assets" />
+                    <option value="Current Liabilities" />
+                    <option value="Capital Account" />
+                  </datalist>
+                </div>
+                <span className="text-3xs text-text-muted mt-0.5 block">
+                  Parent account group in Tally Prime (auto-provisions if new).
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

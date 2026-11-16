@@ -814,6 +814,7 @@ def post_single_bill(
             "date": tally_date,
             "vendor": vendor_name,
             "item_or_bank": item_name,
+            "group": item_group or "Fixed Assets",
             "amount": float(dec_amount),
             "ref": invoice_no.strip() if invoice_no.strip() else ref_id,
             "invoice_no": invoice_no.strip(),
@@ -1160,8 +1161,12 @@ def delete_bill_record(
     Strictly enforces the 'Unpaid Only' guarantee.
     """
     paid_refs = set()
+    clean_company = (company or "").strip().lower()
     for l in get_ui_vouchers_log():
-        if l.get("against_bill"):
+        log_comp = (l.get("company") or "").strip().lower()
+        if log_comp and clean_company and log_comp != clean_company:
+            continue
+        if l.get("against_bill") and "payment" in str(l.get("type", "")).lower():
             paid_refs.add(str(l["against_bill"]).strip().lower())
 
     if str(bill_ref).strip().lower() in paid_refs:
@@ -1202,7 +1207,10 @@ def delete_bill_record(
                     logs = json.load(f)
                 filtered = [
                     l for l in logs
-                    if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(bill_ref).strip()
+                    if not (
+                        str(l.get("ref") or l.get("invoice_no") or "").strip() == str(bill_ref).strip()
+                        and ((l.get("company") or "").strip().lower() == clean_company or not l.get("company"))
+                    )
                 ]
                 with open(log_path, "w", encoding="utf-8") as f:
                     json.dump(filtered, f, indent=2)
@@ -1238,8 +1246,12 @@ def update_bill_record(
     Strictly enforces the 'Unpaid Only' guarantee.
     """
     paid_refs = set()
+    clean_company = (company or "").strip().lower()
     for l in get_ui_vouchers_log():
-        if l.get("against_bill"):
+        log_comp = (l.get("company") or "").strip().lower()
+        if log_comp and clean_company and log_comp != clean_company:
+            continue
+        if l.get("against_bill") and "payment" in str(l.get("type", "")).lower():
             paid_refs.add(str(l["against_bill"]).strip().lower())
 
     if str(old_bill_ref).strip().lower() in paid_refs:
@@ -1277,7 +1289,10 @@ def update_bill_record(
                     logs = json.load(f)
                 filtered = [
                     l for l in logs
-                    if str(l.get("ref") or l.get("invoice_no") or "").strip() != str(old_bill_ref).strip()
+                    if not (
+                        str(l.get("ref") or l.get("invoice_no") or "").strip() == str(old_bill_ref).strip()
+                        and ((l.get("company") or "").strip().lower() == clean_company or not l.get("company"))
+                    )
                 ]
                 with open(log_path, "w", encoding="utf-8") as f:
                     json.dump(filtered, f, indent=2)
@@ -1616,9 +1631,21 @@ def get_all_unpaid_bills(
     masters = get_master_ledgers(company, host, port)
     vendors = masters.get("vendors", [])
 
+    # Lookup group from UI vouchers log for this company
+    vch_groups = {}
+    clean_comp = (company or "").strip().lower()
+    for l in get_ui_vouchers_log():
+        log_comp = (l.get("company") or "").strip().lower()
+        if log_comp and clean_comp and log_comp != clean_comp:
+            continue
+        r = str(l.get("ref") or l.get("invoice_no") or "").strip().lower()
+        if r and l.get("group"):
+            vch_groups[r] = l["group"]
+
     for vendor in vendors:
         bills = get_pending_bills_for_vendor(company, vendor, host, port)
         for b in bills:
+            r_key = str(b.get("ref", "")).strip().lower()
             unpaid.append({
                 "company": company,
                 "vendor": vendor,
@@ -1627,6 +1654,7 @@ def get_all_unpaid_bills(
                 "amount": b["amount"],
                 "original_amount": b.get("original_amount", b["amount"]),
                 "item": b.get("item", ""),
+                "group": b.get("group") or vch_groups.get(r_key) or "Fixed Assets",
                 "outstanding": b["amount"],
                 "voucher_no": b.get("voucher_no", b["ref"]),
                 "label": b["label"],
