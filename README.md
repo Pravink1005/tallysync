@@ -73,14 +73,18 @@ flowchart TD
 No Python, Node.js, Git, or terminal commands are needed.
 
 1. **Download the Installer**:
-   * Locate `release/TallyFlow_Universal_Setup_v2.0.exe` (75.9 MB).
+   * Get the latest `TallyFlow_Universal_Setup_v<version>.exe` (~51 MB) from the [GitHub Releases page](https://github.com/Pravink1005/tallysync/releases).
 2. **Run Setup**:
-   * Double-click `TallyFlow_Universal_Setup_v2.0.exe`.
+   * Double-click the downloaded installer. No administrator rights are needed.
+   * If Windows SmartScreen shows "Windows protected your PC", click **More info ➔ Run anyway** (the installer is not code-signed yet).
    * Click **Next ➔ Install** (installs in 5 seconds).
    * It creates a **TallyFlow Enterprise** desktop shortcut and Start Menu icon.
 3. **Launch the App**:
    * Double-click the **TallyFlow Enterprise** icon on your Desktop.
    * The app will automatically launch, detect Tally Prime, and open the desktop window.
+   * The first launch after an install or update can take up to a minute while Windows Defender scans the new files.
+4. **Updates install themselves**:
+   * From v2.0.2 onward, TallyFlow checks for a new version every time it starts and asks **Install now / Later**. You never need to download the installer again. See [Automatic Updates](#-automatic-updates).
 
 ---
 
@@ -95,8 +99,8 @@ No Python, Node.js, Git, or terminal commands are needed.
 #### 2. Clone and Setup Environment
 ```powershell
 # 1. Clone repository
-git clone https://github.com/your-org/tallyflow.git
-cd tallysync_poc
+git clone -b universal-windows-installer https://github.com/Pravink1005/tallysync.git
+cd tallysync
 
 # 2. Install backend Python dependencies
 pip install -r requirements.txt
@@ -121,7 +125,7 @@ You have two options for running the app from source:
   ```powershell
   .\start_production.bat
   ```
-  Auto-detects Tally Prime, starts the server on port 8000, and opens your default browser.
+  Pulls the latest code from the `universal-windows-installer` branch, installs any missing Python packages (and re-installs when `requirements.txt` changes), auto-detects Tally Prime, starts the server on port 8000, and opens your default browser.
 
 ---
 
@@ -149,26 +153,77 @@ TallyFlow connects to Tally Prime via its built-in HTTP/XML Server.
 
 ---
 
-## 🛠️ How to Compile the Installer (Release Packaging)
+## 🔄 Automatic Updates
 
-If you have made code changes and want to generate a new standalone `.exe` installer:
+Installed copies of TallyFlow (v2.0.2 and later) update themselves from the [GitHub Releases](https://github.com/Pravink1005/tallysync/releases) of this repository.
 
-### Step 1: Compile the Standalone Binary (PyInstaller)
+### What users see
+1. Every time TallyFlow starts, it checks GitHub in the background (the app opens normally even when offline).
+2. If a newer version exists, it is downloaded in the background and a dialog appears: **Install now** or **Later**.
+   * **Later** hides the dialog until the next start.
+   * A release published as **mandatory** shows only **Install now**.
+3. **Install now** backs up the database, runs the installer with a progress bar, and restarts TallyFlow on the new version. User data in `%APPDATA%\TallyFlow` is never touched by the installer.
+
+### How it works
+| Piece | Role |
+| :--- | :--- |
+| `src/version.py` | Single source of the app version (used by the app, API and installer). |
+| `src/updater.py` | Finds the newest release created from the `universal-windows-installer` branch (other branches are ignored), downloads the `.exe`, verifies its SHA-256, backs up the database, and runs the installer silently. |
+| `src/update_ui.py` | The in-app **Install now / Later** dialog. |
+| `update.json` (release asset) | `{"version", "sha256", "mandatory", "notes"}` published with each release. |
+
+**Safety:** downloads are accepted only over HTTPS from GitHub, only if the SHA-256 checksum matches, and never for an older version. The last 5 database backups are kept in `%APPDATA%\TallyFlow\backups`.
+
+**Logs:** `%APPDATA%\TallyFlow\updates\update.log` (update checks) and `install.log` (installer run).
+
+**Turn updates off on one PC:** set the environment variable `TALLYFLOW_DISABLE_UPDATES=1`.
+
+---
+
+## 🛠️ How to Publish a New Release
+
+### One command (recommended)
+Commit and push your code changes on the `universal-windows-installer` branch, then run:
 ```powershell
-# 1. Ensure frontend is compiled
-npm --prefix frontend run build
+.\build_release.ps1 -Version 2.0.3 -Notes "Fixed bill date import"
 
-# 2. Run PyInstaller build
-pyinstaller --noconfirm tallyflow.spec
+# Required update (users cannot choose "Later"):
+.\build_release.ps1 -Version 2.0.4 -Notes "Critical Tally fix" -Mandatory
+
+# Build only, without publishing (for testing):
+.\build_release.ps1 -Version 2.0.5 -SkipPublish
 ```
-*Output:* Creates `dist/TallyFlow/TallyFlow.exe` with bundled Python runtime and all dependencies.
+The script:
+1. Checks the version is higher than the current one and that there are no uncommitted code changes.
+2. Updates `src/version.py`.
+3. Builds the app with PyInstaller and the installer with Inno Setup.
+4. Writes `release/update.json` with the installer's SHA-256 checksum.
+5. Commits and pushes the version change.
+6. Creates the GitHub release `v<version>` and uploads the installer and `update.json`. The release is made public only after both files are uploaded.
 
-### Step 2: Compile the 1-Click Installer (Inno Setup)
-Make sure Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`):
+Every installed copy offers the update the next time it starts.
+
+**Requirements:** Python with `requirements.txt` + `pyinstaller pywebview pystray`, Inno Setup 6 (`winget install JRSoftware.InnoSetup`), and git signed in to GitHub with write access to this repository.
+
+### Manual build (without publishing)
 ```powershell
-& "C:\Users\<YourUser>\AppData\Local\Programs\Inno Setup 6\ISCC.exe" "installer\TallyFlow_Universal_Setup.iss"
+python -m PyInstaller tallyflow.spec --clean --noconfirm
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DMyAppVersion=2.0.3 "installer\TallyFlow_Universal_Setup.iss"
 ```
-*Output:* Compiles the single-file setup wizard at `release/TallyFlow_Universal_Setup_v2.0.exe` (~75 MB).
+*Output:* `dist/TallyFlow/TallyFlow.exe` and `release/TallyFlow_Universal_Setup_v2.0.3.exe`.
+
+> **Note:** UPX compression is disabled in `tallyflow.spec` on purpose. Compressed Python DLLs are often removed by antivirus software, which breaks the app with *"Failed to load Python DLL"*.
+
+---
+
+## 🩺 Troubleshooting
+
+| Problem | Fix |
+| :--- | :--- |
+| `Failed to load Python DLL ... python3xx.dll` | The installed files are incomplete (usually removed by antivirus). Install the latest release again. If it comes back, restore the file from **Windows Security ➔ Protection history** and add `%LOCALAPPDATA%\Programs\TallyFlow` as an exclusion. |
+| `No module named uvicorn` when running `start_production.bat` | The launcher now installs packages automatically. If it still fails, run `python -m pip install -r requirements.txt` and check your internet connection. |
+| Window shows "Starting TallyFlow..." for a long time | Normal for up to a minute on the first launch after an install or update (antivirus scan). |
+| Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. |
 
 ---
 
@@ -241,7 +296,7 @@ npm --prefix frontend run test
 ## 📁 Repository Directory Structure
 
 ```text
-d:/tallysync_poc/
+tallysync/
 ├── backend/                  # FastAPI backend application
 │   ├── alembic/              # Database schema migrations
 │   └── app/                  # Routers, schemas, models, and security services
@@ -252,11 +307,16 @@ d:/tallysync_poc/
 │   ├── app_paths.py          # Universal path & permissions resolver (UAC Safe)
 │   ├── audit_service.py      # MCA Rule 3(1) tamper-evident audit logger
 │   ├── auth_service.py       # User authentication & RBAC policy engine
-│   └── tally_service.py      # Live Tally Prime HTTP/XML gateway integration
+│   ├── tally_service.py      # Live Tally Prime HTTP/XML gateway integration
+│   ├── updater.py            # Auto-update: check, download, verify, install
+│   ├── update_ui.py          # In-app "Install now / Later" update dialog
+│   └── version.py            # Single source of the app version
 ├── installer/                # Inno Setup 6 packaging configuration
 │   └── TallyFlow_Universal_Setup.iss
 ├── release/                  # Compiled 1-click Windows installer (.exe)
 ├── assets/                   # Application branding, logos, and icon (.ico)
+├── build_release.ps1         # One-command build + GitHub release publisher
+├── start_production.bat      # Browser-based launcher (auto git pull + pip install)
 ├── desktop_app.py            # Native Edge WebView2 desktop launcher entrypoint
 ├── tallyflow.spec            # PyInstaller multi-platform spec configuration
 ├── requirements.txt          # Master Python production dependencies

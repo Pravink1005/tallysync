@@ -15,6 +15,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from backend.app.config import settings
+from src.version import __version__
 from backend.app.routers import (
     health,
     auth,
@@ -34,7 +35,7 @@ logger = logging.getLogger("tallyflow_api")
 app = FastAPI(
     title="TallyFlow Enterprise API",
     description="Statutory MCA-Compliant ERP Automation Gateway for Tally Prime Port 9000",
-    version="2.0.0",
+    version=__version__,
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -155,7 +156,7 @@ else:
     def root():
         return {
             "name": "TallyFlow Enterprise API",
-            "version": "2.0.0",
+            "version": __version__,
             "docs": "/docs",
             "status": "active",
         }

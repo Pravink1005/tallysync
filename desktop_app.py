@@ -23,9 +23,24 @@ if str(ROOT_DIR) not in sys.path:
 from src.app_paths import get_app_dir, get_data_dir, get_state_dir
 from src.tally_service import check_tally_online
 from src.tally_sync import find_tally_executable, launch_tally
+from src.update_ui import UpdateController
+from src.version import __version__
+from src import updater
 
 PORT = 8000
 HOST = "127.0.0.1"
+
+LOADING_HTML = """<!doctype html><html><head><meta charset="utf-8"><title>TallyFlow</title>
+<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+font-family:Segoe UI,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
+.s{width:36px;height:36px;border:4px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;
+animation:r 1s linear infinite;margin:0 auto 16px}@keyframes r{to{transform:rotate(360deg)}}
+p{color:#475569;font-size:14px;text-align:center;margin:6px 0}</style></head>
+<body><div><div class="s"></div><p style="font-size:18px;color:#0f172a">Starting TallyFlow...</p>
+<p>The first start after an install or update can take up to a minute.</p></div>
+<script>(function poll(){fetch('__APP_URL__/',{mode:'no-cors',cache:'no-store'})
+.then(function(){location.replace('__APP_URL__/')}).catch(function(){setTimeout(poll,1000)});})();</script>
+</body></html>"""
 
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
@@ -71,6 +86,16 @@ def auto_launch_tally_if_needed():
                 pass
 
 
+def check_update_without_webview():
+    """Browser-fallback mode: ask with a native dialog instead of the overlay."""
+    info = updater.check_for_update()
+    if info and updater.ask_native(info):
+        try:
+            updater.apply_update(updater.download_update(info))
+        except Exception as e:
+            updater.logger.error("Update failed: %s", e)
+
+
 def main():
     """Main desktop application lifecycle."""
     # Ensure all data directories exist in AppData
@@ -92,18 +117,26 @@ def main():
 
     # Attempt native desktop window via pywebview (Edge WebView2)
     webview_launched = False
+    update_ctl = UpdateController()
     try:
         import webview
 
+        # If the server is still starting (slow first launch while antivirus scans
+        # new files), show a loading page that switches over once it answers.
+        server_ready = is_port_in_use(PORT, HOST)
         window = webview.create_window(
-            title="TallyFlow Enterprise - MCA Statutory ERP Automation",
-            url=app_url,
+            title=f"TallyFlow Enterprise v{__version__} - MCA Statutory ERP Automation",
+            url=app_url if server_ready else None,
+            html=None if server_ready else LOADING_HTML.replace("__APP_URL__", app_url),
             width=1440,
             height=900,
             min_size=(1024, 700),
             text_select=True,
             confirm_close=True,
+            js_api=update_ctl.js_api,
         )
+        update_ctl.attach(window)
+        update_ctl.start_background_check()
         webview_launched = True
         webview.start()
     except Exception as e:
@@ -111,6 +144,7 @@ def main():
 
     # Fallback: If pywebview couldn't launch, open system browser and keep alive
     if not webview_launched:
+        check_update_without_webview()
         webbrowser.open(app_url)
         try:
             while True:

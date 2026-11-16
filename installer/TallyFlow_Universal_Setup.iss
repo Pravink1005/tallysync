@@ -4,7 +4,10 @@
 ; ==============================================================================
 
 #define MyAppName "TallyFlow Enterprise"
-#define MyAppVersion "2.0.0"
+; Version is passed by build_release.ps1 via ISCC /DMyAppVersion=x.y.z
+#ifndef MyAppVersion
+  #define MyAppVersion "2.0.1"
+#endif
 #define MyAppPublisher "TallyFlow Systems"
 #define MyAppURL "https://tallyflow.local"
 #define MyAppExeName "TallyFlow.exe"
@@ -27,13 +30,18 @@ DisableProgramGroupPage=yes
 
 ; Output settings
 OutputDir=..\release
-OutputBaseFilename=TallyFlow_Universal_Setup_v2.0
+OutputBaseFilename=TallyFlow_Universal_Setup_v{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 
 ; UI & Wizard styling
 WizardStyle=modern
 PrivilegesRequired=lowest
+
+; Auto-update support: close a running TallyFlow before replacing files
+CloseApplications=force
+RestartApplications=no
+VersionInfoVersion={#MyAppVersion}
 ArchitecturesInstallIn64BitMode=x64
 
 [Languages]
@@ -56,6 +64,8 @@ Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: st
 [Run]
 ; Auto-launch after installation finishes
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; Auto-update (silent install): relaunch TallyFlow automatically when done
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\TallyFlow\temp"

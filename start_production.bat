@@ -18,11 +18,41 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:: 1a. Auto-update: pull the latest code from GitHub (skipped if offline / not a git checkout)
+if exist ".git" (
+    where git >nul 2>&1
+    if not errorlevel 1 (
+        echo [*] Checking for updates...
+        if not exist ".state" mkdir ".state"
+        git rev-parse HEAD > ".state\head_before_pull.txt" 2>nul
+        git pull --ff-only --quiet origin universal-windows-installer >nul 2>&1
+        if errorlevel 1 (
+            echo [!] Could not check for updates ^(offline or local changes^). Continuing with current version.
+        ) else (
+            echo [OK] Code is up to date.
+            rem If this launcher itself was updated, restart it so the new version runs cleanly.
+            rem ^(This whole block is parsed before it runs, so exiting here is safe.^)
+            for /f %%h in (.state\head_before_pull.txt) do git diff --quiet %%h HEAD -- start_production.bat
+            if errorlevel 1 (
+                echo [*] Launcher was updated - restarting...
+                start "" "%~f0"
+                exit
+            )
+        )
+    )
+)
+
 :: 1b. Auto-install missing Python packages from requirements.txt
+::     (also re-installs whenever requirements.txt changed since the last install)
+if not exist ".state" mkdir ".state"
+set "TF_REQ_CHANGED=0"
+fc /b requirements.txt ".state\requirements.installed.txt" >nul 2>&1
+if errorlevel 1 set "TF_REQ_CHANGED=1"
 set "TF_CHECK_IMPORTS=import fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic_settings, email_validator, multipart, jose, reportlab, openpyxl, pandas, requests, httpx, psutil"
 python -c "%TF_CHECK_IMPORTS%" >nul 2>&1
-if errorlevel 1 (
-    echo [*] Required packages are missing. Installing from requirements.txt...
+if errorlevel 1 set "TF_REQ_CHANGED=1"
+if "%TF_REQ_CHANGED%"=="1" (
+    echo [*] Installing / updating required packages from requirements.txt...
     echo     ^(First-time setup - this can take a few minutes. Internet is required.^)
     python -m pip install --disable-pip-version-check -r requirements.txt
     python -c "%TF_CHECK_IMPORTS%" >nul 2>&1
@@ -35,6 +65,7 @@ if errorlevel 1 (
         pause
         exit /b 1
     )
+    copy /y requirements.txt ".state\requirements.installed.txt" >nul
     echo [OK] All required packages installed.
 ) else (
     echo [OK] All required packages are installed.
