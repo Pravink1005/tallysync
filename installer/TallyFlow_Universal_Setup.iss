@@ -1,0 +1,94 @@
+; ==============================================================================
+; TallyFlow Enterprise - Universal Windows 1-Click Installer
+; Inno Setup 6 Script
+; ==============================================================================
+
+#define MyAppName "TallyFlow Enterprise"
+#define MyAppVersion "2.0.0"
+#define MyAppPublisher "TallyFlow Systems"
+#define MyAppURL "https://tallyflow.local"
+#define MyAppExeName "TallyFlow.exe"
+
+[Setup]
+; Unique App Id
+AppId={{9F57C2A1-348B-4A63-9A4B-B937A0B2C981}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
+
+; Install to Local AppData so user never needs Windows Administrator rights
+DefaultDirName={localappdata}\Programs\TallyFlow
+DisableDirPage=yes
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+
+; Output settings
+OutputDir=..\release
+OutputBaseFilename=TallyFlow_Universal_Setup_v2.0
+Compression=lzma2/ultra64
+SolidCompression=yes
+
+; UI & Wizard styling
+WizardStyle=modern
+PrivilegesRequired=lowest
+ArchitecturesInstallIn64BitMode=x64
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "startupicon"; Description: "Launch TallyFlow automatically when Windows starts"; GroupDescription: "System Startup:"; Flags: unchecked
+
+[Files]
+; All bundled files produced by PyInstaller
+Source: "..\dist\TallyFlow\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
+
+[Run]
+; Auto-launch after installation finishes
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\TallyFlow\temp"
+
+; ==============================================================================
+; Pascal Script for Prerequisite Detection (Visual C++ & WebView2)
+; ==============================================================================
+[Code]
+// Check if Microsoft Visual C++ 2015-2022 x64 Redistributable is installed
+function IsVCRedistInstalled: Boolean;
+var
+  Installed: Cardinal;
+begin
+  Result := False;
+  if RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64', 'Installed', Installed) then
+    Result := (Installed = 1);
+end;
+
+// Check if Microsoft Edge WebView2 Evergreen Runtime is installed
+function IsWebView2Installed: Boolean;
+var
+  Version: String;
+begin
+  Result := False;
+  // Check 64-bit or 32-bit registry keys
+  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-F559-4195-A2B8-30E791275273}', 'pv', Version) then
+    Result := (Length(Version) > 0)
+  else if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-F559-4195-A2B8-30E791275273}', 'pv', Version) then
+    Result := (Length(Version) > 0);
+end;
+
+// Pre-installation checks
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+end;

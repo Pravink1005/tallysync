@@ -7,13 +7,17 @@ from typing import List, Union
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Base directory for the whole project (d:/tallysync_poc)
-ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+from src.app_paths import get_data_dir, get_app_dir, get_state_dir
+
+# Application base directories
+ROOT_DIR = get_data_dir()
+APP_DIR = get_app_dir()
+STATE_DIR = get_state_dir()
 
 
 class Settings(BaseSettings):
-    # Database
-    DATABASE_URL: str = f"sqlite:///{ROOT_DIR / '.state' / 'tallyflow_system.db'}"
+    # Database (Resolved through universal state path)
+    DATABASE_URL: str = f"sqlite:///{STATE_DIR / 'tallyflow_system.db'}"
 
     # JWT & Auth Security
     JWT_SECRET: str = "supersecret-tallyflow-jwt-token-key-2026-production-min32bytes"

@@ -13,9 +13,10 @@ from pathlib import Path
 import secrets
 import sqlite3
 from typing import Any
+from src.app_paths import get_state_dir
 
 # Default database location in .state
-DEFAULT_DB_PATH = Path(".state") / "tallyflow_system.db"
+DEFAULT_DB_PATH = get_state_dir() / "tallyflow_system.db"
 
 # Available Granular Feature Permissions
 AVAILABLE_PERMISSIONS = {

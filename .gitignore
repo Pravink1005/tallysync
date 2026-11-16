@@ -23,7 +23,13 @@ htmlcov/
 *.html
 *.log
 tally*.log
+
+# PyInstaller & Build Distributions
+build/
+dist/
 !frontend/dist/**
+release/
+*.exe
 
 # Backups & scratch
 data/backup/

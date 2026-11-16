@@ -14,9 +14,10 @@ from pathlib import Path
 import sqlite3
 import uuid
 from typing import Any
+from src.app_paths import get_state_dir
 
-DEFAULT_DB_PATH = Path(".state") / "tallyflow_system.db"
-DEFAULT_JSONL_PATH = Path(".state") / "audit_trail.jsonl"
+DEFAULT_DB_PATH = get_state_dir() / "tallyflow_system.db"
+DEFAULT_JSONL_PATH = get_state_dir() / "audit_trail.jsonl"
 
 
 def get_db_connection(db_path: Path | str | None = None) -> sqlite3.Connection:

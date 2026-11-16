@@ -115,7 +115,8 @@ init_system_database()
 # ------------------------------------------------------------------------------
 # Production SPA Serving: Serve Compiled React App from frontend/dist
 # ------------------------------------------------------------------------------
-FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+from src.app_paths import get_frontend_dist
+FRONTEND_DIST = get_frontend_dist()
 
 NO_CACHE_HEADERS = {
     "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",

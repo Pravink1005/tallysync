@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 from src.tally_sync import find_tally_executable, launch_tally
+from src.app_paths import get_state_dir, get_data_dir
 
 
 def check_tally_online(host: str = "127.0.0.1", port: int = 9000, timeout: float = 1.5) -> bool:
@@ -215,7 +216,7 @@ DEFAULT_UPI_APPS = [
 
 def get_ui_vouchers_log() -> list[dict]:
     """Retrieve historical vouchers added via the interactive UI."""
-    log_file = Path(".state/ui_vouchers_log.json")
+    log_file = get_state_dir() / "ui_vouchers_log.json"
     if log_file.exists():
         try:
             with open(log_file, "r", encoding="utf-8") as f:
@@ -230,7 +231,7 @@ def log_ui_voucher(record: dict) -> None:
     v_name = str(record.get("vendor") or "").strip()
     if v_name.startswith("Test ") or bool(re.search(r"\b[0-9A-F]{6}\b", v_name)):
         return
-    log_file = Path(".state/ui_vouchers_log.json")
+    log_file = get_state_dir() / "ui_vouchers_log.json"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     records = get_ui_vouchers_log()
     record["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -285,7 +286,7 @@ def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int
                 if len(it) > 1:
                     fb_items.add(it)
 
-        b_file = Path("data/input/Bill_Entry.xlsx")
+        b_file = get_data_dir() / "data" / "input" / "Bill_Entry.xlsx"
         if b_file.exists():
             try:
                 from openpyxl import load_workbook
@@ -1200,7 +1201,7 @@ def delete_bill_record(
         return False, err_msg
 
     # Clean UI logs
-    for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
+    for log_path in [get_state_dir() / "ui_vouchers_log.json", get_data_dir() / "data" / "output" / "ui_vouchers_log.json"]:
         if log_path.exists():
             try:
                 with open(log_path, "r", encoding="utf-8") as f:
@@ -1218,7 +1219,7 @@ def delete_bill_record(
                 pass
 
     # Invalidate cache
-    snap_file = Path(".state/tally_snapshot.json")
+    snap_file = get_state_dir() / "tally_snapshot.json"
     if snap_file.exists():
         try:
             snap_file.unlink()
@@ -1282,7 +1283,7 @@ def update_bill_record(
         return False, del_res.get("line_error") or "Bill not found in Tally Prime"
 
     # Purge old record from UI vouchers log so no stale duplicates remain
-    for log_path in [Path(".state/ui_vouchers_log.json"), Path("data/output/ui_vouchers_log.json")]:
+    for log_path in [get_state_dir() / "ui_vouchers_log.json", get_data_dir() / "data" / "output" / "ui_vouchers_log.json"]:
         if log_path.exists():
             try:
                 with open(log_path, "r", encoding="utf-8") as f:
@@ -1314,7 +1315,7 @@ def update_bill_record(
         port=port
     )
 
-    snap_file = Path(".state/tally_snapshot.json")
+    snap_file = get_state_dir() / "tally_snapshot.json"
     if snap_file.exists():
         try:
             snap_file.unlink()
@@ -1791,10 +1792,11 @@ def sanitize_company_folder_name(company: str) -> str:
 def get_company_excel_path(company: str | None = None, file_type: str = "bill") -> Path:
     """Return company-specific Excel path (e.g. data/input/Demo_new/Bill_Entry.xlsx)."""
     fname = "Bill_Entry.xlsx" if file_type.lower() == "bill" else "Payment_Entry.xlsx"
+    base_in = get_data_dir() / "data" / "input"
     if company and company.strip():
         c_folder = sanitize_company_folder_name(company)
-        return Path("data/input") / c_folder / fname
-    return Path("data/input") / fname
+        return base_in / c_folder / fname
+    return base_in / fname
 
 
 def append_bill_to_excel(
@@ -1819,7 +1821,7 @@ def append_bill_to_excel(
     elif company:
         f_path = get_company_excel_path(company, "bill")
     else:
-        f_path = Path("data/input/Bill_Entry.xlsx")
+        f_path = get_data_dir() / "data" / "input" / "Bill_Entry.xlsx"
     f_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not f_path.exists():
@@ -1909,7 +1911,7 @@ def append_payment_to_excel(
     elif company:
         f_path = get_company_excel_path(company, "payment")
     else:
-        f_path = Path("data/input/Payment_Entry.xlsx")
+        f_path = get_data_dir() / "data" / "input" / "Payment_Entry.xlsx"
     f_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not f_path.exists():
@@ -2149,7 +2151,7 @@ def is_excel_file_locked(file_path: str | Path) -> bool:
 
 def save_tally_snapshot(snapshot: dict) -> None:
     """Persist a live Tally snapshot to .state/tally_snapshot.json."""
-    snap_file = Path(".state/tally_snapshot.json")
+    snap_file = get_state_dir() / "tally_snapshot.json"
     snap_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(snap_file, "w", encoding="utf-8") as f:
@@ -2160,7 +2162,7 @@ def save_tally_snapshot(snapshot: dict) -> None:
 
 def get_tally_snapshot() -> dict | None:
     """Retrieve the cached Tally snapshot if available."""
-    snap_file = Path(".state/tally_snapshot.json")
+    snap_file = get_state_dir() / "tally_snapshot.json"
     if snap_file.exists():
         try:
             with open(snap_file, "r", encoding="utf-8") as f:
