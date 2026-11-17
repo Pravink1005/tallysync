@@ -31,7 +31,7 @@ DefaultGroupName={#MyAppName}
 ; Always use the new Start-menu folder name, not the one from an older install
 UsePreviousGroup=no
 SetupIconFile=..\assets\app_icon.ico
-UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayIcon={app}\TallyFlow.ico
 UninstallDisplayName={#MyAppName}
 DisableProgramGroupPage=yes
 
@@ -60,6 +60,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; All bundled files produced by PyInstaller
 Source: "..\dist\TallyFlow\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Separate icon file for the shortcuts. Windows caches icons by file path, and
+; TallyFlow.exe's path never changes, so after a logo change Windows can keep
+; showing the old cached picture for the exe. A shortcut that points at this
+; .ico file always shows the current logo.
+Source: "..\assets\app_icon.ico"; DestDir: "{app}"; DestName: "TallyFlow.ico"; Flags: ignoreversion
 
 [InstallDelete]
 ; TallyFlow must only start when the user opens it: remove the Windows-startup
@@ -73,9 +78,9 @@ Type: filesandordirs; Name: "{autoprograms}\{#OldAppName}"
 Type: filesandordirs; Name: "{userprograms}\{#OldAppName}"
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\TallyFlow.ico"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\TallyFlow.ico"; Tasks: desktopicon
 
 [Run]
 ; "Launch TallyFlow" box on the last setup page (ticked by default; untick it to finish without opening the app)

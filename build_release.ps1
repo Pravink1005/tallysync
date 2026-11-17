@@ -122,7 +122,7 @@ $headers = @{ Authorization = "Bearer $token"; Accept = "application/vnd.github+
 $tag = "v$Version"
 $label = if ($Mandatory) { " (required update)" } else { "" }
 $body = @"
-Windows installer for TallyFlow Enterprise v$Version$label.
+Windows installer for TallyFlow v$Version$label.
 
 ### What's new
 $Notes
