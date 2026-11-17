@@ -35,6 +35,27 @@ export interface HealthStatus {
   environment: string;
 }
 
+/** A Tally Prime instance found running on this PC. */
+export interface TallyInstance {
+  port: number;
+  pid: number | null;
+  exe: string;
+  companies: string[];
+}
+
+/** GET/PUT /api/tally/connection */
+export interface TallyConnectionStatus {
+  host: string;
+  port: number;
+  online: boolean;
+  user_chosen: boolean;
+  /** 2+ Tally instances running and none chosen yet: ask the user. */
+  needs_choice: boolean;
+  instances: TallyInstance[];
+  /** Tally running but without a usable XML port (e.g. two Tallys set to the same port). */
+  blocked: { pid: number; exe: string }[];
+}
+
 export interface DebitLedgerItem {
   name: string;
   group: string;

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { X, KeyRound, Server, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import api from '../../services/api';
+import { TallyConnectionStatus } from '../../types';
+import { TallyPicker } from '../Tally/TallyPicker';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -16,6 +20,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const tallyQuery = useQuery<TallyConnectionStatus>({
+    queryKey: ['tally-connection'],
+    queryFn: async () => (await api.get<TallyConnectionStatus>('/tally/connection')).data,
+    enabled: isOpen && !!user && !user.must_change_password,
+    staleTime: 0,
+    retry: false,
+  });
 
   if (!isOpen) return null;
 
@@ -51,7 +63,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
       <div className="bg-surface border border-border rounded-lg shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface-raised">
@@ -60,7 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <h3 className="font-bold text-sm text-text">Settings & System Info</h3>
           </div>
           <button
-            onClick={onClose}
+            data-dialog-close onClick={onClose}
             className="text-text-muted hover:text-text p-1 transition-colors rounded"
             aria-label="Close settings"
           >
@@ -74,16 +86,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
             <div className="text-xs font-semibold text-text flex items-center gap-1.5">
               <Server className="w-3.5 h-3.5 text-primary" />
-              <span>Tally Prime Port 9000 Gateway</span>
+              <span>Tally Prime Connection</span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-2xs">
               <div>
                 <span className="text-text-muted block">Host / Address:</span>
-                <span className="font-mono text-text font-bold">127.0.0.1</span>
+                <span className="font-mono text-text font-bold">{tallyQuery.data?.host ?? '127.0.0.1'}</span>
               </div>
               <div>
                 <span className="text-text-muted block">ODBC / XML Port:</span>
-                <span className="font-mono text-text font-bold">9000</span>
+                <span className="font-mono text-text font-bold">
+                  {tallyQuery.data?.port ?? '-'}
+                  {tallyQuery.data && (
+                    <span className={tallyQuery.data.online ? 'text-emerald-400' : 'text-rose-400'}>
+                      {tallyQuery.data.online ? ' (online)' : ' (offline)'}
+                    </span>
+                  )}
+                </span>
               </div>
               <div>
                 <span className="text-text-muted block">Protocol:</span>
@@ -94,6 +113,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <span className="font-mono text-text font-bold">{user?.username}</span>
               </div>
             </div>
+            {!user?.must_change_password && (
+              <div className="pt-2 border-t border-border">
+                <TallyPicker
+                  status={tallyQuery.data}
+                  isLoading={tallyQuery.isFetching}
+                  onRefresh={() => tallyQuery.refetch()}
+                />
+              </div>
+            )}
           </div>
 
           {/* Change Password Form */}

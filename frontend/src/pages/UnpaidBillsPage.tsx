@@ -155,10 +155,10 @@ export const UnpaidBillsPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2">
             <Clock className="w-5 h-5 text-amber-500" />
-            <span>Pending &amp; Unsettled Bills</span>
+            <span>Unpaid Bills</span>
           </h2>
           <p className="text-xs text-text-muted mt-1">
-            Active purchase invoices awaiting settlement in Tally Prime ERP. Edit, filter, or settle with 1-click disbursement.
+            Supplier bills not yet paid in Tally Prime. Search, edit, or pay them in one click.
           </p>
         </div>
       </div>
@@ -170,7 +170,7 @@ export const UnpaidBillsPage: React.FC = () => {
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-xs uppercase font-bold tracking-wider text-rose-500">
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span>Total Outstanding Payable</span>
+              <span>Total still to pay</span>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold font-mono text-rose-500 tracking-tight">
               {formatINR(billsData?.total_amount || 0)}
@@ -191,7 +191,7 @@ export const UnpaidBillsPage: React.FC = () => {
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-xs uppercase font-bold tracking-wider text-primary">
               <FileText className="w-3.5 h-3.5" />
-              <span>Open Unsettled Invoices</span>
+              <span>Unpaid bills</span>
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-text tracking-tight">
               {billsData?.total || 0}
@@ -390,7 +390,7 @@ export const UnpaidBillsPage: React.FC = () => {
               ) : filterCompany === 'ALL' ? (
                 'All invoices across all companies are fully settled or match no filters.'
               ) : (
-                `Zero open bills found in ${filterCompany}. Switch company above or check Demo / Demo_new to view other ledgers.`
+                `No unpaid bills in ${filterCompany}. Choose another company above to see its bills.`
               )}
             </div>
           </div>

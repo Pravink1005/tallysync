@@ -51,7 +51,7 @@ def _redirect_missing_std_streams() -> Path:
 APP_LOG = _redirect_missing_std_streams()
 
 from src.tally_service import check_tally_online
-from src.tally_sync import find_tally_executable, launch_tally
+from src.tally_sync import launch_tally
 from src.update_ui import UpdateController
 from src.version import __version__
 from src import updater
@@ -110,17 +110,23 @@ def start_uvicorn():
 
 
 def auto_launch_tally_if_needed():
-    """If Tally Prime is not running, detect tally.exe and launch it."""
+    """At startup, open the chosen Tally Prime if no Tally is running at all.
+
+    Only the install that served the chosen Tally before (or the only one on
+    this PC) is started; with several installs and no remembered choice,
+    nothing is started rather than guessing. See tally_connection.tally_to_launch.
+    """
     _, _, online = scan_tally_ports()
-    if not online:
-        tally_exe = find_tally_executable()
-        if tally_exe:
-            try:
-                launch_tally(tally_exe)
-                # Wait briefly for Tally to open XML port
-                time.sleep(3)
-            except Exception:
-                pass
+    if online:
+        return
+    try:
+        from src.tally_connection import get_active, tally_to_launch
+        exe, _reason = tally_to_launch()
+        if exe:
+            host, port = get_active()
+            launch_tally(exe, host=host, port=port, timeout_seconds=30)
+    except Exception:
+        pass
 
 
 def check_update_without_webview():
@@ -133,13 +139,113 @@ def check_update_without_webview():
             updater.logger.error("Update failed: %s", e)
 
 
+SINGLE_INSTANCE_MUTEX = "Local\\TallyFlowEnterprise_SingleInstance"
+WINDOW_TITLE_PREFIX = "TallyFlow Enterprise v"
+_instance_mutex = None  # kept for the whole process lifetime
+
+
+def acquire_single_instance() -> bool:
+    """True if this is the only running TallyFlow (Windows named mutex)."""
+    global _instance_mutex
+    if os.name != "nt":
+        return True
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    _instance_mutex = kernel32.CreateMutexW(None, False, SINGLE_INSTANCE_MUTEX)
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def _find_tallyflow_window():
+    """Handle of the open TallyFlow window (its title starts with WINDOW_TITLE_PREFIX)."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def callback(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length:
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                if buf.value.startswith(WINDOW_TITLE_PREFIX):
+                    found.append(hwnd)
+                    return False
+        return True
+
+    user32.EnumWindows(callback, 0)
+    return found[0] if found else None
+
+
+def focus_existing_window(wait_seconds: float = 20.0) -> bool:
+    """Bring the already-running TallyFlow window to the front."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    deadline = time.time() + wait_seconds
+    while time.time() < deadline:  # the other copy may still be starting up
+        hwnd = _find_tallyflow_window()
+        if hwnd:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            else:
+                user32.ShowWindow(hwnd, 5)  # SW_SHOW
+            user32.SetForegroundWindow(hwnd)
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _stop_other_instances() -> None:
+    """Kill other TallyFlow.exe processes (used when the open copy is stuck)."""
+    if not getattr(sys, "frozen", False):
+        return
+    import psutil
+    me = os.getpid()
+    exe_name = Path(sys.executable).name.lower()
+    for p in psutil.process_iter(["pid", "name"]):
+        if p.info["pid"] != me and (p.info.get("name") or "").lower() == exe_name:
+            try:
+                p.kill()
+                p.wait(5)
+            except Exception:
+                pass
+
+
+def handle_second_launch() -> None:
+    """Called when TallyFlow is already running: show it instead of starting again."""
+    if focus_existing_window():
+        sys.exit(0)
+    # Running but no window after 20 s: the other copy is stuck.
+    import ctypes
+    answer = ctypes.windll.user32.MessageBoxW(
+        None,
+        "TallyFlow is already running but its window is not responding.\n\n"
+        "Yes = restart TallyFlow\nNo = keep waiting",
+        "TallyFlow Enterprise",
+        0x00000004 | 0x00000030 | 0x00040000,  # MB_YESNO | MB_ICONWARNING | MB_TOPMOST
+    )
+    if answer != 6:  # IDYES
+        sys.exit(0)
+    _stop_other_instances()
+
+
 def main():
     """Main desktop application lifecycle."""
+    # Only one TallyFlow at a time: a second launch just shows the open window.
+    if not acquire_single_instance():
+        handle_second_launch()
+
     # Ensure all data directories exist in AppData
     get_state_dir()
 
-    # Smart auto-launch Tally Prime if found locally
-    auto_launch_tally_if_needed()
+    # Smart auto-launch Tally Prime if found locally. Runs in the background:
+    # Tally can take a minute to open its XML port, and TallyFlow's own window
+    # must not wait for it (the header shows "online" once Tally is ready).
+    threading.Thread(target=auto_launch_tally_if_needed, daemon=True, name="tally-autolaunch").start()
 
     # Start FastAPI backend in a daemon thread
     server_thread = threading.Thread(target=start_uvicorn, daemon=True)

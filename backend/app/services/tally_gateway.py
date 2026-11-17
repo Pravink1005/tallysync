@@ -15,6 +15,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from backend.app.config import settings
 from src.audit_service import log_activity
+from src import tally_connection
 from src.tally_service import (
     check_tally_online,
     get_open_companies,
@@ -40,10 +41,24 @@ _read_cache: Dict[str, Tuple[float, Any]] = {}
 CACHE_TTL_SECONDS = 5.0
 
 
+def _tally_host() -> str:
+    """Host of the Tally Prime currently selected (Settings / startup chooser)."""
+    return tally_connection.get_active()[0]
+
+
+def _tally_port() -> int:
+    return tally_connection.get_active()[1]
+
+
+def clear_read_cache() -> None:
+    """Drop cached Tally reads, e.g. after switching to another Tally."""
+    _read_cache.clear()
+
+
 def is_tally_reachable() -> bool:
     """Verify if Tally Prime is running and responding on Port 9000."""
     try:
-        return check_tally_online(host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+        return check_tally_online(host=_tally_host(), port=_tally_port())
     except Exception:
         return False
 
@@ -51,9 +66,16 @@ def is_tally_reachable() -> bool:
 def ensure_tally_online() -> None:
     """Raise 503 Service Unavailable if Tally Prime is offline."""
     if not is_tally_reachable():
+        hint = ""
+        try:  # e.g. a different Tally is open on another port
+            _, reason = tally_connection.tally_to_launch()
+            if reason.startswith(("Another Tally", "The chosen Tally")):
+                hint = " " + reason
+        except Exception:
+            pass
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Tally Prime ERP is currently offline or unreachable on {settings.TALLY_HOST}:{settings.TALLY_PORT}. Please ensure Tally Prime is running with Port 9000 server enabled.",
+            detail=f"Tally Prime is offline or unreachable on {_tally_host()}:{_tally_port()}. Make sure Tally Prime is running with its XML server enabled, or choose another Tally in Settings.{hint}",
         )
 
 
@@ -90,16 +112,16 @@ def execute_cached_read(cache_key: str, func: Callable[..., Any], ttl: float = C
 
 # Gateway Facade Methods
 def fetch_open_companies() -> List[str]:
-    return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+    return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=_tally_host(), port=_tally_port())
 
 
 def fetch_masters(company: str) -> Dict[str, Any]:
-    return execute_cached_read(f"masters_{company}", get_master_ledgers, ttl=10.0, company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+    return execute_cached_read(f"masters_{company}", get_master_ledgers, ttl=10.0, company=company, host=_tally_host(), port=_tally_port())
 
 
 def fetch_unpaid_bills(companies: List[str]) -> List[Dict[str, Any]]:
     comps_tuple = tuple(sorted(companies))
-    return execute_cached_read(f"unpaid_bills_{comps_tuple}", get_all_unpaid_bills_multicompany, ttl=5.0, companies=companies, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+    return execute_cached_read(f"unpaid_bills_{comps_tuple}", get_all_unpaid_bills_multicompany, ttl=5.0, companies=companies, host=_tally_host(), port=_tally_port())
 
 
 def create_bill_transaction(
@@ -138,8 +160,8 @@ def create_bill_transaction(
             item_group=item_group or "Fixed Assets",
             amount=amount,
             invoice_no=ref,
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         success = bool(res.get("success"))
         if success:
@@ -198,7 +220,7 @@ def update_bill_transaction(
     item_group: str = "Fixed Assets",
 ) -> Tuple[bool, str]:
     def _call():
-        unpaid = get_all_unpaid_bills(company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+        unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
         matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == orig_ref.strip().lower()]
         old_vch_date = matched[0].get("date", "") if matched else ""
         old_vch_no = matched[0].get("voucher_no", orig_ref) if matched else orig_ref
@@ -217,8 +239,8 @@ def update_bill_transaction(
             new_amount=amount,
             new_date=date,
             new_bill_ref=orig_ref,
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         if success:
             log_activity(
@@ -243,7 +265,7 @@ def delete_bill_transaction(
     role: str = "admin",
 ) -> Tuple[bool, str]:
     def _call():
-        unpaid = get_all_unpaid_bills(company=company, host=settings.TALLY_HOST, port=settings.TALLY_PORT)
+        unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
         matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == ref.strip().lower()]
         vch_date = matched[0].get("date", "") if matched else ""
         vch_no = matched[0].get("voucher_no", ref) if matched else ref
@@ -255,8 +277,8 @@ def delete_bill_transaction(
             bill_ref=ref,
             vch_date=vch_date,
             vch_no=vch_no,
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         if success:
             log_activity(
@@ -300,8 +322,8 @@ def create_payment_transaction(
             cheque_date_str=instrument_date or payment_date,
             linked_bill_ref=ref,
             debit_group=debit_group or "Sundry Creditors",
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         success = bool(res.get("success"))
         raw_err = res.get("line_error") or res.get("message") or "Tally rejected payment voucher"
@@ -358,8 +380,8 @@ def create_bank_ledger_transaction(company: str, bank_name: str, username: str, 
             company=company,
             ledger_name=bank_name,
             parent_group="Bank Accounts",
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         success = bool(res.get("success") or res.get("errors") == 0)
         return success
@@ -372,8 +394,8 @@ def create_ledger_transaction(company: str, ledger_name: str, parent_group: str,
             company=company,
             ledger_name=ledger_name,
             parent_group=parent_group,
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         success = bool(res.get("success") or res.get("errors") == 0)
         return success
@@ -386,8 +408,8 @@ def create_group_transaction(company: str, group_name: str, parent_group: str, u
             company=company,
             group_name=group_name,
             parent_group=parent_group,
-            host=settings.TALLY_HOST,
-            port=settings.TALLY_PORT,
+            host=_tally_host(),
+            port=_tally_port(),
         )
         success = bool(res.get("success") or res.get("errors") == 0)
         return success
@@ -401,6 +423,6 @@ def fetch_vendor_statement(company: str, vendor: str) -> Dict[str, Any]:
         ttl=10.0,
         company=company,
         vendor_name=vendor,
-        host=settings.TALLY_HOST,
-        port=settings.TALLY_PORT,
+        host=_tally_host(),
+        port=_tally_port(),
     )

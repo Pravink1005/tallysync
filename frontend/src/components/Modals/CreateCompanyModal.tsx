@@ -115,7 +115,7 @@ export const CreateCompanyModal: React.FC<CreateCompanyModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150" role="dialog" aria-modal="true">
       <div className="bg-surface border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-surface-raised/40">
@@ -129,13 +129,13 @@ export const CreateCompanyModal: React.FC<CreateCompanyModalProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-primary" />
               </h2>
               <p className="text-3xs text-text-muted">
-                Provisions a new company directly in Tally Prime ERP
+                Creates a new company in Tally Prime
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={handleClose}
+            data-dialog-close onClick={handleClose}
             disabled={createCompanyMutation.isPending}
             className="p-1 rounded-lg text-text-muted hover:text-text hover:bg-surface-raised transition-colors cursor-pointer"
           >

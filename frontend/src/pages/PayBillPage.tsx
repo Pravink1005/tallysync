@@ -1,3 +1,4 @@
+import { TallyStatusBadge } from '../components/Tally/TallyStatusBadge';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -30,6 +31,9 @@ import { useToast } from '../context/ToastContext';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
+import { focusSibling } from '../keyboard/keyboard';
+
+const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
 
 export const PayBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -178,6 +182,40 @@ export const PayBillPage: React.FC = () => {
         (b.company && b.company.toLowerCase().includes(q))
     );
   }, [allBills, billSearchInput]);
+
+  // Keyboard for the bill list: row 0 = "General payment / advance", rows 1..n = matching bills.
+  const [billHighlight, setBillHighlight] = useState(-1);
+  const billListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setBillHighlight(billSearchInput.trim() && matchingBills.length ? 1 : -1);
+  }, [billSearchInput, isBillDropdownOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    billListRef.current?.querySelector(`[data-bidx="${billHighlight}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [billHighlight]);
+
+  const handleBillKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const last = matchingBills.length; // highest row index
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isBillDropdownOpen) {
+        setIsBillDropdownOpen(true);
+        return;
+      }
+      setBillHighlight((h) => (e.key === 'ArrowDown' ? (h >= last ? 0 : h + 1) : h <= 0 ? last : h - 1));
+    } else if (e.key === 'Enter' && !e.shiftKey && isBillDropdownOpen) {
+      e.preventDefault();
+      if (billHighlight === 0) handleClearBill();
+      else if (billHighlight > 0 && matchingBills[billHighlight - 1]) handleSelectBill(matchingBills[billHighlight - 1]);
+      else setIsBillDropdownOpen(false); // keep what was typed
+      const input = e.currentTarget;
+      window.setTimeout(() => focusSibling(input, 1), 0);
+    } else if (e.key === 'Escape' && isBillDropdownOpen) {
+      e.preventDefault();
+      setIsBillDropdownOpen(false);
+    } else if (e.key === 'Tab') {
+      setIsBillDropdownOpen(false);
+    }
+  };
 
   // Exact matched bill
   const matchedBill = useMemo<BillItem | undefined>(() => {
@@ -413,17 +451,14 @@ export const PayBillPage: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-text flex items-center gap-2">
             <IndianRupee className="w-5 h-5 text-success" />
-            <span>Record Payment &amp; Bill Settlement</span>
+            <span>Pay a Bill</span>
           </h2>
           <p className="text-xs text-text-muted mt-0.5">
-            Disburse payment via UPI, NEFT, Cheque, or Cash with real-time Tally Prime synchronization.
+            Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-surface rounded-lg border border-border text-xs font-semibold text-text shadow-xs">
-          <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-          <span>Tally Gateway Ready</span>
-        </div>
+        <TallyStatusBadge />
       </div>
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
@@ -438,7 +473,7 @@ export const PayBillPage: React.FC = () => {
               </div>
               <div>
                 <div className="text-2xs font-bold uppercase tracking-wider text-text-muted">
-                  Target Company Books *
+                  Company *
                 </div>
                 <div className="flex items-center gap-2 mt-1">
                   <select
@@ -449,6 +484,7 @@ export const PayBillPage: React.FC = () => {
                     }}
                     className="bg-background border border-border text-text font-bold text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-primary transition-colors cursor-pointer"
                   >
+                    {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
                     {companies.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -468,7 +504,7 @@ export const PayBillPage: React.FC = () => {
               </div>
             </div>
             <div className="text-2xs text-text-muted sm:text-right">
-              Posting payment vouchers to <strong className="text-text">{selectedCompany}</strong>.
+              Posting payment to <strong className="text-text">{selectedCompany}</strong>.
             </div>
           </div>
 
@@ -479,7 +515,7 @@ export const PayBillPage: React.FC = () => {
               <div className="relative space-y-1" ref={billDropdownRef}>
                 <div className="flex items-center justify-between">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">
-                    Bill / Invoice Number (Optional - for settlement)
+                    Bill number (optional: leave empty for an advance)
                   </label>
                   {selectedBillRef && (
                     <button
@@ -487,7 +523,7 @@ export const PayBillPage: React.FC = () => {
                       onClick={handleClearBill}
                       className="text-2xs text-primary hover:underline flex items-center gap-1"
                     >
-                      <X className="w-3 h-3" /> Clear bill (Advance mode)
+                      <X className="w-3 h-3" /> Clear bill (pay as advance)
                     </button>
                   )}
                 </div>
@@ -502,6 +538,10 @@ export const PayBillPage: React.FC = () => {
                     value={billSearchInput}
                     onChange={(e) => handleBillInputChange(e.target.value)}
                     onFocus={() => setIsBillDropdownOpen(true)}
+                    onKeyDown={handleBillKeyDown}
+                    role="combobox"
+                    aria-expanded={isBillDropdownOpen}
+                    aria-autocomplete="list"
                     placeholder="Type bill number (e.g. 32642, INV-001) or leave empty for advance"
                     className="w-full bg-background border border-border text-text text-xs rounded py-2.5 pl-9 pr-8 focus:outline-none focus:border-primary transition-colors"
                   />
@@ -510,6 +550,7 @@ export const PayBillPage: React.FC = () => {
                     {billSearchInput && (
                       <button
                         type="button"
+                        tabIndex={-1}
                         onClick={handleClearBill}
                         className="p-1 text-text-muted hover:text-text rounded-full transition-colors"
                         title="Clear"
@@ -519,6 +560,7 @@ export const PayBillPage: React.FC = () => {
                     )}
                     <button
                       type="button"
+                      tabIndex={-1}
                       onClick={() => setIsBillDropdownOpen(!isBillDropdownOpen)}
                       className="p-1 text-text-muted hover:text-text transition-colors"
                     >
@@ -542,7 +584,7 @@ export const PayBillPage: React.FC = () => {
                   ) : selectedBillRef ? (
                     <span className="text-primary flex items-center gap-1 font-medium">
                       <Check className="w-3.5 h-3.5" />
-                      Disbursing against Bill #{selectedBillRef} (General / On-Demand Reference)
+                      Paying against bill #{selectedBillRef} (General / On-Demand Reference)
                     </span>
                   ) : billSearchInput.trim() ? (
                     <span className="text-text-muted">
@@ -557,32 +599,41 @@ export const PayBillPage: React.FC = () => {
 
                 {/* Dropdown Suggestions */}
                 {isBillDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-40 bg-surface border border-border rounded-lg shadow-xl max-h-56 overflow-y-auto">
+                  <div ref={billListRef} className="absolute left-0 right-0 top-full mt-1 z-40 bg-surface border border-border rounded-lg shadow-xl max-h-56 overflow-y-auto">
                     <div className="px-3 py-1.5 bg-surface-raised border-b border-border text-2xs text-text-muted font-semibold flex justify-between">
                       <span>Unpaid Bills ({matchingBills.length})</span>
-                      <span className="text-primary-light">Type to filter or click to auto-fill</span>
+                      <span className="text-primary-light">Type to filter &middot; ↑↓ then Enter to pick</span>
                     </div>
 
                     <div
+                      data-bidx={0}
+                      onMouseEnter={() => setBillHighlight(0)}
                       onMouseDown={() => {
                         handleClearBill();
                       }}
-                      className="px-3 py-2 text-xs text-text-muted hover:bg-surface-raised cursor-pointer border-b border-border flex items-center justify-between font-medium"
+                      className={`px-3 py-2 text-xs cursor-pointer border-b border-border flex items-center justify-between font-medium ${
+                        billHighlight === 0 ? 'bg-primary text-white' : 'text-text-muted hover:bg-surface-raised'
+                      }`}
                     >
-                      <span>-- General Payment / Advance (No specific bill) --</span>
+                      <span>Advance payment (no specific bill)</span>
                       {!selectedBillRef && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
                     </div>
 
                     {matchingBills.length > 0 ? (
-                      matchingBills.map((b) => {
+                      matchingBills.map((b, bi) => {
                         const isSelected =
                           selectedBillRef.toLowerCase() === b.ref.toLowerCase();
+                        const isHighlighted = billHighlight === bi + 1;
                         return (
                           <div
                             key={`${b.company}-${b.ref}-${b.vendor}`}
+                            data-bidx={bi + 1}
+                            onMouseEnter={() => setBillHighlight(bi + 1)}
                             onMouseDown={() => handleSelectBill(b)}
                             className={`px-3 py-2 text-xs cursor-pointer flex items-center justify-between border-b border-border/50 transition-colors ${
-                              isSelected
+                              isHighlighted
+                                ? 'bg-primary/25 ring-1 ring-inset ring-primary'
+                                : isSelected
                                 ? 'bg-primary/15 text-primary font-bold'
                                 : 'text-text hover:bg-surface-raised'
                             }`}
@@ -621,7 +672,7 @@ export const PayBillPage: React.FC = () => {
                             }}
                             className="px-3 py-2 text-xs text-primary hover:bg-primary/10 cursor-pointer flex items-center justify-between font-semibold border-b border-border/50"
                           >
-                            <span>Disburse against Bill #{billSearchInput.trim()}</span>
+                            <span>Pay against bill #{billSearchInput.trim()}</span>
                             <Check className="w-3.5 h-3.5" />
                           </div>
                         )}
@@ -639,18 +690,18 @@ export const PayBillPage: React.FC = () => {
                 {/* Payee Vendor */}
                 <div>
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                    Payee Vendor / Supplier <span className="text-error">*</span>
+                    Pay to (supplier) <span className="text-error">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={vendor}
                     onChange={(e) => setVendor(e.target.value)}
-                    placeholder="Enter payee vendor"
+                    placeholder="Supplier name"
                     className="w-full bg-background border border-border text-text text-xs rounded py-2.5 px-3 focus:outline-none focus:border-primary transition-colors"
                   />
                   <span className="text-2xs text-text-muted mt-1 block">
-                    Supplier receiving disbursement.
+                    The supplier you are paying.
                   </span>
                 </div>
 
@@ -688,7 +739,7 @@ export const PayBillPage: React.FC = () => {
                     />
                   </div>
                   <span className="text-2xs text-text-muted mt-1 block">
-                    Voucher settlement date.
+                    Date of the payment.
                   </span>
                 </div>
               </div>
@@ -698,13 +749,40 @@ export const PayBillPage: React.FC = () => {
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1.5">
                   Payment Method <span className="text-error">*</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-surface-raised rounded-lg border border-border">
-                  {(['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const).map((mode) => (
+                <div
+                  role="radiogroup"
+                  aria-label="Payment method"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-surface-raised rounded-lg border border-border"
+                >
+                  {PAYMENT_MODES.map((mode) => (
                     <button
                       key={mode}
                       type="button"
+                      role="radio"
+                      aria-checked={paymentMode === mode}
+                      // Keyboard: the selected method is one Enter stop; ←/→ or C/U/B/N change it.
+                      tabIndex={paymentMode === mode ? 0 : -1}
+                      data-enter-stop={paymentMode === mode ? '' : undefined}
+                      onKeyDown={(e) => {
+                        const i = PAYMENT_MODES.indexOf(paymentMode as (typeof PAYMENT_MODES)[number]);
+                        const byLetter = PAYMENT_MODES.find((m) => m[0].toLowerCase() === e.key.toLowerCase()) ??
+                          (e.key.toLowerCase() === 'n' ? 'Net Banking (NEFT)' : undefined);
+                        let next: (typeof PAYMENT_MODES)[number] | undefined;
+                        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = PAYMENT_MODES[(i + 1) % PAYMENT_MODES.length];
+                        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = PAYMENT_MODES[(i - 1 + PAYMENT_MODES.length) % PAYMENT_MODES.length];
+                        else if (byLetter && !e.ctrlKey && !e.altKey) next = byLetter;
+                        if (next) {
+                          e.preventDefault();
+                          setPaymentMode(next);
+                          const group = e.currentTarget.parentElement;
+                          window.setTimeout(() => group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus(), 0);
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          focusSibling(e.currentTarget, e.shiftKey ? -1 : 1);
+                        }
+                      }}
                       onClick={() => setPaymentMode(mode)}
-                      className={`py-2 text-2xs font-bold rounded-md transition-all cursor-pointer ${
+                      className={`py-2 text-2xs font-bold rounded-md transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         paymentMode === mode
                           ? 'bg-primary text-white shadow-sm'
                           : 'text-text-muted hover:text-text hover:bg-surface'
@@ -723,7 +801,7 @@ export const PayBillPage: React.FC = () => {
                   <div className={paymentMode === 'Bank Cheque' ? 'md:col-span-4' : 'md:col-span-6'}>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-2xs uppercase tracking-wider text-text-muted font-bold">
-                        Disbursement Bank Ledger <span className="text-error">*</span>
+                        Pay from (bank) <span className="text-error">*</span>
                       </label>
                       <button
                         type="button"
@@ -822,7 +900,7 @@ export const PayBillPage: React.FC = () => {
               {/* Disbursement Amount */}
               <div>
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                  Disbursement Amount (₹) <span className="text-error">*</span>
+                  Amount (₹) <span className="text-error">*</span>
                 </label>
                 <input
                   type="number"
@@ -835,7 +913,7 @@ export const PayBillPage: React.FC = () => {
                   className="w-full bg-background border border-border text-text text-base font-mono font-bold rounded py-2.5 px-3 focus:outline-none focus:border-primary transition-colors"
                 />
                 <span className="text-2xs text-text-muted mt-1 block">
-                  Total disbursement amount to post into Tally Prime.
+                  Amount to post into Tally Prime.
                 </span>
               </div>
 
@@ -858,7 +936,7 @@ export const PayBillPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column (5/12): Live Voucher Preview & Live Settlement Pathway */}
+        {/* Right Column (5/12): Live Voucher Preview & How this payment is applied */}
         <div className="xl:col-span-5 space-y-3.5">
           {/* Live Digital Voucher Preview Card */}
           <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs space-y-2.5">
@@ -877,7 +955,7 @@ export const PayBillPage: React.FC = () => {
             {/* Voucher Body */}
             <div className="bg-surface-raised rounded-lg p-2.5 border border-border space-y-2">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-text-muted">Target Company:</span>
+                <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-text flex items-center gap-1.5">
                   <span>{selectedCompany}</span>
                   {autoDetectedCompany && (
@@ -894,7 +972,7 @@ export const PayBillPage: React.FC = () => {
               <div className="flex justify-between items-center text-xs">
                 <span className="text-text-muted">Against Bill #:</span>
                 <span className="font-mono font-bold text-primary">
-                  {selectedBillRef ? `#${selectedBillRef}` : 'General Advance (On Account)'}
+                  {selectedBillRef ? `#${selectedBillRef}` : 'Advance (no bill)'}
                 </span>
               </div>
 
@@ -903,7 +981,7 @@ export const PayBillPage: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
                     <span className="text-3xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
-                    <span className="text-text">{vendor || 'Payee Vendor (Sundry Creditor)'}</span>
+                    <span className="text-text">{vendor || 'Supplier (Sundry Creditor)'}</span>
                   </div>
                   <span className="font-mono font-bold text-text">
                     ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
@@ -923,7 +1001,7 @@ export const PayBillPage: React.FC = () => {
 
                 {/* Method / Instrument */}
                 <div className="flex justify-between items-center text-3xs text-text-muted pt-0.5">
-                  <span>Instrument Ref:</span>
+                  <span>Reference / UTR:</span>
                   <span className="font-mono font-medium text-text">
                     {paymentMode === 'Bank Cheque'
                       ? `Cheque #${instrumentRef || '—'} (Issue Date: ${chequeDate ? formatDisplayDate(chequeDate) : 'N/A'})`
@@ -960,7 +1038,7 @@ export const PayBillPage: React.FC = () => {
 
               {/* Total Payable */}
               <div className="border-t border-border pt-2 flex justify-between items-baseline">
-                <span className="text-2xs uppercase font-bold text-text-muted">Total Disbursed:</span>
+                <span className="text-2xs uppercase font-bold text-text-muted">Total paid:</span>
                 <span className="text-base font-mono font-bold text-success">
                   ₹{parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>
@@ -996,7 +1074,7 @@ export const PayBillPage: React.FC = () => {
                     </div>
                     <div>
                       <h4 className="text-2xs font-bold uppercase tracking-wider text-text flex items-center gap-1.5">
-                        <span>Live Settlement Pathway</span>
+                        <span>How this payment is applied</span>
                         <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                       </h4>
                       <p className="text-3xs text-text-muted">Ledger impact for Bill #{matchedBill.ref}</p>
@@ -1022,7 +1100,7 @@ export const PayBillPage: React.FC = () => {
                 {/* Visual Progress Bar Gauge */}
                 <div className="space-y-1 bg-surface-raised px-2.5 py-1.5 rounded-lg border border-border/70">
                   <div className="flex justify-between items-center text-3xs">
-                    <span className="text-text-muted font-medium">Settlement Allocation</span>
+                    <span className="text-text-muted font-medium">Applied to bills</span>
                     <span className="font-mono font-bold text-text">
                       {excessAdvance > 0 ? (
                         <span>
@@ -1117,7 +1195,7 @@ export const PayBillPage: React.FC = () => {
                     <div className="bg-surface-raised border border-emerald-500/30 rounded-lg px-2.5 py-1.5 shadow-2xs">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-text flex items-center gap-1.5">
-                          <span>This Disbursement</span>
+                          <span>This payment</span>
                           <span className="text-3xs font-medium px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400">
                             {paymentMode}
                           </span>
@@ -1260,7 +1338,7 @@ export const PayBillPage: React.FC = () => {
                   <span>
                     {vendor.trim()
                       ? `Other Unpaid Invoices for ${vendor}`
-                      : `Pending Invoices in ${selectedCompany}`}
+                      : `Unpaid bills in ${selectedCompany}`}
                   </span>
                 </div>
                 <span className="text-2xs text-text-muted">Quick Settle</span>
@@ -1300,7 +1378,7 @@ export const PayBillPage: React.FC = () => {
 
                 {((vendor.trim() && vendorOtherBills.length === 0) || allBills.length === 0) && (
                   <div className="py-5 text-center text-xs text-text-muted">
-                    No other pending invoices found for this supplier.
+                    No other unpaid bills for this supplier.
                   </div>
                 )}
               </div>
@@ -1376,11 +1454,11 @@ export const PayBillPage: React.FC = () => {
 
             <div className="p-4 bg-surface-raised rounded-lg border border-border space-y-2.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-text-muted">Target Company:</span>
+                <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-primary">{paymentResult.company}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-text-muted">Payee Vendor:</span>
+                <span className="text-text-muted">Supplier:</span>
                 <span className="font-bold text-text">{paymentResult.vendor}</span>
               </div>
               <div className="flex justify-between">

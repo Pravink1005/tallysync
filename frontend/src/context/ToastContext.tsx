@@ -71,9 +71,15 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: formatMessage(message),
       };
     }
-    setToasts((prev) => [...prev, item]);
+    let duplicate = false;
+    setToasts((prev) => {
+      // Several screens often fail at once with the same error (e.g. Tally
+      // offline): show that message once instead of a stack of copies.
+      duplicate = prev.some((t) => t.type === item.type && t.title === item.title && t.message === item.message);
+      return duplicate ? prev : [...prev, item];
+    });
     setTimeout(() => {
-      removeToast(id);
+      if (!duplicate) removeToast(id);
     }, 4500);
   }, [removeToast]);
 

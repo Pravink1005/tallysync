@@ -26,6 +26,7 @@ from backend.app.routers import (
     vendors,
     audit,
     users,
+    tally,
 )
 
 # Configure logging
@@ -71,6 +72,7 @@ app.include_router(payments.router)
 app.include_router(vendors.router)
 app.include_router(audit.router)
 app.include_router(users.router)
+app.include_router(tally.router)
 
 
 def init_system_database() -> None:

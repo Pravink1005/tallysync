@@ -64,7 +64,7 @@ describe('UserManagementModal RBAC and Auto-fill Tests', () => {
     renderWithProviders(<UserManagementModal isOpen={true} onClose={() => {}} />);
 
     expect(screen.getByText(/User Administration & RBAC/i)).toBeDefined();
-    expect(screen.getByText(/Provision New User/i)).toBeDefined();
+    expect(screen.getByText(/Add New User/i)).toBeDefined();
 
     // Wait for users to load
     const adminElements = await screen.findAllByText('admin');
@@ -90,18 +90,18 @@ describe('UserManagementModal RBAC and Auto-fill Tests', () => {
 
     // Admin should see administrator full access note and scope sections should not appear
     expect(screen.getByText(/Administrator Full System Access/i)).toBeDefined();
-    expect(screen.queryByText(/1. Company Scope Assignment/i)).toBeNull();
+    expect(screen.queryByText(/1. Companies this user can access/i)).toBeNull();
     expect(screen.queryByText(/2. Feature Access Permissions/i)).toBeNull();
   });
 
-  it('in Provision New User tab, switching role to admin hides sections 1 and 2', async () => {
+  it('in Add New User tab, switching role to admin hides sections 1 and 2', async () => {
     renderWithProviders(<UserManagementModal isOpen={true} onClose={() => {}} />);
 
-    const provisionTab = screen.getByRole('button', { name: /Provision New User/i });
+    const provisionTab = screen.getByRole('button', { name: /Add New User/i });
     fireEvent.click(provisionTab);
 
     // Initial state: customer role -> sections 1 and 2 are visible
-    expect(screen.getByText(/1. Company Scope Assignment/i)).toBeDefined();
+    expect(screen.getByText(/1. Companies this user can access/i)).toBeDefined();
     expect(screen.getByText(/2. Feature Access Permissions/i)).toBeDefined();
 
     // Inputs have proper autoComplete attributes to prevent browser autofill
@@ -116,7 +116,7 @@ describe('UserManagementModal RBAC and Auto-fill Tests', () => {
     fireEvent.change(roleSelect, { target: { value: 'admin' } });
 
     // Now sections 1 & 2 must be hidden, and admin access message is shown
-    expect(screen.queryByText(/1. Company Scope Assignment/i)).toBeNull();
+    expect(screen.queryByText(/1. Companies this user can access/i)).toBeNull();
     expect(screen.queryByText(/2. Feature Access Permissions/i)).toBeNull();
     expect(screen.getByText(/Administrator Full System Access/i)).toBeDefined();
   });

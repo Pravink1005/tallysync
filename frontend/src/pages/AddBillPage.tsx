@@ -1,3 +1,4 @@
+import { TallyStatusBadge } from '../components/Tally/TallyStatusBadge';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -371,17 +372,14 @@ export const AddBillPage: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-text flex items-center gap-2">
             <FilePlus2 className="w-5 h-5 text-primary" />
-            <span>Create Purchase Bill &amp; Expense Entry</span>
+            <span>Add a Bill</span>
           </h2>
           <p className="text-xs text-text-muted mt-0.5">
-            Record a supplier invoice or expense directly into Tally Prime ERP.
+            Enter a supplier bill or expense. It is posted straight into Tally Prime.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-surface rounded-lg border border-border text-xs font-semibold text-text shadow-xs">
-          <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-          <span>Tally Prime Gateway Active</span>
-        </div>
+        <TallyStatusBadge />
       </div>
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
@@ -396,7 +394,7 @@ export const AddBillPage: React.FC = () => {
               </div>
               <div>
                 <div className="text-2xs font-bold uppercase tracking-wider text-text-muted">
-                  Target Company Books *
+                  Company *
                 </div>
                 <div className="flex items-center gap-2 mt-1">
                   <select
@@ -404,6 +402,7 @@ export const AddBillPage: React.FC = () => {
                     onChange={(e) => setSelectedCompany(e.target.value)}
                     className="bg-background border border-border text-text font-bold text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-primary transition-colors cursor-pointer"
                   >
+                    {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
                     {companies.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -417,7 +416,7 @@ export const AddBillPage: React.FC = () => {
                     type="button"
                     onClick={() => setIsCreateCompanyOpen(true)}
                     className="flex items-center gap-1 px-2.5 py-1 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg shadow-2xs transition-all cursor-pointer ml-1"
-                    title="Create a new company in Tally Prime ERP"
+                    title="Create a new company in Tally Prime"
                   >
                     <Plus className="w-3 h-3" />
                     <span>New Company</span>
@@ -426,7 +425,7 @@ export const AddBillPage: React.FC = () => {
               </div>
             </div>
             <div className="text-2xs text-text-muted sm:text-right">
-              Posting purchase vouchers to <strong className="text-text">{selectedCompany}</strong>.
+              Posting bill to <strong className="text-text">{selectedCompany}</strong>.
             </div>
           </div>
 
@@ -585,7 +584,7 @@ export const AddBillPage: React.FC = () => {
                   }`}
                 />
                 <span className="text-2xs text-text-muted mt-1 block">
-                  Total gross invoice payable amount.
+                  Total amount on the bill.
                 </span>
               </div>
 
@@ -616,7 +615,7 @@ export const AddBillPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary" />
                 <h3 className="font-bold text-xs uppercase tracking-wider text-text">
-                  Digital Voucher Slip (Live Preview)
+                  Preview (what will be posted)
                 </h3>
               </div>
               <span className="text-2xs font-mono uppercase bg-primary/10 text-primary px-2 py-0.5 rounded font-bold">
@@ -627,7 +626,7 @@ export const AddBillPage: React.FC = () => {
             {/* Voucher Body */}
             <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-text-muted">Target Company:</span>
+                <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-text">{selectedCompany}</span>
               </div>
               <div className="flex justify-between items-center text-xs">
@@ -686,7 +685,7 @@ export const AddBillPage: React.FC = () => {
             <div className="flex items-center justify-between pb-2 border-b border-border">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
                 <Clock className="w-4 h-4 text-text-muted" />
-                <span>Recent Pending Bills ({selectedCompany})</span>
+                <span>Recent unpaid bills ({selectedCompany})</span>
               </div>
               <span className="text-2xs text-text-muted">
                 {recentBillsData?.total || 0} total unpaid
@@ -745,7 +744,7 @@ export const AddBillPage: React.FC = () => {
 
             <div className="p-4 bg-surface-raised rounded-lg border border-border space-y-2.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-text-muted">Target Company:</span>
+                <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-primary">{savedBillInfo.company}</span>
               </div>
               <div className="flex justify-between">

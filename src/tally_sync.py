@@ -108,22 +108,37 @@ def delete_custom_masters(company: str, host: str, port: int) -> tuple[int, int]
     return deleted_ledgers, deleted_groups
 
 
+_INSTALL_GLOBS = [
+    (r"C:\Program Files", "Tally*"),
+    (r"C:\Program Files (x86)", "Tally*"),
+    ("C:\\", "Tally*"),
+    ("D:\\", "Tally*"),
+    ("E:\\", "Tally*"),
+]
+
+
+def find_tally_installs() -> list[Path]:
+    """Every tally.exe installed in the usual places (C:/D:/E:, Program Files)."""
+    found: dict[str, Path] = {}
+    for base, pattern in _INSTALL_GLOBS:
+        try:
+            for folder in Path(base).glob(pattern):
+                exe = folder / "tally.exe"
+                if exe.is_file():
+                    found.setdefault(str(exe).lower(), exe)
+        except OSError:
+            continue
+    return sorted(found.values(), key=lambda e: str(e).lower())
+
+
 def find_tally_executable(custom_path: Path | str | None = None) -> Path | None:
-    """Locate the tally.exe executable from custom or standard Windows paths."""
+    """Locate tally.exe: the given path, else the first standard install."""
     if custom_path:
         p = Path(custom_path)
         if p.is_file():
             return p
-    standard_paths = [
-        Path(r"C:\Program Files\TallyPrime\tally.exe"),
-        Path(r"C:\Program Files (x86)\TallyPrime\tally.exe"),
-        Path(r"C:\TallyPrime\tally.exe"),
-        Path(r"D:\TallyPrime\tally.exe"),
-    ]
-    for sp in standard_paths:
-        if sp.exists():
-            return sp
-    return None
+    installs = find_tally_installs()
+    return installs[0] if installs else None
 
 
 def launch_tally(

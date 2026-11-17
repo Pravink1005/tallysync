@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from backend.app.config import settings
 from backend.app.schemas import HealthResponse
 from backend.app.services.tally_gateway import is_tally_reachable
+from src import tally_connection
 
 router = APIRouter(prefix="/api/health", tags=["System Health"])
 
@@ -14,10 +15,11 @@ router = APIRouter(prefix="/api/health", tags=["System Health"])
 def get_health() -> HealthResponse:
     """Public health check reporting backend and Tally Prime connectivity status."""
     online = is_tally_reachable()
+    host, port = tally_connection.get_active()
     return HealthResponse(
         status="ok",
         tally_online=online,
-        tally_host=settings.TALLY_HOST,
-        tally_port=settings.TALLY_PORT,
+        tally_host=host,
+        tally_port=port,
         environment=settings.ENVIRONMENT,
     )

@@ -51,7 +51,7 @@ export const SupplierStatementsPage: React.FC = () => {
   const { selectedCompany, hasPermission } = useAuth();
   const { addToast } = useToast();
 
-  const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || 'Demo');
+  const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || '');
   const [selectedVendor, setSelectedVendor] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'SETTLED' | 'UNPAID'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -211,10 +211,10 @@ export const SupplierStatementsPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2">
             <FileText className="w-5 h-5 text-primary" />
-            <span>Supplier Statements &amp; Ledger Audit</span>
+            <span>Supplier Statements</span>
           </h2>
           <p className="text-xs text-text-muted mt-0.5">
-            Connected invoice timeline from bill creation to payment disbursement directly verified against Tally Prime ERP.
+            Every bill and payment for a supplier, read from Tally Prime.
           </p>
         </div>
       </div>
@@ -227,7 +227,7 @@ export const SupplierStatementsPage: React.FC = () => {
             <Building2 className="w-4 h-4 text-primary shrink-0" />
             <span className="text-xs font-bold text-text-muted whitespace-nowrap">Company:</span>
             <select
-              value={filterCompany || companies[0] || 'Demo_new'}
+              value={filterCompany || companies[0] || ''}
               onChange={(e) => {
                 const newComp = e.target.value;
                 setFilterCompany(newComp);
@@ -236,6 +236,7 @@ export const SupplierStatementsPage: React.FC = () => {
               }}
               className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-text font-bold text-xs focus:outline-none focus:border-primary cursor-pointer"
             >
+              {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
               {companies.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -312,10 +313,10 @@ export const SupplierStatementsPage: React.FC = () => {
           <div className="text-2xs text-text-muted mt-0.5">Gross purchase liability recorded</div>
         </div>
 
-        {/* Total Disbursed / Paid Card */}
+        {/* Total paid Card */}
         <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Total Disbursed / Paid</span>
+            <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Total paid</span>
             <IndianRupee className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-lg sm:text-xl font-extrabold text-emerald-400 mt-1.5 font-mono">
@@ -350,10 +351,10 @@ export const SupplierStatementsPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary" />
-              <h3 className="font-bold text-text text-sm">Invoice Lifecycle &amp; Settlement Timeline</h3>
+              <h3 className="font-bold text-text text-sm">Bills &amp; payments timeline</h3>
             </div>
             <p className="text-2xs text-text-muted mt-0.5">
-              Connected story for every single invoice from creation date to exact settlement payment voucher.
+              Each bill with the payments made against it.
             </p>
           </div>
 

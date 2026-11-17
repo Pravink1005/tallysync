@@ -17,17 +17,21 @@ from pathlib import Path
 import re
 import socket
 import sys
+import threading
 import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
-from src.tally_sync import find_tally_executable, launch_tally
+from src import tally_connection
+from src.tally_connection import resolve as resolve_tally
+from src.tally_sync import launch_tally
 from src.app_paths import get_state_dir, get_data_dir
 
 
-def check_tally_online(host: str = "127.0.0.1", port: int = 9000, timeout: float = 1.5) -> bool:
+def check_tally_online(host: str | None = None, port: int | None = None, timeout: float = 1.5) -> bool:
     """Quick socket check to verify if Tally HTTP server is responding."""
+    host, port = resolve_tally(host, port)
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -35,12 +39,46 @@ def check_tally_online(host: str = "127.0.0.1", port: int = 9000, timeout: float
         return False
 
 
-def ensure_tally_running(host: str = "127.0.0.1", port: int = 9000, timeout: int = 20) -> bool:
-    """Ensure Tally Prime is active. If offline, launches it and waits."""
+_launch_lock = threading.Lock()
+_last_launch: dict = {"at": 0.0, "exe": ""}
+LAUNCH_COOLDOWN_SECONDS = 90
+# Why the last automatic start did not happen ("" if it did or was not needed).
+last_launch_note = ""
+
+
+def ensure_tally_running(host: str | None = None, port: int | None = None, timeout: int = 20) -> bool:
+    """Make sure the chosen Tally Prime is answering; start it only when that is safe.
+
+    Only the remembered install of the chosen Tally (or the only install on
+    this PC) is started, and only if no Tally is open at all. See
+    tally_connection.tally_to_launch. A start is never repeated within
+    LAUNCH_COOLDOWN_SECONDS, so many calls in a row do not open many copies.
+    """
+    global last_launch_note
+    host, port = resolve_tally(host, port)
     if check_tally_online(host, port):
+        last_launch_note = ""
         return True
-    proc = launch_tally(host=host, port=port, timeout_seconds=timeout)
-    return check_tally_online(host, port)
+    if (host, port) != tally_connection.get_active():
+        last_launch_note = ""  # an explicit other host/port: never start anything for it
+        return False
+    with _launch_lock:
+        recently = time.time() - _last_launch["at"] < LAUNCH_COOLDOWN_SECONDS
+        if not recently:
+            exe, reason = tally_connection.tally_to_launch()
+            last_launch_note = reason
+            if exe is None:
+                return False
+            _last_launch.update(at=time.time(), exe=str(exe))
+            launch_tally(exe, host=host, port=port, timeout_seconds=timeout)
+            return check_tally_online(host, port)
+    # Started a moment ago by another call: just wait for it.
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if check_tally_online(host, port):
+            return True
+        time.sleep(1)
+    return False
 
 
 def stop_tally_prime(timeout: float = 6.0) -> bool:
@@ -70,8 +108,9 @@ def sanitize_xml(xml_bytes: bytes) -> str:
     return re.sub(r"&#(?:\d+|x[0-9a-fA-F]+);", "", raw)
 
 
-def send_tally_xml(xml_bytes: bytes, host: str = "127.0.0.1", port: int = 9000, timeout: int = 15) -> str:
+def send_tally_xml(xml_bytes: bytes, host: str | None = None, port: int | None = None, timeout: int = 15) -> str:
     """Send XML payload to Tally Prime and return sanitized text response. Auto-launches Tally if offline."""
+    host, port = resolve_tally(host, port)
     if not check_tally_online(host, port):
         ensure_tally_running(host, port, timeout=20)
     url = f"http://{host}:{port}"
@@ -240,10 +279,14 @@ def log_ui_voucher(record: dict) -> None:
         json.dump(records, f, indent=2)
 
 
-def get_open_companies(host: str = "127.0.0.1", port: int = 9000) -> list[str]:
-    """Fetch the list of currently open/loaded companies in Tally Prime."""
+def get_open_companies(host: str | None = None, port: int | None = None) -> list[str]:
+    """Companies currently open in Tally Prime.
+
+    Returns [] when Tally cannot be reached or has no company open; never a
+    made-up name, so the UI can say so instead of showing a fake "Demo".
+    """
     if not check_tally_online(host, port):
-        return ["Demo"]
+        return []
 
     tdl_query = (
         '<ENVELOPE>'
@@ -260,12 +303,12 @@ def get_open_companies(host: str = "127.0.0.1", port: int = 9000) -> list[str]:
             c_name = c.get("NAME") or c.findtext("NAME")
             if c_name and c_name.strip() and c_name.strip() not in companies:
                 companies.append(c_name.strip())
-        return companies if companies else ["Demo"]
+        return companies
     except Exception:
-        return ["Demo"]
+        return []
 
 
-def get_master_ledgers(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:
+def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int | None = None) -> dict:
     """Fetch all ledgers with parent groups and current balances from Tally Prime.
     If Tally is offline, falls back to parsing known ledgers from existing Excel registers."""
     if not check_tally_online(host, port):
@@ -538,8 +581,8 @@ def ensure_master_ledger(
     company: str,
     ledger_name: str,
     parent_group: str,
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Ensure a master ledger exists in Tally Prime under specified parent group."""
     ledger_name = ledger_name.strip()
@@ -643,8 +686,8 @@ def ensure_tally_group(
     company: str,
     group_name: str,
     parent_group: str = "Primary",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Ensure an Account Group exists in Tally Prime under specified parent group."""
     group_name = group_name.strip()
@@ -685,8 +728,8 @@ def post_single_bill(
     amount: float | Decimal = 0.0,
     invoice_no: str = "",
     narration: str = "",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice."""
     vendor_name = vendor_name.strip()
@@ -848,8 +891,8 @@ def post_single_payment(
     upi_app: str = "",
     bill_due_amount: float | Decimal = None,
     debit_group: str = "Sundry Creditors",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Post a Payment Voucher in Tally Prime supporting Cheque, Cash, GPay, and Net Banking."""
     vendor_name = vendor_name.strip()
@@ -1099,8 +1142,8 @@ def delete_single_voucher(
     vch_date: str,
     vch_type: str,
     vch_no: str,
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Delete a specific voucher from Tally Prime by Date, Type, and Voucher Number."""
     if not check_tally_online(host, port):
@@ -1155,8 +1198,8 @@ def delete_bill_record(
     bill_ref: str,
     vch_date: str = "",
     vch_no: str = "",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> tuple[bool, str]:
     """Deletes an UNPAID bill from Tally Prime and local records.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1240,8 +1283,8 @@ def update_bill_record(
     new_amount: float,
     new_date: str,
     new_bill_ref: str = None,
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1345,8 +1388,8 @@ def extract_clean_item_name(raw_name: str) -> str:
 def get_vendor_statement(
     company: str = "Demo",
     vendor_name: str = "",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> dict:
     """Fetch complete ledger statement (Bills, Payments, and running balance) for a specific vendor."""
     if not check_tally_online(host, port) or not vendor_name:
@@ -1482,8 +1525,8 @@ def get_vendor_statement(
 def get_pending_bills_for_vendor(
     company: str = "Demo",
     vendor_name: str = "",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> list[dict]:
     """Find recent and unsettled bills for a vendor from UI logs and Tally transactions."""
     if not vendor_name:
@@ -1624,8 +1667,8 @@ def get_pending_bills_for_vendor(
 
 def get_all_unpaid_bills(
     company: str = "Demo",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> list[dict]:
     """Find all outstanding, unsettled bills across all vendors that require payment."""
     unpaid = []
@@ -1666,8 +1709,8 @@ def get_all_unpaid_bills(
 
 def get_all_unpaid_bills_multicompany(
     companies: list[str] = None,
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> list[dict]:
     """Find all outstanding unpaid bills across all loaded companies in Tally Prime."""
     if not companies:
@@ -1681,8 +1724,8 @@ def get_all_unpaid_bills_multicompany(
 
 def get_unsettled_vendors(
     company: str = "Demo",
-    host: str = "127.0.0.1",
-    port: int = 9000,
+    host: str | None = None,
+    port: int | None = None,
 ) -> list[str]:
     """Return only vendor names who currently have an outstanding unpaid liability or pending bills."""
     masters = get_master_ledgers(company, host, port)
@@ -1698,7 +1741,7 @@ def get_unsettled_vendors(
     return unsettled
 
 
-def get_all_vouchers_summary(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict:
+def get_all_vouchers_summary(company: str = "Demo", host: str | None = None, port: int | None = None) -> dict:
     """Fetch high-level voucher counts and overall totals from Tally Prime."""
     if not check_tally_online(host, port):
         # When offline, read voucher count from .state or local registers if available
@@ -2174,7 +2217,7 @@ def get_tally_snapshot() -> dict | None:
     return None
 
 
-def capture_tally_snapshot(company: str = "Demo", host: str = "127.0.0.1", port: int = 9000) -> dict | None:
+def capture_tally_snapshot(company: str = "Demo", host: str | None = None, port: int | None = None) -> dict | None:
     """Capture an instantaneous snapshot of Tally Prime's real master ledgers and outstanding balances."""
     if not check_tally_online(host, port):
         return get_tally_snapshot()

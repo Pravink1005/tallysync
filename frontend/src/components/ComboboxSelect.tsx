@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Plus, Check, X, Search, Sparkles } from 'lucide-react';
+import { focusSibling } from '../keyboard/keyboard';
 
 interface ComboboxSelectProps {
   label: string;
@@ -26,6 +27,8 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [highlight, setHighlight] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -56,6 +59,48 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
     onChange(selectedVal);
     setSearch('');
     setIsOpen(false);
+  };
+
+  // Keyboard: items are ["+ add typed value" (when no exact match)] + matching options.
+  const showAddNew = search.trim().length > 0 && !isExactMatch;
+  const items: string[] = [...(showAddNew ? [search.trim()] : []), ...filteredOptions];
+  // Highlight the first real match by default (Tally-style); the add-new row only when nothing matches.
+  useEffect(() => {
+    setHighlight(showAddNew && filteredOptions.length > 0 ? 1 : 0);
+  }, [search, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    listRef.current?.querySelector(`[data-idx="${highlight}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [highlight]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        return;
+      }
+      const n = items.length;
+      if (n) setHighlight((h) => (e.key === 'ArrowDown' ? (h + 1) % n : (h - 1 + n) % n));
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      if (!isOpen) return; // closed: global Enter moves to the next field
+      e.preventDefault();
+      if (!search.trim() && !value.trim()) {
+        setIsOpen(false); // nothing typed: never auto-pick the first entry
+      } else if (items.length && items[highlight] !== undefined) {
+        handleSelect(items[highlight]);
+      } else {
+        setIsOpen(false); // keep the typed value as-is
+      }
+      const input = e.currentTarget;
+      window.setTimeout(() => focusSibling(input, 1), 0);
+    } else if (e.key === 'Escape' && isOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSearch('');
+      setIsOpen(false);
+    } else if (e.key === 'Tab') {
+      setIsOpen(false);
+    }
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -95,6 +140,10 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
             setIsOpen(true);
             setSearch(value);
           }}
+          onKeyDown={handleKeyDown}
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-autocomplete="list"
           placeholder={placeholder}
           className={`w-full bg-transparent text-text text-xs py-2 px-3 focus:outline-none cursor-pointer ${
             icon ? 'pl-2' : ''
@@ -105,6 +154,7 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
           {value && (
             <button
               type="button"
+              tabIndex={-1}
               onClick={handleClear}
               className="p-1 text-text-muted hover:text-text rounded-full hover:bg-surface-raised transition-colors"
               title="Clear selection"
@@ -147,7 +197,7 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
             <div className="flex items-center gap-1.5">
               <Search className="w-3 h-3" />
               <span>
-                {filteredOptions.length} existing options available
+                {filteredOptions.length} matching &middot; ↑↓ to choose, Enter to pick
               </span>
             </div>
             {search && (
@@ -160,7 +210,11 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
           {/* Option: Add New Custom Value */}
           {search.trim().length > 0 && !isExactMatch && (
             <div
-              className="p-2.5 bg-primary/10 hover:bg-primary/20 border-b border-primary/20 cursor-pointer flex items-center justify-between text-xs text-primary font-bold transition-colors"
+              data-idx={0}
+              className={`p-2.5 border-b border-primary/20 cursor-pointer flex items-center justify-between text-xs text-primary font-bold transition-colors ${
+                highlight === 0 ? 'bg-primary/25 ring-1 ring-inset ring-primary' : 'bg-primary/10 hover:bg-primary/20'
+              }`}
+              onMouseEnter={() => setHighlight(0)}
               onClick={() => handleSelect(search.trim())}
             >
               <div className="flex items-center gap-2">
@@ -176,22 +230,28 @@ export const ComboboxSelect: React.FC<ComboboxSelectProps> = ({
           )}
 
           {/* List of existing options */}
-          <div className="py-1">
+          <div className="py-1" ref={listRef}>
             {filteredOptions.length > 0 ? (
-              filteredOptions.map((opt) => {
+              filteredOptions.map((opt, i) => {
                 const isSelected = opt.toLowerCase() === value.trim().toLowerCase();
+                const idx = i + (showAddNew ? 1 : 0);
+                const isHighlighted = idx === highlight;
                 return (
                   <div
                     key={opt}
+                    data-idx={idx}
+                    onMouseEnter={() => setHighlight(idx)}
                     onClick={() => handleSelect(opt)}
                     className={`px-3 py-2 text-xs flex items-center justify-between cursor-pointer transition-colors ${
-                      isSelected
+                      isHighlighted
+                        ? 'bg-primary text-white font-semibold'
+                        : isSelected
                         ? 'bg-primary/15 text-primary font-bold'
                         : 'text-text hover:bg-surface-raised'
                     }`}
                   >
                     <span>{opt}</span>
-                    {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
+                    {isSelected && <Check className={`w-4 h-4 shrink-0 ${isHighlighted ? 'text-white' : 'text-primary'}`} />}
                   </div>
                 );
               })

@@ -25,14 +25,9 @@ def get_companies(current_user: User = Depends(get_current_active_user)) -> Comp
     try:
         open_comps = fetch_open_companies()
     except Exception:
-        # Graceful fallback when Tally is temporarily offline: read known local company data folders
-        data_dir = ROOT_DIR / "data" / "input"
-        if data_dir.exists():
-            open_comps = [d.name for d in data_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
-        else:
-            open_comps = []
-        if not open_comps:
-            open_comps = []
+        # Tally offline: no companies. Never list made-up or old folder names,
+        # which would look like real companies.
+        open_comps = []
 
     # Admin or 'ALL' scope sees all companies
     if current_user.role == "admin" or (current_user.assigned_companies or "ALL") == "ALL":

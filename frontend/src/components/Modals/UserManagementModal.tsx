@@ -44,7 +44,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
   const [companyScopeMode, setCompanyScopeMode] = useState<'all' | 'specific'>('all');
-  const [selectedCompanies, setSelectedCompanies] = useState<string[]>(['Demo_new']);
+  const [selectedCompanies, setSelectedCompanies] = useState<string[]>([]);
   const [featureAccessMode, setFeatureAccessMode] = useState<'all' | 'specific'>('all');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([
     'add_bill',
@@ -70,7 +70,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
     setPassword('');
     setRole('customer');
     setCompanyScopeMode('all');
-    setSelectedCompanies(['Demo_new']);
+    setSelectedCompanies([]);
     setFeatureAccessMode('all');
     setSelectedPermissions(['add_bill', 'pay_bill', 'unpaid_bills']);
   };
@@ -99,7 +99,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
       const res = await api.get<any>('/companies');
       if (Array.isArray(res.data)) return res.data;
       if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
-      return ['Demo_new', 'Demo', 'SK LLP'];
+      return [];
     },
     enabled: isOpen,
   });
@@ -108,7 +108,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
         ? (companiesData as any).companies
-        : ['Demo_new', 'Demo', 'SK LLP']);
+        : []);
 
   // Start editing a user
   const handleStartEdit = (u: User) => {
@@ -120,7 +120,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
     const comps = Array.isArray(u.assigned_companies) ? u.assigned_companies : [];
     const isGlobalComp = comps.includes('ALL') || comps.length === 0;
     setEditCompanyScopeMode(isGlobalComp ? 'all' : 'specific');
-    setEditSelectedCompanies(isGlobalComp ? ['Demo_new'] : comps);
+    setEditSelectedCompanies(isGlobalComp ? [] : comps);
 
     const perms = Array.isArray(u.permissions) ? u.permissions : [];
     const isGlobalPerm = perms.includes('ALL') || perms.length === 0;
@@ -260,7 +260,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
       <div className="bg-surface border border-border rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface-raised shrink-0">
@@ -269,7 +269,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
             <h3 className="font-bold text-sm text-text">User Administration &amp; RBAC</h3>
           </div>
           <button
-            onClick={onClose}
+            data-dialog-close onClick={onClose}
             className="text-text-muted hover:text-text p-1 transition-colors rounded cursor-pointer"
             title="Close"
           >
@@ -306,7 +306,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Provision New User</span>
+              <span>Add New User</span>
             </button>
           </div>
         )}
@@ -419,16 +419,16 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                   <div>
                     <span className="font-bold text-text block">Administrator Full System Access</span>
                     <span className="text-text-muted text-2xs leading-relaxed">
-                      Administrators automatically possess unrestricted global scope across all companies and full permissions for all ERP financial features, user provisioning, and audit logs. Company scope and feature restrictions are bypassed.
+                      Administrators can use every company and every screen, manage users and see the audit log. The company and screen settings below do not apply to them.
                     </span>
                   </div>
                 </div>
               ) : (
                 <>
-                  {/* 1. Company Scope Assignment */}
+                  {/* 1. Companies this user can access */}
                   <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-text block">1. Company Scope Assignment</span>
+                      <span className="text-xs font-bold text-text block">1. Companies this user can access</span>
                       <span className="text-2xs text-text-muted">Target Tally company access</span>
                     </div>
                     <div className="flex items-center gap-4 text-xs">
@@ -440,7 +440,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                           onChange={() => setEditCompanyScopeMode('all')}
                           className="accent-primary"
                         />
-                        <span>🌐 All Companies (Global Scope)</span>
+                        <span>🌐 All Companies</span>
                       </label>
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -758,16 +758,16 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                   <div>
                     <span className="font-bold text-text block">Administrator Full System Access</span>
                     <span className="text-text-muted text-2xs leading-relaxed">
-                      Administrators automatically possess unrestricted global scope across all companies and full permissions for all ERP financial features, user provisioning, and audit logs. Sections 1 &amp; 2 are bypassed.
+                      Administrators can use every company and every screen, manage users and see the audit log. Sections 1 &amp; 2 do not apply to them.
                     </span>
                   </div>
                 </div>
               ) : (
                 <>
-                  {/* 1. Company Scope Assignment */}
+                  {/* 1. Companies this user can access */}
                   <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-text block">1. Company Scope Assignment</span>
+                      <span className="text-xs font-bold text-text block">1. Companies this user can access</span>
                       <span className="text-2xs text-text-muted">Target Tally company access</span>
                     </div>
                     <div className="flex items-center gap-4 text-xs">
@@ -779,7 +779,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                           onChange={() => setCompanyScopeMode('all')}
                           className="accent-primary"
                         />
-                        <span>🌐 All Companies (Global Scope)</span>
+                        <span>🌐 All Companies</span>
                       </label>
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -825,7 +825,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                   <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-text block">2. Feature Access Permissions</span>
-                      <span className="text-2xs text-text-muted">Screen and ERP action access</span>
+                      <span className="text-2xs text-text-muted">Screens this user can use</span>
                     </div>
                     <div className="flex items-center gap-4 text-xs">
                       <label className="flex items-center gap-1.5 cursor-pointer">

@@ -2,6 +2,8 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
+import { Kbd } from '../../keyboard/KeyboardShortcuts';
 
 export const Navbar: React.FC = () => {
   const { hasPermission, isAdmin } = useAuth();
@@ -16,28 +18,28 @@ export const Navbar: React.FC = () => {
     },
     {
       to: '/pay-bill',
-      label: 'Pay Bill & Settlement',
+      label: 'Pay Bill',
       icon: IndianRupee,
       visible: hasPermission('pay_bill'),
       accentColor: 'text-emerald-400',
     },
     {
       to: '/unpaid-bills',
-      label: 'Unpaid Bills Ledger',
+      label: 'Unpaid Bills',
       icon: Clock,
       visible: hasPermission('unpaid_bills'),
       accentColor: 'text-rose-400',
     },
     {
       to: '/suppliers',
-      label: 'Supplier Statements & Timeline',
+      label: 'Supplier Statements',
       icon: BookOpen,
       visible: hasPermission('all_suppliers'),
       accentColor: 'text-blue-400',
     },
     {
       to: '/audit-logs',
-      label: 'MCA Rule 3(1) Audit Trail',
+      label: 'Audit Log',
       icon: ShieldCheck,
       visible: isAdmin(),
       accentColor: 'text-amber-400',
@@ -54,6 +56,7 @@ export const Navbar: React.FC = () => {
             <NavLink
               key={item.to}
               to={item.to}
+              tabIndex={-1}
               className={({ isActive }) =>
                 `flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
                   isActive
@@ -64,6 +67,7 @@ export const Navbar: React.FC = () => {
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{item.label}</span>
+              <Kbd className="hidden lg:inline-flex">{NAV_SHORTCUTS.find((s) => s.to === item.to)?.hint}</Kbd>
             </NavLink>
           );
         })}

@@ -1,3 +1,4 @@
+import { LogoMark, BRAND_FLOW_TEAL } from '../components/Brand/Logo';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, User, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
@@ -42,12 +43,16 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-screen bg-background flex flex-col justify-center items-center p-4">
       <div className="max-w-md w-full bg-surface border border-border rounded-lg shadow-xl p-6 space-y-6">
         {/* Brand Lockup */}
-        <div className="text-center space-y-1">
-          <div className="inline-flex w-12 h-12 rounded-lg bg-primary text-white items-center justify-center font-bold text-lg shadow-md mb-2">
-            TF
-          </div>
-          <h1 className="text-lg font-bold text-text">TallyFlow Enterprise</h1>
-          <p className="text-xs text-text-muted">Statutory ERP Gateway &bull; Tally Prime Port 9000</p>
+        <div className="flex flex-col items-center text-center space-y-2">
+          <LogoMark size={96} className="drop-shadow-lg" />
+          <h1 className="text-3xl tracking-tight">
+            <span className="font-extrabold text-text">Tally</span>
+            <span className="font-normal" style={{ color: BRAND_FLOW_TEAL }}>Flow</span>
+          </h1>
+          <p className="text-2xs font-semibold uppercase text-text-muted" style={{ letterSpacing: '0.22em' }}>
+            Enterprise Gateway
+          </p>
+          <p className="text-sm text-text-muted pt-1">Post bills &amp; payments straight into Tally Prime</p>
         </div>
 
         {/* Error message */}
@@ -124,9 +129,9 @@ export const LoginPage: React.FC = () => {
         <div className="pt-2 border-t border-border flex items-center justify-between text-2xs text-text-muted">
           <div className="flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-light" />
-            <span>MCA Rule 3(1) Compliant</span>
+            <span>MCA Rule 3(1) audit log</span>
           </div>
-          <div>Port 9000 Gateway</div>
+          <div>Works with Tally Prime</div>
         </div>
       </div>
     </div>

@@ -177,7 +177,7 @@ export const AuditLogsPage: React.FC = () => {
         <ShieldAlert className="w-10 h-10 text-error mx-auto mb-3" />
         <h2 className="text-base font-semibold text-text">Admin Only Access</h2>
         <p className="text-text-muted mt-1 text-sm">
-          Forensic MCA Rule 3(1) Audit Logs are strictly restricted to system administrators.
+          Audit Log (MCA Rule 3(1)) are strictly restricted to system administrators.
         </p>
       </div>
     );
@@ -213,10 +213,10 @@ export const AuditLogsPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-bold text-text">Forensic MCA Rule 3(1) Audit Logs</h2>
+            <h2 className="text-lg font-bold text-text">Audit Log (MCA Rule 3(1))</h2>
           </div>
           <p className="text-2xs text-text-muted mt-0.5">
-            Immutable, cryptographically verifiable log of all financial modifications, user provisioning, and authentication events.
+            Record of every bill, payment, ledger and user change and every sign-in made through TallyFlow (Companies (Accounts) Rules, 2014, Rule 3(1)).
           </p>
         </div>
 
@@ -368,7 +368,7 @@ export const AuditLogsPage: React.FC = () => {
         <div className="px-4 py-3 border-b border-border bg-surface-raised flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-primary" />
-            <span className="font-bold text-text text-sm">Forensic Audit Trail Entries</span>
+            <span className="font-bold text-text text-sm">Audit entries</span>
           </div>
           <span className="text-xs text-text-muted font-mono font-semibold">{total} records captured</span>
         </div>
@@ -391,10 +391,10 @@ export const AuditLogsPage: React.FC = () => {
                 <tr className="border-b border-border bg-surface-raised/80 text-text-muted font-bold uppercase text-2xs tracking-wider">
                   <th className="py-2.5 px-3.5">Timestamp (IST)</th>
                   <th className="py-2.5 px-3.5">User &amp; Role</th>
-                  <th className="py-2.5 px-3.5">Company Scope</th>
+                  <th className="py-2.5 px-3.5">Company</th>
                   <th className="py-2.5 px-3.5">Action</th>
                   <th className="py-2.5 px-3.5">Target Ref</th>
-                  <th className="py-2.5 px-3.5">Audit Details / Diff Summary</th>
+                  <th className="py-2.5 px-3.5">Details</th>
                   <th className="py-2.5 px-3.5 text-center">Status</th>
                 </tr>
               </thead>

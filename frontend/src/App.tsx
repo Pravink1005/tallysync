@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from './context/ThemeContext';
@@ -7,12 +7,24 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
 import { AppLayout } from './components/Layout/AppLayout';
-import { LoginPage } from './pages/LoginPage';
-import { AddBillPage } from './pages/AddBillPage';
-import { PayBillPage } from './pages/PayBillPage';
-import { UnpaidBillsPage } from './pages/UnpaidBillsPage';
-import { SupplierStatementsPage } from './pages/SupplierStatementsPage';
-import { AuditLogsPage } from './pages/AuditLogsPage';
+import { handleEnterKey } from './keyboard/keyboard';
+
+// Each screen is its own chunk, loaded when first opened (smaller first load).
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const AddBillPage = lazy(() => import('./pages/AddBillPage').then((m) => ({ default: m.AddBillPage })));
+const PayBillPage = lazy(() => import('./pages/PayBillPage').then((m) => ({ default: m.PayBillPage })));
+const UnpaidBillsPage = lazy(() => import('./pages/UnpaidBillsPage').then((m) => ({ default: m.UnpaidBillsPage })));
+const SupplierStatementsPage = lazy(() =>
+  import('./pages/SupplierStatementsPage').then((m) => ({ default: m.SupplierStatementsPage })),
+);
+const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+
+const PageLoading: React.FC = () => (
+  <div className="min-h-[40vh] flex items-center justify-center text-sm text-text-muted gap-2">
+    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+    Loading...
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -67,6 +79,12 @@ const DefaultRedirect: React.FC = () => {
 };
 
 export default function App() {
+  // Tally-style Enter = next field, everywhere (login, forms, dialogs).
+  useEffect(() => {
+    document.addEventListener('keydown', handleEnterKey);
+    return () => document.removeEventListener('keydown', handleEnterKey);
+  }, []);
+
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
@@ -74,6 +92,7 @@ export default function App() {
           <ToastProvider>
             <AuthProvider>
               <BrowserRouter>
+                <Suspense fallback={<PageLoading />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
 
@@ -95,6 +114,7 @@ export default function App() {
 
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                </Suspense>
               </BrowserRouter>
             </AuthProvider>
           </ToastProvider>

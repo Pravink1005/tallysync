@@ -9,7 +9,8 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        // Dev only: TALLYFLOW_API_URL lets the dev server use a backend on another port.
+        target: process.env.TALLYFLOW_API_URL || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },

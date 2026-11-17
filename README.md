@@ -5,18 +5,18 @@
 <h1 align="center">🌊 TallyFlow Enterprise</h1>
 
 <p align="center">
-  <b>Statutory ERP Automation Gateway &amp; Universal Windows Desktop System for Tally Prime</b><br/>
+  <b>Add bills and pay suppliers in Tally Prime from a simple Windows app</b><br/>
   <i>Developed by <b>ThoorigAi</b> — Colour Your Future through Intelligent Accounting Automation</i>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.0%20Universal%20Windows-blue" alt="Release v2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.0.5%20Universal%20Windows-blue" alt="Release v2.0.5" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
   <img src="https://img.shields.io/badge/Tally%20Prime-Port%209000%20XML%20Gateway-green?logo=tally&logoColor=white" alt="Tally Prime Port 9000" />
   <img src="https://img.shields.io/badge/Security-JWT%20%2B%20PBKDF2%20%2B%20Granular%20RBAC-blueviolet" alt="Security & RBAC" />
-  <img src="https://img.shields.io/badge/MCA%20Rule%203(1)-Forensic%20Audit%20Trail-orange" alt="MCA Rule 3(1)" />
+  <img src="https://img.shields.io/badge/MCA%20Rule%203(1)-Audit%20Trail-orange" alt="MCA Rule 3(1)" />
   <img src="https://img.shields.io/badge/QA%20Tests-100%25%20Passing%20(Playwright%2037%2F37)-brightgreen" alt="100% Tests Passing" />
 </p>
 
@@ -66,6 +66,43 @@ flowchart TD
 
 ---
 
+## ✨ What's New in v2.0.5
+
+* **Works from the keyboard, like Tally.** Enter moves to the next field, F9 / F5 open Add Bill / Pay Bill, Ctrl+S saves. See [Using TallyFlow from the Keyboard](#️-using-tallyflow-from-the-keyboard).
+* **Plain words on every screen.** "Pay a Bill", "Pay from (bank)", "Unpaid Bills", "Audit Log" instead of terms such as "Disbursement Bank Ledger" or "Forensic".
+* **Bigger, easier-to-read text** and the new TallyFlow logo (window, taskbar, installer, login page and PDF reports).
+* **Faster first load.** Each screen loads only when you open it (main file 555 KB ➔ 357 KB).
+* **Clearer MCA Rule 3(1) audit PDF**: logo header, summary tiles, readable table with Success / Failed, "Page X of Y" footer.
+* **Several Tally Prime on one PC.** TallyFlow lists every running Tally and asks once which one to use, then remembers it. See [Connecting to Any Tally Prime Setup](#-connecting-to-any-tally-prime-setup).
+* **Starts the right Tally, or none.** If your chosen Tally is closed, TallyFlow only opens that same Tally install. With several installs and no saved choice it does not guess. See [When Tally Prime is closed](#when-tally-prime-is-closed).
+* **No fake companies.** When Tally cannot be reached, TallyFlow shows "No company open in Tally Prime" instead of a made-up company named "Demo".
+* **Only one TallyFlow at a time.** Opening it again brings the open window to the front.
+* **Does not start with Windows.** It opens only when you click it. The **Launch TallyFlow** box at the end of setup is still ticked.
+
+---
+
+## ⌨️ Using TallyFlow from the Keyboard
+
+You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in the app to see this list at any time.
+
+| Key | What it does |
+| :--- | :--- |
+| **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
+| **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
+| **Alt + 3 / 4 / 5** | Unpaid Bills / Supplier Statements / Audit Log |
+| **Enter** | Next field. On the last field it moves to the **Save / Post** button; press Enter again to post. Enter in a field never posts by itself. |
+| **Shift + Enter** | Previous field |
+| **↑ / ↓** | Move through the supplier, item, group or bill list |
+| **Enter** (in a list) | Pick the highlighted entry and move on. If nothing is typed, nothing is picked, so you cannot post to the wrong party by accident. |
+| **C / U / B / N** | Payment method on Pay Bill: Cash, UPI, Bank (cheque) or NEFT/RTGS (or use ← / →) |
+| **Ctrl + S** or **Ctrl + Enter** | Save / post the current form |
+| **Esc** | Close a list or a dialog |
+| **Ctrl + /** | Show all shortcuts |
+
+The cursor is placed in the first field whenever you open a screen. The keys are also shown next to each tab.
+
+---
+
 ## ⚡ Quick Setup: Two Ways to Run
 
 ### Method 1: The 1-Click Desktop Installer (Recommended for Accountants & Clients)
@@ -79,10 +116,13 @@ No Python, Node.js, Git, or terminal commands are needed.
    * If Windows SmartScreen shows "Windows protected your PC", click **More info ➔ Run anyway** (the installer is not code-signed yet).
    * Click **Next ➔ Install** (installs in 5 seconds).
    * It creates a **TallyFlow Enterprise** desktop shortcut and Start Menu icon.
+   * The last page has a ticked **Launch TallyFlow Enterprise** box: leave it ticked to open the app right away, or untick it to just finish.
 3. **Launch the App**:
    * Double-click the **TallyFlow Enterprise** icon on your Desktop.
-   * The app will automatically launch, detect Tally Prime, and open the desktop window.
+   * The app opens its window, finds Tally Prime and connects to it (if Tally is not running, TallyFlow starts it in the background).
    * The first launch after an install or update can take up to a minute while Windows Defender scans the new files.
+   * TallyFlow only starts when you open it: it is **not** started automatically with Windows.
+   * Only one TallyFlow runs at a time. Opening it again just brings the open window to the front.
 4. **Updates install themselves**:
    * From v2.0.2 onward, TallyFlow checks for a new version every time it starts and asks **Install now / Later**. You never need to download the installer again. See [Automatic Updates](#-automatic-updates).
 
@@ -140,16 +180,39 @@ TallyFlow connects to Tally Prime via its built-in HTTP/XML Server.
    * **TallyPrime acts as**: `Both` (or `Server`)
    * **Enable ODBC**: `Yes`
    * **Port**: `9000` (default)
-4. Restart Tally Prime and open your company books (e.g., `SK LLP`, `Demo`, or `Demo_new`).
+4. Restart Tally Prime and open your company books.
 
 ### Step 2: Connecting Across Different Setups
-* **Local Single-User Setup**:
-  * TallyFlow defaults to `127.0.0.1:9000`. It connects automatically with zero configuration.
-* **Alternative Port Setup (Port 9001 / 9002 / 9080)**:
-  * TallyFlow automatically scans ports `9000`, `9001`, `9002`, and `9080` on launch.
+TallyFlow finds every Tally Prime running on the PC and the port each one uses. The header shows which one is in use, e.g. **TALLY PORT 9000 ONLINE**.
+
+* **One Tally Prime running (most PCs)**:
+  * TallyFlow uses it automatically, whatever port it is on. No setup needed.
+* **Two or more Tally Prime running (e.g. TallyPrime and TallyPrime EDU, or two installs)**:
+  * Each Tally must use its **own port** (e.g. `9000` and `9001`; set in F1 ➔ Settings ➔ Connectivity).
+  * After you log in, TallyFlow shows a **Choose Tally Prime** window listing each Tally with its port, install folder and open companies. Click **Use this Tally**.
+  * Your choice is remembered. TallyFlow only asks again if that Tally is not running next time.
+  * Two Tallys cannot share one port: the second one's XML server does not start. TallyFlow shows a warning for such a Tally; change its port and restart it.
+* **Switching later**:
+  * Click the **Settings icon (⚙️)** in the header. The **Tally Prime Connection** section lists the running Tallys; click **Use this Tally** on another one. All screens reload from the new Tally.
 * **Multi-User / LAN Tally Gold Server**:
-  * If Tally Prime is running on a central office server (e.g., `192.168.1.50`):
-  * Open TallyFlow, click the **Settings icon (⚙️)** in the top right header, and enter the server IP and port.
+  * If Tally Prime is running on a central office server (e.g., `192.168.1.50`), open **Settings (⚙️)** and enter the server address and port under *Tally on another PC or a custom port*, then click **Connect**.
+
+Every switch is recorded in the MCA audit trail (`TALLY_CONNECTION_SWITCHED`). The chosen Tally is saved in `%APPDATA%\TallyFlow\.state\tally_connection.json`, together with the install folder (`tally.exe`) it runs from.
+
+### When Tally Prime is closed
+When TallyFlow opens and no Tally Prime is running, it may open Tally for you. It only does this when it knows which Tally is the right one:
+
+| Situation | What TallyFlow does |
+| :--- | :--- |
+| You chose a Tally before | Opens **that same install** (the folder it ran from), so it comes up on the same port with the same companies. |
+| Only one Tally Prime is installed on the PC | Opens it. |
+| Two or more installs and no saved choice | **Opens nothing.** It does not guess. Open the right Tally yourself; TallyFlow then finds it. |
+| Another Tally is already open (but not the chosen one) | Opens nothing, so two Tallys do not clash on a port. The message tells you to choose that Tally in **Settings** or close it. |
+| The chosen Tally is on another PC (LAN server) | Opens nothing. Start Tally on that PC. |
+
+TallyFlow never opens more than one copy: if it has just opened Tally, it waits for it instead of opening it again.
+
+If Tally cannot be reached, the company list shows **No company open in Tally Prime**. TallyFlow never shows made-up company names.
 
 ---
 
@@ -231,6 +294,13 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | `No module named uvicorn` when running `start_production.bat` | The launcher now installs packages automatically. If it still fails, run `python -m pip install -r requirements.txt` and check your internet connection. |
 | Window shows "Starting TallyFlow..." for a long time | Normal for up to a minute on the first launch after an install or update (antivirus scan). |
 | App window opens but shows **Network Failure** on every screen | The built-in server failed to start. Install v2.0.4 or later (fixes this for double-click launches) and check `%APPDATA%\TallyFlow\logs\app.log` for the error. |
+| Opening TallyFlow does nothing | TallyFlow is already open: the existing window is brought to the front (check the taskbar). If the open copy is stuck, TallyFlow asks whether to restart it. |
+| TallyFlow posts to the wrong Tally / wrong company | Open **Settings (⚙️) ➔ Tally Prime Connection** and click **Use this Tally** on the right one. The header shows the port in use. |
+| "Tally Prime running without a usable XML port" warning | Two Tallys are set to the same port. In one of them press F1 ➔ Settings ➔ Connectivity, set another port (e.g. 9001), restart it, then click **Refresh**. |
+| TallyFlow starts by itself when Windows starts | Install v2.0.5 or later: it removes the old "start with Windows" shortcut, and TallyFlow no longer offers that option. |
+| TallyFlow opened the wrong Tally, or opened none | v2.0.5 and later only open the Tally you chose before, or the only one installed. With several installs, open the right Tally yourself once and choose it under **Settings (⚙️) ➔ Tally Prime Connection**; from then on TallyFlow opens that one. |
+| Company list says **No company open in Tally Prime** | Tally is closed, unreachable, or has no company open. Open Tally Prime, open your company, and check the header shows **ONLINE**. (Older versions showed a fake company named "Demo" here.) |
+| Enter does not post the bill | By design: Enter moves through the fields to the **Save / Post** button; press Enter on that button, or press **Ctrl + S**. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. |
 
 ---
@@ -323,6 +393,7 @@ tallysync/
 │   ├── audit_service.py      # MCA Rule 3(1) tamper-evident audit logger
 │   ├── auth_service.py       # User authentication & RBAC policy engine
 │   ├── sqlite_utils.py       # SQLite connections that close automatically
+│   ├── tally_connection.py   # Finds running Tally Prime instances; remembers the chosen one
 │   ├── tally_service.py      # Live Tally Prime HTTP/XML gateway integration
 │   ├── updater.py            # Auto-update: check, download, verify, install
 │   ├── update_ui.py          # In-app "Install now / Later" update dialog

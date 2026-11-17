@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { PaletteCustomizer } from './PaletteCustomizer';
 import api from '../../services/api';
 import { HealthStatus } from '../../types';
+import { Logo } from '../Brand/Logo';
 
 interface HeaderProps {
   onOpenSettings: () => void;
@@ -37,6 +38,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
   });
 
   const isTallyOnline = healthData?.tally_online ?? false;
+  const tallyPort = healthData?.tally_port ?? 9000;
+  const tallyAddress = `${healthData?.tally_host ?? '127.0.0.1'}:${tallyPort}`;
   const companies: string[] = Array.isArray(companiesData)
     ? companiesData
     : (companiesData && Array.isArray((companiesData as any).companies)
@@ -49,19 +52,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       <div className="flex items-center gap-3">
         {/* Brand Lockup (Stripe / Mercury Style) */}
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-primary-hover flex items-center justify-center font-bold text-white text-xs tracking-wider shadow-sm">
-            TF
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-sm tracking-tight text-text">
-                TallyFlow
-              </span>
-              <span className="hidden sm:inline-block text-3xs font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                Enterprise
-              </span>
-            </div>
-          </div>
+          <Logo size={38} showTagline />
         </div>
 
         {/* Tally Connectivity Badge */}
@@ -71,10 +62,10 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
               : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
           }`}
-          title={isTallyOnline ? 'Tally Prime Gateway active on port 9000' : 'Tally Prime Gateway offline or unreachable'}
+          title={isTallyOnline ? `Tally Prime active on ${tallyAddress}` : `Tally Prime on ${tallyAddress} is offline or unreachable (change it in Settings)`}
         >
           <span className={`w-1.5 h-1.5 rounded-full ${isTallyOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'}`} />
-          <span className="font-mono text-3xs">{isTallyOnline ? 'TALLY PORT 9000 ONLINE' : 'TALLY OFFLINE'}</span>
+          <span className="text-2xs font-bold tracking-wide">{isTallyOnline ? `TALLY PORT ${tallyPort} ONLINE` : `TALLY PORT ${tallyPort} OFFLINE`}</span>
         </div>
       </div>
 

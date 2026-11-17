@@ -4,6 +4,8 @@ import { Header } from './Header';
 import { Navbar } from './Navbar';
 import { SettingsModal } from '../Modals/SettingsModal';
 import { UserManagementModal } from '../Modals/UserManagementModal';
+import { TallyChooserModal } from '../Modals/TallyChooserModal';
+import { KeyboardShortcuts } from '../../keyboard/KeyboardShortcuts';
 import { useAuth } from '../../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 
@@ -48,13 +50,15 @@ export const AppLayout: React.FC = () => {
 
       {/* Footer */}
       <footer className="border-t border-border bg-surface px-4 py-2 text-2xs text-text-muted flex items-center justify-between">
-        <div>TallyFlow 2.0 &bull; Statutory MCA-Compliant ERP Automation</div>
-        <div>Tally Prime Port 9000 &bull; PostgreSQL / SQLite Enterprise Engine</div>
+        <div>TallyFlow &bull; Bills &amp; payments into Tally Prime</div>
+        <div>Audit log as per MCA Companies (Accounts) Rules, 2014, Rule 3(1)</div>
       </footer>
 
       {/* Modals */}
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       <UserManagementModal isOpen={isUserMgmtOpen} onClose={() => setIsUserMgmtOpen(false)} />
+      <TallyChooserModal />
+      <KeyboardShortcuts />
     </div>
   );
 };

@@ -42,27 +42,30 @@ PrivilegesRequired=lowest
 CloseApplications=force
 RestartApplications=no
 VersionInfoVersion={#MyAppVersion}
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "startupicon"; Description: "Launch TallyFlow automatically when Windows starts"; GroupDescription: "System Startup:"; Flags: unchecked
 
 [Files]
 ; All bundled files produced by PyInstaller
 Source: "..\dist\TallyFlow\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; TallyFlow must only start when the user opens it: remove the Windows-startup
+; shortcut that older versions could create.
+Type: files; Name: "{userstartup}\{#MyAppName}.lnk"
+
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]
-; Auto-launch after installation finishes
+; "Launch TallyFlow" box on the last setup page (ticked by default; untick it to finish without opening the app)
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 ; Auto-update (silent install): relaunch TallyFlow automatically when done
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
