@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Clock,
@@ -307,7 +307,14 @@ export const UnpaidBillsPage: React.FC = () => {
                         </div>
                       )}
                     </td>
-                    <td className="py-2.5 px-3.5 font-mono font-bold text-primary">#{b.ref}</td>
+                    <td className="py-2.5 px-3.5 font-mono font-bold text-primary">
+                      #{b.ref}
+                      {b.pending && (
+                        <div className="mt-0.5 font-sans text-3xs font-bold text-amber-300" title="Saved while Tally was offline">
+                          Not in Tally yet
+                        </div>
+                      )}
+                    </td>
                     {filterCompany === 'ALL' && (
                       <td className="py-2.5 px-3.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-bold bg-primary/10 text-primary border border-primary/20">
@@ -340,8 +347,15 @@ export const UnpaidBillsPage: React.FC = () => {
                           </span>
                         )}
 
+                        {/* Saved offline: change it on the Pending screen (it is not in Tally yet) */}
+                        {b.pending && (
+                          <Link to="/pending" className="text-2xs text-amber-300 underline whitespace-nowrap">
+                            Edit in Pending
+                          </Link>
+                        )}
+
                         {/* Edit Button */}
-                        {hasPermission('add_bill') && (
+                        {hasPermission('add_bill') && !b.pending && (
                           <button
                             onClick={() => openEditModal(b)}
                             className="p-1 text-text-muted hover:text-primary rounded hover:bg-surface transition-colors cursor-pointer"
@@ -352,7 +366,7 @@ export const UnpaidBillsPage: React.FC = () => {
                         )}
 
                         {/* Delete Button */}
-                        {hasPermission('add_bill') && (
+                        {hasPermission('add_bill') && !b.pending && (
                           <button
                             onClick={() => setDeleteBill(b)}
                             className="p-1 text-text-muted hover:text-error rounded hover:bg-surface transition-colors cursor-pointer"

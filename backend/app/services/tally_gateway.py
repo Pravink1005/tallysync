@@ -110,6 +110,109 @@ def execute_cached_read(cache_key: str, func: Callable[..., Any], ttl: float = C
     return data
 
 
+# ---------------------------------------------------------------------------
+# Last-known Tally data, so Add Bill / Pay Bill still work while Tally is
+# offline (entries are then saved and posted later, see pending_queue).
+# Kept per Tally (host:port) in <data dir>/.state/tally_snapshot.json.
+# ---------------------------------------------------------------------------
+_snapshot_lock = threading.Lock()
+_snapshot: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+def _snapshot_file() -> Path:
+    from src.app_paths import get_state_dir
+    return get_state_dir() / "tally_snapshot.json"
+
+
+def _snapshot_key(key: str) -> str:
+    return f"{_tally_host()}:{_tally_port()}|{key}"
+
+
+def _load_snapshot() -> Dict[str, Dict[str, Any]]:
+    global _snapshot
+    if _snapshot is None:
+        import json
+        try:
+            _snapshot = json.loads(_snapshot_file().read_text(encoding="utf-8"))
+            if not isinstance(_snapshot, dict):
+                _snapshot = {}
+        except (OSError, ValueError):
+            _snapshot = {}
+    return _snapshot
+
+
+def remember(key: str, data: Any) -> None:
+    """Store the latest data read from Tally (written to disk only when it changed)."""
+    import json
+    from datetime import datetime
+    with _snapshot_lock:
+        snap = _load_snapshot()
+        full = _snapshot_key(key)
+        old = snap.get(full)
+        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        if old and old.get("data") == data:
+            old["as_of"] = now  # same data: just refresh the time in memory
+            return
+        snap[full] = {"as_of": now, "data": data}
+        try:
+            _snapshot_file().write_text(json.dumps(snap), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def last_known(key: str) -> Tuple[Any, Optional[str]]:
+    """(data, "YYYY-MM-DD HH:MM") last read from the active Tally, or (None, None)."""
+    with _snapshot_lock:
+        entry = _load_snapshot().get(_snapshot_key(key))
+    if not entry:
+        return None, None
+    return entry.get("data"), entry.get("as_of")
+
+
+def fetch_open_companies_or_last_known() -> Tuple[List[str], Optional[str]]:
+    """Open companies; when Tally is offline, the last list seen (as_of is set)."""
+    try:
+        comps = fetch_open_companies()
+        if comps:
+            remember("open_companies", comps)
+        return comps, None
+    except HTTPException:
+        data, as_of = last_known("open_companies")
+        return (list(data), as_of) if data else ([], None)
+
+
+def fetch_masters_or_last_known(company: str) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Ledgers of `company`; when Tally is offline, the last copy seen. Raises if none."""
+    try:
+        data = fetch_masters(company)
+        if data:
+            remember(f"masters|{company.lower()}", data)
+        return data, None
+    except HTTPException:
+        data, as_of = last_known(f"masters|{company.lower()}")
+        if data is None:
+            raise
+        return data, as_of
+
+
+def fetch_unpaid_bills_or_last_known(companies: List[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Unpaid bills; when Tally is offline, the last list seen for each company."""
+    try:
+        bills = fetch_unpaid_bills(companies)
+        for comp in companies:
+            remember(f"unpaid|{comp.lower()}", [b for b in bills if str(b.get("company", comp)).lower() == comp.lower()])
+        return bills, None
+    except HTTPException:
+        out: List[Dict[str, Any]] = []
+        oldest: Optional[str] = None
+        for comp in companies:
+            data, as_of = last_known(f"unpaid|{comp.lower()}")
+            if data:
+                out.extend(data)
+                oldest = as_of if oldest is None or (as_of and as_of < oldest) else oldest
+        return out, oldest
+
+
 # Gateway Facade Methods
 def fetch_open_companies() -> List[str]:
     return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=_tally_host(), port=_tally_port())
@@ -134,6 +237,7 @@ def create_bill_transaction(
     username: str,
     role: str = "admin",
     item_group: str = "Fixed Assets",
+    narration_tag: str = "",
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -162,6 +266,7 @@ def create_bill_transaction(
             invoice_no=ref,
             host=_tally_host(),
             port=_tally_port(),
+            narration_tag=narration_tag,
         )
         success = bool(res.get("success"))
         if success:
@@ -307,6 +412,7 @@ def create_payment_transaction(
     role: str = "customer",
     instrument_date: Optional[str] = None,
     debit_group: Optional[str] = "Sundry Creditors",
+    narration_tag: str = "",
 ) -> Tuple[bool, str, Dict[str, Any]]:
     def _call():
         clean_mode = "Cash" if "Cash" in payment_mode else ("UPI" if "UPI" in payment_mode else ("Cheque" if "Cheque" in payment_mode else "Net Banking"))
@@ -324,6 +430,7 @@ def create_payment_transaction(
             debit_group=debit_group or "Sundry Creditors",
             host=_tally_host(),
             port=_tally_port(),
+            narration_tag=narration_tag,
         )
         success = bool(res.get("success"))
         raw_err = res.get("line_error") or res.get("message") or "Tally rejected payment voucher"

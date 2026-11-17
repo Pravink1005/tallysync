@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
-from backend.app.models import User
+from backend.app.db import get_db
+from backend.app.models import PendingEntry, User
 from backend.app.schemas import (
     PagedBillsResponse,
     BillItem,
@@ -19,9 +21,11 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
+from backend.app.services import pending_queue
 from backend.app.services.tally_gateway import (
-    fetch_open_companies,
-    fetch_unpaid_bills,
+    fetch_open_companies_or_last_known,
+    fetch_unpaid_bills_or_last_known,
+    is_tally_reachable,
     create_bill_transaction,
     update_bill_transaction,
     delete_bill_transaction,
@@ -84,6 +88,7 @@ def get_unpaid_bills(
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=2000, description="Items per page"),
     current_user: User = Depends(require_permission("unpaid_bills")),
+    db: Session = Depends(get_db),
 ) -> PagedBillsResponse:
     """Fetch open, unpaid supplier bills with server-side pagination, search, and date range filters."""
     # Company access check must stay outside the try below, otherwise its 403
@@ -92,21 +97,38 @@ def get_unpaid_bills(
     if specific_company:
         verify_company_scope(company, current_user)
 
+    as_of = None
+    target_companies: List[str] = []
     try:
         # Determine company scope
         if specific_company:
             target_companies = [company]
         else:
-            open_comps = fetch_open_companies()
+            open_comps, as_of = fetch_open_companies_or_last_known()
             if current_user.role == "admin" or (current_user.assigned_companies or "ALL") == "ALL":
                 target_companies = open_comps
             else:
                 allowed = [c.strip().lower() for c in current_user.assigned_companies.split(",") if c.strip()]
                 target_companies = [c for c in open_comps if c.strip().lower() in allowed]
 
-        all_unpaid = fetch_unpaid_bills(target_companies)
+        all_unpaid, bills_as_of = fetch_unpaid_bills_or_last_known(target_companies)
+        as_of = as_of or bills_as_of
     except Exception:
         all_unpaid = []
+
+    # Bills saved while Tally was offline are unpaid too (marked pending).
+    wanted = {c.strip().lower() for c in target_companies}
+    for e in db.query(PendingEntry).filter(PendingEntry.kind == "bill",
+                                           PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).all():
+        if e.company.strip().lower() in wanted:
+            p = pending_queue.payload_of(e)
+            all_unpaid.append({
+                "company": e.company, "vendor": p.get("vendor", ""), "ref": p.get("ref", ""),
+                "date": p.get("date", ""), "amount": float(p.get("amount") or 0),
+                "original_amount": float(p.get("amount") or 0), "item": p.get("item"),
+                "group": p.get("group"), "pending": True,
+                "created_at": e.created_at.strftime("%Y-%m-%d %H:%M:%S") if e.created_at else None,
+            })
 
     # Search filter
     if search and search.strip():
@@ -153,7 +175,7 @@ def get_unpaid_bills(
         b_comp = b.get("company", target_companies[0] if target_companies else "Demo")
 
         # Resolve created_at and 12-hour formatted time
-        raw_ts = ts_map.get((b_comp.strip().lower(), b_ref.lower())) or ts_map.get(b_ref.lower())
+        raw_ts = b.get("created_at") or ts_map.get((b_comp.strip().lower(), b_ref.lower())) or ts_map.get(b_ref.lower())
         formatted_time = None
         if raw_ts and " " in raw_ts:
             parts = raw_ts.split(" ")
@@ -189,6 +211,7 @@ def get_unpaid_bills(
                 partially_paid=(orig > amt),
                 created_at=raw_ts,
                 time=formatted_time,
+                pending=bool(b.get("pending")),
             )
         )
 
@@ -199,6 +222,7 @@ def get_unpaid_bills(
         pages=total_pages,
         page_size=page_size,
         total_amount=total_amount,
+        as_of=as_of,
     )
 
 
@@ -206,9 +230,30 @@ def get_unpaid_bills(
 def create_bill(
     req: BillCreateRequest,
     current_user: User = Depends(require_permission("add_bill")),
+    db: Session = Depends(get_db),
 ) -> dict:
-    """Create a new purchase bill in Tally Prime and auto-append to Excel."""
+    """Create a new purchase bill in Tally Prime and auto-append to Excel.
+
+    If Tally Prime cannot be reached, the bill is saved and posted later
+    (response has queued=true); see services/pending_queue.py.
+    """
     verify_company_scope(req.company, current_user)
+
+    if pending_queue.waiting_bill(db, req.company, req.ref, req.vendor):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Bill #{req.ref} from {req.vendor} is already saved and waiting to be posted (see Pending).",
+        )
+    if not is_tally_reachable():
+        entry = pending_queue.enqueue(db, "bill", req.model_dump(), current_user, "Tally Prime offline")
+        return {
+            "success": True,
+            "queued": True,
+            "pending_id": entry.id,
+            "message": f"Tally Prime is offline. Bill #{req.ref} is saved and will be posted to Tally when it is back (see Pending).",
+            "ref": req.ref,
+            "company": req.company,
+        }
 
     success, msg = create_bill_transaction(
         company=req.company,

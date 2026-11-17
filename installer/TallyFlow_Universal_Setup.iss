@@ -1,9 +1,11 @@
 ; ==============================================================================
-; TallyFlow Enterprise - Universal Windows 1-Click Installer
+; TallyFlow - Universal Windows 1-Click Installer
 ; Inno Setup 6 Script
 ; ==============================================================================
 
-#define MyAppName "TallyFlow Enterprise"
+#define MyAppName "TallyFlow"
+; Name used up to v2.0.5 (old shortcuts with this name are removed on upgrade)
+#define OldAppName "TallyFlow Enterprise"
 ; Version is passed by build_release.ps1 via ISCC /DMyAppVersion=x.y.z
 #ifndef MyAppVersion
   #define MyAppVersion "2.0.1"
@@ -26,6 +28,11 @@ AppUpdatesURL={#MyAppURL}
 DefaultDirName={localappdata}\Programs\TallyFlow
 DisableDirPage=yes
 DefaultGroupName={#MyAppName}
+; Always use the new Start-menu folder name, not the one from an older install
+UsePreviousGroup=no
+SetupIconFile=..\assets\app_icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
 DisableProgramGroupPage=yes
 
 ; Output settings
@@ -58,6 +65,12 @@ Source: "..\dist\TallyFlow\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 ; TallyFlow must only start when the user opens it: remove the Windows-startup
 ; shortcut that older versions could create.
 Type: files; Name: "{userstartup}\{#MyAppName}.lnk"
+Type: files; Name: "{userstartup}\{#OldAppName}.lnk"
+; Shortcuts from the old product name (they also kept the old cached icon)
+Type: files; Name: "{autodesktop}\{#OldAppName}.lnk"
+Type: files; Name: "{userdesktop}\{#OldAppName}.lnk"
+Type: filesandordirs; Name: "{autoprograms}\{#OldAppName}"
+Type: filesandordirs; Name: "{userprograms}\{#OldAppName}"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -67,6 +80,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 ; "Launch TallyFlow" box on the last setup page (ticked by default; untick it to finish without opening the app)
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; Make Windows redraw shortcut icons (otherwise it may keep showing a cached old icon)
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait skipifdoesntexist
 ; Auto-update (silent install): relaunch TallyFlow automatically when done
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
 

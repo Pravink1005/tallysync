@@ -74,6 +74,8 @@ export interface MastersData {
   indirect_expenses?: string[];
   duties_and_taxes?: string[];
   debit_ledgers?: DebitLedgerItem[];
+  /** Set when Tally is offline: these are the ledgers last seen at this time. */
+  as_of?: string | null;
 }
 
 export interface BillItem {
@@ -88,6 +90,8 @@ export interface BillItem {
   partially_paid: boolean;
   created_at?: string;
   time?: string;
+  /** Saved while Tally was offline; not in Tally yet. */
+  pending?: boolean;
 }
 
 export interface PagedBillsResponse {
@@ -97,6 +101,7 @@ export interface PagedBillsResponse {
   pages: number;
   page_size: number;
   total_amount: number;
+  as_of?: string | null;
 }
 
 export interface SmartSplitInfo {
@@ -110,6 +115,9 @@ export interface PaymentResponse {
   message: string;
   voucher_no?: string | null;
   smart_split: SmartSplitInfo;
+  /** Saved while Tally was offline (or its bill is still waiting); posted later. */
+  queued?: boolean;
+  pending_id?: string | null;
 }
 
 export interface PaymentDisbursementDetail {
@@ -176,4 +184,45 @@ export interface PagedAuditLogsResponse {
   page: number;
   pages: number;
   page_size: number;
+}
+
+// ---- Saved while Tally was offline (Pending screen) ----
+export type PendingStatus = 'waiting' | 'posting' | 'posted' | 'failed' | 'cancelled';
+
+export interface PendingEntry {
+  id: string;
+  tag: string;
+  kind: 'bill' | 'payment';
+  company: string;
+  status: PendingStatus;
+  error?: string | null;
+  attempts: number;
+  vendor: string;
+  ref: string;
+  date: string;
+  amount: number;
+  item?: string | null;
+  payment_mode?: string | null;
+  payload: Record<string, any>;
+  tally: string;
+  created_by: string;
+  created_at?: string | null;
+  posted_at?: string | null;
+  posted_by?: string | null;
+  result_message?: string | null;
+}
+
+export interface PendingSummary {
+  waiting: number;
+  failed: number;
+  total_open: number;
+  tally_online: boolean;
+}
+
+export interface PendingPostResult {
+  posted: number;
+  failed: number;
+  remaining: number;
+  stopped_offline: boolean;
+  results: PendingEntry[];
 }

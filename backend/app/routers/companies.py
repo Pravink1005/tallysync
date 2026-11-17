@@ -13,7 +13,7 @@ if str(ROOT_DIR) not in sys.path:
 from backend.app.models import User
 from backend.app.schemas import CompanyResponse, CompanyCreateRequest
 from backend.app.deps import get_current_active_user, require_admin
-from backend.app.services.tally_gateway import fetch_open_companies
+from backend.app.services.tally_gateway import fetch_open_companies_or_last_known
 from src.audit_service import log_activity
 
 router = APIRouter(prefix="/api/companies", tags=["Companies"])
@@ -22,21 +22,21 @@ router = APIRouter(prefix="/api/companies", tags=["Companies"])
 @router.get("", response_model=CompanyResponse)
 def get_companies(current_user: User = Depends(get_current_active_user)) -> CompanyResponse:
     """Return list of open Tally Prime companies, filtered by user's assigned scope."""
+    # Tally offline: the companies last seen in this Tally (as_of says when),
+    # so bills can still be saved and posted later. Never made-up names.
     try:
-        open_comps = fetch_open_companies()
+        open_comps, as_of = fetch_open_companies_or_last_known()
     except Exception:
-        # Tally offline: no companies. Never list made-up or old folder names,
-        # which would look like real companies.
-        open_comps = []
+        open_comps, as_of = [], None
 
     # Admin or 'ALL' scope sees all companies
     if current_user.role == "admin" or (current_user.assigned_companies or "ALL") == "ALL":
-        return CompanyResponse(companies=open_comps)
+        return CompanyResponse(companies=open_comps, as_of=as_of)
 
     # Customer scope filter
     allowed = [c.strip().lower() for c in current_user.assigned_companies.split(",") if c.strip()]
     filtered = [c for c in open_comps if c.strip().lower() in allowed]
-    return CompanyResponse(companies=filtered)
+    return CompanyResponse(companies=filtered, as_of=as_of)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

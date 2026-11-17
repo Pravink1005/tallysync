@@ -1,12 +1,16 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck } from 'lucide-react';
+import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
 import { Kbd } from '../../keyboard/KeyboardShortcuts';
+import { useCanUsePending, usePendingSummary } from '../Pending/usePending';
 
 export const Navbar: React.FC = () => {
   const { hasPermission, isAdmin } = useAuth();
+  const canUsePending = useCanUsePending();
+  const { data: pending } = usePendingSummary();
+  const pendingCount = pending?.total_open ?? 0;
 
   const navItems = [
     {
@@ -44,6 +48,14 @@ export const Navbar: React.FC = () => {
       visible: isAdmin(),
       accentColor: 'text-amber-400',
     },
+    {
+      to: '/pending',
+      label: 'Pending',
+      icon: CloudUpload,
+      // Always there while something is waiting; otherwise only for users who save entries.
+      visible: canUsePending,
+      accentColor: 'text-primary',
+    },
   ];
 
   return (
@@ -67,6 +79,16 @@ export const Navbar: React.FC = () => {
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{item.label}</span>
+              {item.to === '/pending' && pendingCount > 0 && (
+                <span
+                  className={`min-w-[1.25rem] px-1.5 py-0.5 rounded-full text-3xs font-bold text-center ${
+                    pending?.failed ? 'bg-rose-500 text-white' : 'bg-amber-400 text-black'
+                  }`}
+                  title={`${pendingCount} saved while Tally was offline`}
+                >
+                  {pendingCount}
+                </span>
+              )}
               <Kbd className="hidden lg:inline-flex">{NAV_SHORTCUTS.find((s) => s.to === item.to)?.hint}</Kbd>
             </NavLink>
           );

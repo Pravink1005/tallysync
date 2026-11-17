@@ -4,24 +4,20 @@ from __future__ import annotations
 
 import re
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from backend.app.db import get_db
 from backend.app.models import User
 from backend.app.schemas import PaymentRequest, PaymentResponse, SmartSplitInfo
 from backend.app.deps import require_permission, verify_company_scope
-from backend.app.services.tally_gateway import create_payment_transaction
+from backend.app.services import pending_queue
+from backend.app.services.tally_gateway import create_payment_transaction, is_tally_reachable
 
 router = APIRouter(prefix="/api/payments", tags=["Payments"])
 
 
-@router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
-def record_payment(
-    req: PaymentRequest,
-    current_user: User = Depends(require_permission("pay_bill")),
-) -> PaymentResponse:
-    """Record payment settlement with instrument validation and atomic Smart Split allocation."""
-    verify_company_scope(req.company, current_user)
-
-    # 1. Mandatory Banking Instrument Validation
+def validate_instrument(req: PaymentRequest) -> str:
+    """Check UTR / cheque / bank fields for the payment mode. Returns the cleaned reference."""
     pmode = req.payment_mode
     inst_ref = (req.instrument_ref or "").strip()
 
@@ -62,8 +58,45 @@ def record_payment(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Bank Account ledger selection is mandatory for {pmode}",
         )
+    return inst_ref
 
-    # 2. Execute Payment via Tally Gateway
+
+@router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
+def record_payment(
+    req: PaymentRequest,
+    current_user: User = Depends(require_permission("pay_bill")),
+    db: Session = Depends(get_db),
+) -> PaymentResponse:
+    """Record payment settlement with instrument validation and atomic Smart Split allocation.
+
+    Saved and posted later (queued=true) when Tally Prime cannot be reached, or
+    when the bill being paid was itself saved offline and is not in Tally yet.
+    """
+    verify_company_scope(req.company, current_user)
+
+    # 1. Mandatory Banking Instrument Validation
+    pmode = req.payment_mode
+    inst_ref = validate_instrument(req)
+
+    # 2. Tally offline, or the bill is still waiting: save now, post later
+    reason = None
+    if pending_queue.waiting_bill(db, req.company, req.ref):
+        reason = f"bill #{req.ref} is waiting to be posted"
+    elif not is_tally_reachable():
+        reason = "Tally Prime offline"
+    if reason:
+        entry = pending_queue.enqueue(db, "payment", req.model_dump(), current_user, reason)
+        why = ("Tally Prime is offline" if reason == "Tally Prime offline"
+               else f"Bill #{req.ref} is not in Tally yet")
+        return PaymentResponse(
+            success=True,
+            queued=True,
+            pending_id=entry.id,
+            message=f"{why}. The payment is saved and will be posted after it (see Pending).",
+            smart_split=SmartSplitInfo(bill_amount_cleared=0.0, advance_amount=0.0),
+        )
+
+    # 3. Execute Payment via Tally Gateway
     success, msg, split_meta = create_payment_transaction(
         company=req.company,
         ref=req.ref,

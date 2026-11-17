@@ -22,6 +22,7 @@ import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as _xml_escape
 
 from src import tally_connection
 from src.tally_connection import resolve as resolve_tally
@@ -277,6 +278,56 @@ def log_ui_voucher(record: dict) -> None:
     records.append(record)
     with open(log_file, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2)
+
+
+def to_tally_date(date_str: str) -> str | None:
+    """YYYY-MM-DD / DD-MM-YYYY / YYYYMMDD (or with /) -> YYYYMMDD, else None."""
+    clean = (date_str or "").strip().replace("-", "").replace("/", "")
+    if len(clean) != 8 or not clean.isdigit():
+        return None
+    if int(clean[:4]) > 1900:
+        return clean
+    return f"{clean[4:]}{clean[2:4]}{clean[:2]}"
+
+
+def voucher_with_tag_exists(
+    company: str,
+    date_str: str,
+    narration_tag: str,
+    host: str | None = None,
+    port: int | None = None,
+) -> bool:
+    """True if a voucher whose narration contains `[narration_tag]` is in Tally.
+
+    Looks at vouchers from the month before to the month after `date_str`
+    (Tally EDU may move a voucher to another day of the month). Raises
+    ConnectionError if Tally cannot be asked, so callers never assume "not there".
+    """
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is not reachable")
+    d = to_tally_date(date_str) or datetime.now().strftime("%Y%m%d")
+    year, month = int(d[:4]), int(d[4:6])
+    start_y, start_m = (year - 1, 12) if month == 1 else (year, month - 1)
+    end_y, end_m = (year + 1, 1) if month == 12 else (year, month + 1)
+    from_date = f"{start_y:04d}{start_m:02d}01"
+    to_date = f"{end_y:04d}{end_m:02d}31"
+    query = (
+        '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>'
+        '<ID>TFTaggedVouchers</ID></HEADER><BODY><DESC><STATICVARIABLES>'
+        f'<SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">{from_date}</SVFROMDATE><SVTODATE TYPE="Date">{to_date}</SVTODATE>'
+        '</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="TFTaggedVouchers"><TYPE>Voucher</TYPE>'
+        '<FETCH>Narration</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+    raw = send_tally_xml(query, host, port)
+    if "<LINEERROR>" in raw and "<VOUCHER" not in raw:
+        raise ConnectionError("Tally Prime did not return the voucher list")
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ConnectionError(f"Unreadable reply from Tally Prime: {exc}") from exc
+    needle = f"[{narration_tag}]"
+    return any(needle in (v.findtext("NARRATION") or "") for v in root.iter("VOUCHER"))
 
 
 def get_open_companies(host: str | None = None, port: int | None = None) -> list[str]:
@@ -730,8 +781,13 @@ def post_single_bill(
     narration: str = "",
     host: str | None = None,
     port: int | None = None,
+    narration_tag: str = "",
 ) -> dict:
-    """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice."""
+    """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
+
+    `narration_tag` (e.g. "TF-1A2B3C4D") is appended to the narration so an
+    entry saved while Tally was offline can be found again (no double posting).
+    """
     vendor_name = vendor_name.strip()
     item_name = item_name.strip()
 
@@ -786,6 +842,8 @@ def post_single_bill(
 
     ref_id = hashlib.sha256(f"{tally_date}|{vendor_name}|{item_name}|{dec_amount}|{invoice_no}".encode("utf-8")).hexdigest()[:12].upper()
     vch_narration = narration.strip() or f"Bill from {vendor_name} for {item_name} [Inv: {invoice_no or 'N/A'}] [Ref: {ref_id}]"
+    if narration_tag:
+        vch_narration += f" [{narration_tag}]"
     ET.SubElement(voucher, "NARRATION").text = vch_narration
 
     if invoice_no:
@@ -893,8 +951,12 @@ def post_single_payment(
     debit_group: str = "Sundry Creditors",
     host: str | None = None,
     port: int | None = None,
+    narration_tag: str = "",
 ) -> dict:
-    """Post a Payment Voucher in Tally Prime supporting Cheque, Cash, GPay, and Net Banking."""
+    """Post a Payment Voucher in Tally Prime supporting Cheque, Cash, GPay, and Net Banking.
+
+    `narration_tag`: see post_single_bill.
+    """
     vendor_name = vendor_name.strip()
     bank_or_cash_ledger = bank_or_cash_ledger.strip()
     dec_amount = Decimal(str(amount))
@@ -1017,6 +1079,8 @@ def post_single_payment(
             parts.append(f"[Auth: {authorised_person}]")
         final_narration = " ".join(parts)
 
+    if narration_tag:
+        final_narration += f" [{narration_tag}]"
     ET.SubElement(voucher, "NARRATION").text = final_narration
 
     # Debit: Vendor (Decreases Sundry Creditors liability)

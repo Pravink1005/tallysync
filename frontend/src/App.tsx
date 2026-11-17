@@ -18,6 +18,7 @@ const SupplierStatementsPage = lazy(() =>
   import('./pages/SupplierStatementsPage').then((m) => ({ default: m.SupplierStatementsPage })),
 );
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+const PendingPage = lazy(() => import('./pages/PendingPage').then((m) => ({ default: m.PendingPage })));
 
 const PageLoading: React.FC = () => (
   <div className="min-h-[40vh] flex items-center justify-center text-sm text-text-muted gap-2">
@@ -110,6 +111,7 @@ export default function App() {
                     <Route path="unpaid-bills" element={<UnpaidBillsPage />} />
                     <Route path="suppliers" element={<SupplierStatementsPage />} />
                     <Route path="audit-logs" element={<AuditLogsPage />} />
+                    <Route path="pending" element={<PendingPage />} />
                   </Route>
 
                   <Route path="*" element={<Navigate to="/" replace />} />

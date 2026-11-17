@@ -97,6 +97,7 @@ class UserResponse(BaseModel):
 # ==============================================================================
 class CompanyResponse(BaseModel):
     companies: List[str]
+    as_of: Optional[str] = None  # set when Tally is offline: last list seen at this time
 
 
 class CompanyCreateRequest(BaseModel):
@@ -124,6 +125,7 @@ class MastersResponse(BaseModel):
     indirect_expenses: List[str] = Field(default_factory=list)
     duties_and_taxes: List[str] = Field(default_factory=list)
     debit_ledgers: List[DebitLedgerItem] = Field(default_factory=list)
+    as_of: Optional[str] = None  # set when Tally is offline: last copy seen at this time
 
 
 class BankCreateRequest(BaseModel):
@@ -158,6 +160,7 @@ class BillItem(BaseModel):
     partially_paid: bool = False
     created_at: Optional[str] = None
     time: Optional[str] = None
+    pending: bool = False  # saved while Tally was offline, not in Tally yet
 
 
 class PagedBillsResponse(BaseModel):
@@ -167,6 +170,7 @@ class PagedBillsResponse(BaseModel):
     pages: int
     page_size: int
     total_amount: float
+    as_of: Optional[str] = None  # set when Tally is offline: last list seen at this time
 
 
 class BillCreateRequest(BaseModel):
@@ -220,6 +224,8 @@ class PaymentResponse(BaseModel):
     message: str
     voucher_no: Optional[str] = None
     smart_split: SmartSplitInfo
+    queued: bool = False  # saved while Tally was offline; posted later
+    pending_id: Optional[str] = None
 
 
 # ==============================================================================

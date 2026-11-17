@@ -25,6 +25,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { to: '/unpaid-bills', label: 'Unpaid Bills', keys: [{ key: '3', alt: true }], hint: 'Alt+3' },
   { to: '/suppliers', label: 'Supplier Statements', keys: [{ key: '4', alt: true }], hint: 'Alt+4' },
   { to: '/audit-logs', label: 'Audit Log', keys: [{ key: '5', alt: true }], hint: 'Alt+5' },
+  { to: '/pending', label: 'Pending (saved offline)', keys: [{ key: '6', alt: true }], hint: 'Alt+6' },
 ];
 
 export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
@@ -34,7 +35,7 @@ export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'Enter (in a list)', action: 'Pick the highlighted suggestion' },
   { keys: 'Esc', action: 'Close a list or a dialog' },
   { keys: 'Ctrl + S  or  Ctrl + Enter', action: 'Save / post the current form' },
-  { keys: 'Alt + 1 … 5', action: 'Open a screen (Add Bill, Pay Bill, Unpaid, Suppliers, Audit)' },
+  { keys: 'Alt + 1 … 6', action: 'Open a screen (Add Bill, Pay Bill, Unpaid, Suppliers, Audit, Pending)' },
   { keys: 'Ctrl + /', action: 'Show this list' },
 ];
 

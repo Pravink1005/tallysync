@@ -152,7 +152,8 @@ def test_offline_tally_returns_503(client: TestClient, superadmin_headers: dict,
     assert res.status_code == 503
     assert "offline or unreachable" in res.json()["detail"].lower()
 
-    # Bill creation
+    # Bill creation: no longer refused; saved and posted when Tally is back.
+    monkeypatch.setattr("backend.app.routers.bills.is_tally_reachable", lambda: False)
     res_bill = client.post(
         "/api/bills",
         json={
@@ -165,5 +166,6 @@ def test_offline_tally_returns_503(client: TestClient, superadmin_headers: dict,
         },
         headers=superadmin_headers,
     )
-    assert res_bill.status_code == 503
-    assert "offline or unreachable" in res_bill.json()["detail"].lower()
+    assert res_bill.status_code == 201
+    assert res_bill.json()["queued"] is True
+    assert client.delete(f"/api/pending/{res_bill.json()['pending_id']}", headers=superadmin_headers).status_code == 200

@@ -43,3 +43,31 @@ class AuditLog(Base):
     diff_summary = Column(Text, nullable=True)
     ip_workstation = Column(String, default="127.0.0.1")
     status = Column(String, nullable=False, default="SUCCESS")
+
+
+class PendingEntry(Base):
+    """A bill or payment saved while Tally Prime was offline, waiting to be posted.
+
+    status: waiting -> posting -> posted | failed;  cancelled when deleted.
+    `tag` (e.g. TF-1A2B3C4D) is written into the Tally narration so a retry can
+    see whether the entry already reached Tally (never posted twice).
+    """
+
+    __tablename__ = "pending_entries"
+
+    id = Column(String, primary_key=True, index=True)  # also used for the tag
+    kind = Column(String, nullable=False)  # 'bill' or 'payment'
+    company = Column(String, nullable=False, index=True)
+    payload = Column(Text, nullable=False)  # JSON of the original request
+    status = Column(String, nullable=False, default="waiting", index=True)
+    error = Column(Text, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    tally_host = Column(String, nullable=False)
+    tally_port = Column(Integer, nullable=False)
+    created_by = Column(String, nullable=False, index=True)
+    created_role = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    updated_at = Column(DateTime, nullable=True)
+    posted_at = Column(DateTime, nullable=True)
+    posted_by = Column(String, nullable=True)
+    result_message = Column(Text, nullable=True)

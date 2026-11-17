@@ -16,7 +16,7 @@ export const LogoMark: React.FC<{ size?: number; className?: string }> = ({ size
   />
 );
 
-/** Mark + "TallyFlow" wordmark (+ optional "ENTERPRISE GATEWAY" tagline), as in the logo artwork. */
+/** Mark + "TallyFlow" wordmark (+ optional tagline). */
 export const Logo: React.FC<{ size?: number; showTagline?: boolean; className?: string }> = ({
   size = 36,
   showTagline = false,
@@ -34,7 +34,7 @@ export const Logo: React.FC<{ size?: number; showTagline?: boolean; className?: 
           className="font-semibold uppercase text-text-muted mt-1"
           style={{ fontSize: Math.max(10, Math.round(size * 0.26)), letterSpacing: '0.22em' }}
         >
-          Enterprise Gateway
+          Bills &amp; Payments
         </div>
       )}
     </div>

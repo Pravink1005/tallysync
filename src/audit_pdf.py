@@ -110,6 +110,11 @@ ACTIVITY_LABELS = {
     "USER_DELETE": "User deleted",
     "USER_STATUS_TOGGLE": "User enabled/disabled",
     "TALLY_CONNECTION_SWITCHED": "Tally switched",
+    "OFFLINE_SAVED": "Saved (Tally offline)",
+    "OFFLINE_EDITED": "Saved entry edited",
+    "OFFLINE_CANCELLED": "Saved entry deleted",
+    "OFFLINE_POSTED": "Saved entry posted",
+    "OFFLINE_POST_FAILED": "Saved entry failed",
 }
 
 
@@ -189,14 +194,11 @@ class _ReportCanvas(canvas.Canvas):
             x += lw + 8
         self.setFont(FONT_BOLD, 17)
         self.setFillColor(INK)
-        self.drawString(x, top - 21, "Tally")
+        self.drawString(x, top - 24, "Tally")
         tw = pdfmetrics.stringWidth("Tally", FONT_BOLD, 17)
         self.setFont(FONT, 17)
         self.setFillColor(FLOW_TEAL)
-        self.drawString(x + tw, top - 21, "Flow")
-        self.setFont(FONT_BOLD, 6.5)
-        self.setFillColor(MUTED)
-        self.drawString(x + 1, top - 31, "E N T E R P R I S E   G A T E W A Y")
+        self.drawString(x + tw, top - 24, "Flow")
         # Right: report name + company
         self.setFont(FONT_BOLD, 12)
         self.setFillColor(INK)

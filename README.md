@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/thoorigai_logo.jpg" alt="ThoorigAi Logo" width="100" style="border-radius: 50%; box-shadow: 0 4px 16px rgba(0,0,0,0.25);" />
+  <img src="assets/tallyflow_logo.png" alt="TallyFlow logo" width="120" />
 </p>
 
-<h1 align="center">🌊 TallyFlow Enterprise</h1>
+<h1 align="center">TallyFlow</h1>
 
 <p align="center">
   <b>Add bills and pay suppliers in Tally Prime from a simple Windows app</b><br/>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.5%20Universal%20Windows-blue" alt="Release v2.0.5" />
+  <img src="https://img.shields.io/badge/Release-v2.0.6%20Universal%20Windows-blue" alt="Release v2.0.6" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
@@ -24,7 +24,7 @@
 
 ## 📌 Executive Overview
 
-**TallyFlow Enterprise** is an enterprise-grade accounting and statutory compliance gateway designed for **Tally Prime ERP (Port 9000 XML Gateway)**. It bridges the gap between traditional ERP record-keeping and modern, high-speed financial workflows.
+**TallyFlow** is a Windows app for entering purchase bills and supplier payments into **Tally Prime** (through its XML server on port 9000), with user logins and an MCA Rule 3(1) audit log.
 
 * **1-Click Universal Windows Installer**: Distributed as a standalone installer (`TallyFlow_Universal_Setup_v2.0.exe`). Requires **zero Python, zero Node.js, and zero command-line setup** on accountant PCs.
 * **Native Desktop Window (Edge WebView2)**: Runs inside a native desktop application shell with zero terminal windows, instant 60 FPS performance, and auto-fallback to default browser.
@@ -66,8 +66,9 @@ flowchart TD
 
 ---
 
-## ✨ What's New in v2.0.5
+## ✨ What's New in v2.0.5 / v2.0.6
 
+* **Save when Tally is offline.** If Tally Prime is closed or the Tally server PC is unreachable, Add Bill and Pay Bill still work: entries are saved in TallyFlow and posted when Tally is back, in the right order and never twice. See [Save when Tally is offline](#-save-when-tally-is-offline).
 * **Works from the keyboard, like Tally.** Enter moves to the next field, F9 / F5 open Add Bill / Pay Bill, Ctrl+S saves. See [Using TallyFlow from the Keyboard](#️-using-tallyflow-from-the-keyboard).
 * **Plain words on every screen.** "Pay a Bill", "Pay from (bank)", "Unpaid Bills", "Audit Log" instead of terms such as "Disbursement Bank Ledger" or "Forensic".
 * **Bigger, easier-to-read text** and the new TallyFlow logo (window, taskbar, installer, login page and PDF reports).
@@ -75,8 +76,9 @@ flowchart TD
 * **Clearer MCA Rule 3(1) audit PDF**: logo header, summary tiles, readable table with Success / Failed, "Page X of Y" footer.
 * **Several Tally Prime on one PC.** TallyFlow lists every running Tally and asks once which one to use, then remembers it. See [Connecting to Any Tally Prime Setup](#-connecting-to-any-tally-prime-setup).
 * **Starts the right Tally, or none.** If your chosen Tally is closed, TallyFlow only opens that same Tally install. With several installs and no saved choice it does not guess. See [When Tally Prime is closed](#when-tally-prime-is-closed).
-* **No fake companies.** When Tally cannot be reached, TallyFlow shows "No company open in Tally Prime" instead of a made-up company named "Demo".
+* **No fake companies.** When Tally cannot be reached, TallyFlow shows the companies it last saw in *your* Tally (or "No company open in Tally Prime"), never a made-up company named "Demo".
 * **Only one TallyFlow at a time.** Opening it again brings the open window to the front.
+* **New name and icon: just "TallyFlow".** The installer replaces the old "TallyFlow Enterprise" desktop and Start-menu shortcuts (which could keep showing the old logo) with new **TallyFlow** ones.
 * **Does not start with Windows.** It opens only when you click it. The **Launch TallyFlow** box at the end of setup is still ticked.
 
 ---
@@ -89,7 +91,7 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 | :--- | :--- |
 | **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
 | **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
-| **Alt + 3 / 4 / 5** | Unpaid Bills / Supplier Statements / Audit Log |
+| **Alt + 3 / 4 / 5 / 6** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) |
 | **Enter** | Next field. On the last field it moves to the **Save / Post** button; press Enter again to post. Enter in a field never posts by itself. |
 | **Shift + Enter** | Previous field |
 | **↑ / ↓** | Move through the supplier, item, group or bill list |
@@ -115,10 +117,10 @@ No Python, Node.js, Git, or terminal commands are needed.
    * Double-click the downloaded installer. No administrator rights are needed.
    * If Windows SmartScreen shows "Windows protected your PC", click **More info ➔ Run anyway** (the installer is not code-signed yet).
    * Click **Next ➔ Install** (installs in 5 seconds).
-   * It creates a **TallyFlow Enterprise** desktop shortcut and Start Menu icon.
-   * The last page has a ticked **Launch TallyFlow Enterprise** box: leave it ticked to open the app right away, or untick it to just finish.
+   * It creates a **TallyFlow** desktop shortcut and Start Menu icon.
+   * The last page has a ticked **Launch TallyFlow** box: leave it ticked to open the app right away, or untick it to just finish.
 3. **Launch the App**:
-   * Double-click the **TallyFlow Enterprise** icon on your Desktop.
+   * Double-click the **TallyFlow** icon on your Desktop.
    * The app opens its window, finds Tally Prime and connects to it (if Tally is not running, TallyFlow starts it in the background).
    * The first launch after an install or update can take up to a minute while Windows Defender scans the new files.
    * TallyFlow only starts when you open it: it is **not** started automatically with Windows.
@@ -212,7 +214,37 @@ When TallyFlow opens and no Tally Prime is running, it may open Tally for you. I
 
 TallyFlow never opens more than one copy: if it has just opened Tally, it waits for it instead of opening it again.
 
-If Tally cannot be reached, the company list shows **No company open in Tally Prime**. TallyFlow never shows made-up company names.
+If Tally cannot be reached, TallyFlow shows the companies it last saw in that Tally, or **No company open in Tally Prime** if it has never seen any. It never shows made-up company names.
+
+---
+
+## 📴 Save when Tally is offline
+
+TallyFlow talks to Tally Prime on your PC or office network, so **an internet outage does not stop it**. What can stop it is Tally itself being unreachable: Tally closed, the company not open, or the Tally server PC switched off or off the network. In that case you can keep working.
+
+**While Tally is offline**
+* Add Bill and Pay Bill show **"Tally Prime is offline. You can keep working."**
+* Company, supplier and ledger lists come from the last time TallyFlow read them from this Tally, with the time shown (e.g. *as of 09:45 today*). TallyFlow saves these every time it reads them while Tally is online.
+* Press **Save** as usual. The bill or payment is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **Unpaid Bills** and in Pay Bill's bill list as **Not in Tally yet**, so you can pay them straight away.
+* The **Pending** tab (**Alt + 6**) shows a count of waiting entries. There you can **Edit** or **Delete** an entry before it is posted.
+
+**When Tally is back**
+* A banner appears: **"Tally Prime is back. N entries saved while it was offline are waiting."** Choose **Post all to Tally**, **Review first** (opens Pending), or **Later**. TallyFlow never posts on its own without you choosing.
+* Entries are posted **bills first, then payments, oldest first**, so a payment made against a bill you saved offline always finds its bill in Tally.
+* If Tally rejects an entry (for example a date outside the financial year), it is marked **Needs attention** with Tally's reason. Fix it with **Edit** and post again. A payment whose bill failed waits for that bill.
+* If Tally goes offline again in the middle, posting stops and the rest keep waiting. Nothing is lost.
+
+**Safety**
+| Risk | How TallyFlow prevents it |
+| :--- | :--- |
+| The same entry posted twice (e.g. the connection dropped just after Tally saved it) | Every entry gets a tag such as `TF-1A2B3C4D` in its Tally narration. Before retrying, TallyFlow asks Tally whether a voucher with that tag exists, and if so marks it done instead of posting again. |
+| The same bill saved twice | A bill with the same company, supplier and bill number that is already waiting is refused. |
+| A payment against a bill that is not in Tally yet | That payment is saved too (even if Tally is online) and posted right after its bill. |
+| Posting into the wrong Tally | Each entry remembers the Tally (address and port) it was saved for and is only posted there. |
+| Checks skipped offline | The same checks as online apply when saving and editing (amount, UTR / cheque number, bank, required fields). |
+| Who did what | The audit log records **Saved (Tally offline)**, **Saved entry edited / deleted / posted / failed**, plus the normal *Bill created* / *Payment posted* entries. |
+
+Users see the entries they saved; administrators see everyone's. Entries are stored in `%APPDATA%\TallyFlow\.state\tallyflow_system.db` (table `pending_entries`); the last-known Tally lists are in `%APPDATA%\TallyFlow\.state\tally_snapshot.json`.
 
 ---
 
@@ -300,6 +332,9 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | TallyFlow starts by itself when Windows starts | Install v2.0.5 or later: it removes the old "start with Windows" shortcut, and TallyFlow no longer offers that option. |
 | TallyFlow opened the wrong Tally, or opened none | v2.0.5 and later only open the Tally you chose before, or the only one installed. With several installs, open the right Tally yourself once and choose it under **Settings (⚙️) ➔ Tally Prime Connection**; from then on TallyFlow opens that one. |
 | Company list says **No company open in Tally Prime** | Tally is closed, unreachable, or has no company open. Open Tally Prime, open your company, and check the header shows **ONLINE**. (Older versions showed a fake company named "Demo" here.) |
+| Desktop icon still shows the old logo | Install v2.0.6 or later: it replaces the old **TallyFlow Enterprise** shortcut with a new **TallyFlow** one and refreshes Windows' icon cache. If an old icon remains, delete that shortcut and use the new one. |
+| Add Bill says **Tally Prime is offline** and the company list is empty | TallyFlow has never read this Tally's companies yet. Open Tally Prime once with your company so TallyFlow can remember it; after that you can save bills even when Tally is offline. |
+| An entry on **Pending** says **Needs attention** | Tally rejected it; the reason is shown under the status. Click the pencil to fix it (often the date) and then **Post**. |
 | Enter does not post the bill | By design: Enter moves through the fields to the **Save / Post** button; press Enter on that button, or press **Ctrl + S**. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. |
 
@@ -349,7 +384,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **105 passed, 34 skipped** (the skipped tests need a live Tally, see below).
+Current result: **145 passed, 34 skipped** (the skipped tests need a live Tally, see below).
 
 A normal test run never touches your real setup (enforced in `conftest.py`):
 * App data (system database, audit trail, snapshots, voucher logs) goes to a temporary folder that is deleted afterwards.
@@ -384,6 +419,8 @@ tallysync/
 ├── backend/                  # FastAPI backend application
 │   ├── alembic/              # Database schema migrations
 │   └── app/                  # Routers, schemas, models, and security services
+│       ├── routers/pending.py          # Pending screen API (saved while Tally offline)
+│       └── services/pending_queue.py   # Save-now-post-later queue: order, no double posting
 ├── frontend/                 # React 19 + TypeScript + Tailwind CSS application
 │   ├── dist/                 # Pre-compiled static single page application (bundled into the app)
 │   ├── index.html            # Vite entry page (needed to rebuild dist/)
@@ -425,5 +462,5 @@ TallyFlow complies with **Ministry of Corporate Affairs (MCA) Rule 3(1) of Compa
 ---
 
 <p align="center">
-  <b>TallyFlow Enterprise</b> &bull; Developed by <b>ThoorigAi</b> &bull; MCA Rule 3(1) Certified Gateway
+  <b>TallyFlow</b> &bull; Developed by <b>ThoorigAi</b> &bull; MCA Rule 3(1) Certified Gateway
 </p>

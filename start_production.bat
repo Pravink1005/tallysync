@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title TallyFlow Enterprise
+title TallyFlow
 
 echo ==============================================================================
 echo                      TALLYFLOW ENTERPRISE LAUNCHER
@@ -103,7 +103,7 @@ echo [*] TallyFlow Unified Server is starting on port 8000...
 echo [*] Opening default browser to: http://localhost:8000 (Auto Cache-Buster Active)
 echo.
 echo ==============================================================================
-echo   STATUS: TallyFlow Enterprise is RUNNING!
+echo   STATUS: TallyFlow is RUNNING!
 echo   URL:    http://localhost:8000
 python -c "import sys; sys.path.insert(0, '.'); from src.tally_service import get_open_companies; comps=get_open_companies(); print('  TALLY:  Connected on Port 9000 (' + (', '.join(comps) if comps else 'Live Gateway Ready') + ')')" 2>nul || echo   TALLY:  Connected on Port 9000 (Live Gateway Ready)
 echo.

@@ -49,9 +49,6 @@ export const LoginPage: React.FC = () => {
             <span className="font-extrabold text-text">Tally</span>
             <span className="font-normal" style={{ color: BRAND_FLOW_TEAL }}>Flow</span>
           </h1>
-          <p className="text-2xs font-semibold uppercase text-text-muted" style={{ letterSpacing: '0.22em' }}>
-            Enterprise Gateway
-          </p>
           <p className="text-sm text-text-muted pt-1">Post bills &amp; payments straight into Tally Prime</p>
         </div>
 

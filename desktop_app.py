@@ -1,4 +1,4 @@
-"""TallyFlow Enterprise - Universal Windows Desktop Application Entrypoint.
+"""TallyFlow - Universal Windows Desktop Application Entrypoint.
 
 Bundles FastAPI backend + React SPA into a native Windows desktop window using
 Microsoft Edge WebView2, with background Uvicorn daemon, Tally auto-detection,
@@ -140,7 +140,8 @@ def check_update_without_webview():
 
 
 SINGLE_INSTANCE_MUTEX = "Local\\TallyFlowEnterprise_SingleInstance"
-WINDOW_TITLE_PREFIX = "TallyFlow Enterprise v"
+# Old builds titled the window "TallyFlow Enterprise v..."; match both.
+WINDOW_TITLE_PREFIX = ("TallyFlow v", "TallyFlow Enterprise v")
 _instance_mutex = None  # kept for the whole process lifetime
 
 
@@ -225,7 +226,7 @@ def handle_second_launch() -> None:
         None,
         "TallyFlow is already running but its window is not responding.\n\n"
         "Yes = restart TallyFlow\nNo = keep waiting",
-        "TallyFlow Enterprise",
+        "TallyFlow",
         0x00000004 | 0x00000030 | 0x00040000,  # MB_YESNO | MB_ICONWARNING | MB_TOPMOST
     )
     if answer != 6:  # IDYES
@@ -268,7 +269,7 @@ def main():
         # new files), show a loading page that switches over once it answers.
         server_ready = is_port_in_use(PORT, HOST)
         window = webview.create_window(
-            title=f"TallyFlow Enterprise v{__version__} - MCA Statutory ERP Automation",
+            title=f"TallyFlow v{__version__}",
             url=app_url if server_ready else None,
             html=None if server_ready else LOADING_HTML.replace("__APP_URL__", app_url),
             width=1440,

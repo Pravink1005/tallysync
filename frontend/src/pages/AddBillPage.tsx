@@ -23,6 +23,7 @@ import {
 import { CreateCompanyModal } from '../components/Modals/CreateCompanyModal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { OfflineNotice } from '../components/Pending/OfflineNotice';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse } from '../types';
 
@@ -227,6 +228,8 @@ export const AddBillPage: React.FC = () => {
     group?: string;
     amount: number;
     company: string;
+    queued?: boolean;
+    tag?: string;
   } | null>(null);
 
   // Fetch loaded companies for selection
@@ -303,7 +306,8 @@ export const AddBillPage: React.FC = () => {
         date,
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      const queued = !!res.data?.queued;
       setSavedBillInfo({
         vendor: vendor.trim(),
         ref: ref.trim(),
@@ -311,8 +315,12 @@ export const AddBillPage: React.FC = () => {
         group: group,
         amount: parseFloat(amount),
         company: selectedCompany,
+        queued,
+        tag: res.data?.pending_id ? `TF-${res.data.pending_id}` : undefined,
       });
       queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
+      queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['masters'] });
       // Reset form
       setVendor('');
@@ -322,7 +330,8 @@ export const AddBillPage: React.FC = () => {
       setAmount('');
       setDate(todayStr);
       setTouched({ vendor: false, ref: false, item: false, group: false, amount: false });
-      success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
+      if (queued) success('Saved, waiting for Tally', 'Tally Prime is offline. The bill will be posted when it is back (see Pending).');
+      else success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
     },
     onError: (err: any) => {
       const msg = err.response?.data?.detail || 'Failed to post bill to Tally Prime.';
@@ -381,6 +390,8 @@ export const AddBillPage: React.FC = () => {
 
         <TallyStatusBadge />
       </div>
+
+      <OfflineNotice asOf={masters?.as_of} what="Bills" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
@@ -727,14 +738,17 @@ export const AddBillPage: React.FC = () => {
 
       {/* Centered Success Dialog */}
       {savedBillInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
           <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2 text-success">
+              <div className={`flex items-center gap-2 ${savedBillInfo.queued ? 'text-amber-400' : 'text-success'}`}>
                 <CheckCircle2 className="w-5 h-5" />
-                <h3 className="font-bold text-sm text-text">Bill Successfully Posted!</h3>
+                <h3 className="font-bold text-sm text-text">
+                  {savedBillInfo.queued ? 'Bill saved. Waiting for Tally' : 'Bill Successfully Posted!'}
+                </h3>
               </div>
               <button
+                data-dialog-close
                 onClick={() => setSavedBillInfo(null)}
                 className="text-text-muted hover:text-text p-1 transition-colors rounded cursor-pointer"
               >
@@ -742,6 +756,13 @@ export const AddBillPage: React.FC = () => {
               </button>
             </div>
 
+            {savedBillInfo.queued && (
+              <p className="text-xs text-text-muted">
+                Tally Prime is offline, so this bill is kept safely in TallyFlow ({savedBillInfo.tag}). It will be posted
+                to Tally when it is back: use <strong className="text-text">Post all to Tally</strong> on the banner or the
+                Pending screen.
+              </p>
+            )}
             <div className="p-4 bg-surface-raised rounded-lg border border-border space-y-2.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-text-muted">Company:</span>

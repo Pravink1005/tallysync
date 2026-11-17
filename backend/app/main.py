@@ -27,6 +27,7 @@ from backend.app.routers import (
     audit,
     users,
     tally,
+    pending,
 )
 
 # Configure logging
@@ -34,7 +35,7 @@ logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL, logging.INFO))
 logger = logging.getLogger("tallyflow_api")
 
 app = FastAPI(
-    title="TallyFlow Enterprise API",
+    title="TallyFlow API",
     description="Statutory MCA-Compliant ERP Automation Gateway for Tally Prime Port 9000",
     version=__version__,
     docs_url="/docs",
@@ -73,13 +74,14 @@ app.include_router(vendors.router)
 app.include_router(audit.router)
 app.include_router(users.router)
 app.include_router(tally.router)
+app.include_router(pending.router)
 
 
 def init_system_database() -> None:
     """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
     try:
         from backend.app.db import engine, Base, SessionLocal
-        from backend.app.models import User
+        from backend.app.models import User, PendingEntry  # noqa: F401  (registers the table)
         from src.audit_service import init_audit_db
         from src.auth_service import hash_password
 
@@ -157,7 +159,7 @@ else:
     @app.get("/")
     def root():
         return {
-            "name": "TallyFlow Enterprise API",
+            "name": "TallyFlow API",
             "version": __version__,
             "docs": "/docs",
             "status": "active",

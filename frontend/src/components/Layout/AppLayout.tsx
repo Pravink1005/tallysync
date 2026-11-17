@@ -6,6 +6,7 @@ import { SettingsModal } from '../Modals/SettingsModal';
 import { UserManagementModal } from '../Modals/UserManagementModal';
 import { TallyChooserModal } from '../Modals/TallyChooserModal';
 import { KeyboardShortcuts } from '../../keyboard/KeyboardShortcuts';
+import { PendingBanner } from '../Pending/PendingBanner';
 import { useAuth } from '../../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 
@@ -42,6 +43,7 @@ export const AppLayout: React.FC = () => {
 
       {/* Navigation Tabs */}
       <Navbar />
+      <PendingBanner />
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto">

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { OfflineNotice } from '../components/Pending/OfflineNotice';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
@@ -103,6 +104,8 @@ export const PayBillPage: React.FC = () => {
     advanceAmount: number;
     company: string;
     voucherNo?: string;
+    queued?: boolean;
+    message?: string;
   } | null>(null);
 
   // Close bill dropdown when clicking outside
@@ -341,9 +344,13 @@ export const PayBillPage: React.FC = () => {
         advanceAmount: data.smart_split?.advance_amount ?? 0,
         company: selectedCompany,
         voucherNo: data.voucher_no,
+        queued: !!data.queued,
+        message: data.message,
       });
       // Invalidate cache
       queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
+      queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['statement'] });
       queryClient.invalidateQueries({ queryKey: ['audit_logs'] });
       // Reset form
@@ -354,7 +361,8 @@ export const PayBillPage: React.FC = () => {
       setInstrumentRef('');
       setChequeDate(paymentDate || todayStr);
       setAutoDetectedCompany(null);
-      success('Payment Recorded', `Payment recorded in ${selectedCompany} in Tally Prime!`);
+      if (data.queued) success('Saved, waiting for Tally', data.message);
+      else success('Payment Recorded', `Payment recorded in ${selectedCompany} in Tally Prime!`);
     },
     onError: (err: any) => {
       const msg = err.response?.data?.detail || 'Failed to record payment in Tally Prime.';
@@ -460,6 +468,8 @@ export const PayBillPage: React.FC = () => {
 
         <TallyStatusBadge />
       </div>
+
+      <OfflineNotice asOf={masters?.as_of} what="Payments" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
@@ -641,6 +651,11 @@ export const PayBillPage: React.FC = () => {
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-mono font-bold text-text">#{b.ref}</span>
+                                {b.pending && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-3xs font-bold" title="Saved while Tally was offline">
+                                    Not in Tally yet
+                                  </span>
+                                )}
                                 <span className="text-text-muted">&bull;</span>
                                 <span className="font-semibold text-text">{b.vendor}</span>
                               </div>
@@ -1437,14 +1452,17 @@ export const PayBillPage: React.FC = () => {
 
       {/* Payment Success Dialog */}
       {paymentResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
           <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2 text-success">
+              <div className={`flex items-center gap-2 ${paymentResult.queued ? 'text-amber-400' : 'text-success'}`}>
                 <CheckCircle2 className="w-5 h-5" />
-                <h3 className="font-bold text-sm text-text">Payment Recorded in Tally Prime!</h3>
+                <h3 className="font-bold text-sm text-text">
+                  {paymentResult.queued ? 'Payment saved. Waiting for Tally' : 'Payment Recorded in Tally Prime!'}
+                </h3>
               </div>
               <button
+                data-dialog-close
                 onClick={() => setPaymentResult(null)}
                 className="text-text-muted hover:text-text p-1 transition-colors rounded cursor-pointer"
               >
@@ -1452,6 +1470,7 @@ export const PayBillPage: React.FC = () => {
               </button>
             </div>
 
+            {paymentResult.queued && <p className="text-xs text-text-muted">{paymentResult.message}</p>}
             <div className="p-4 bg-surface-raised rounded-lg border border-border space-y-2.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-text-muted">Company:</span>

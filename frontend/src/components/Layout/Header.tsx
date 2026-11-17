@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       <div className="flex items-center gap-3">
         {/* Brand Lockup (Stripe / Mercury Style) */}
         <div className="flex items-center gap-2">
-          <Logo size={38} showTagline />
+          <Logo size={38} />
         </div>
 
         {/* Tally Connectivity Badge */}

@@ -7,7 +7,7 @@ from backend.app.models import User
 from backend.app.schemas import MastersResponse, BankCreateRequest, LedgerCreateRequest, GroupCreateRequest, DebitLedgerItem
 from backend.app.deps import get_current_active_user, verify_company_scope
 from backend.app.services.tally_gateway import (
-    fetch_masters,
+    fetch_masters_or_last_known,
     create_bank_ledger_transaction,
     create_ledger_transaction,
     create_group_transaction,
@@ -24,10 +24,12 @@ def get_masters(
 ) -> MastersResponse:
     """Fetch vendor, item, bank, fixed asset, expense, and tax ledgers for autocomplete dropdowns."""
     verify_company_scope(company, current_user)
+    as_of = None
     try:
-        raw_masters = fetch_masters(company)
+        # Tally offline: last copy of the ledgers (as_of says when); 503 if never seen.
+        raw_masters, as_of = fetch_masters_or_last_known(company)
     except HTTPException:
-        raise  # e.g. 503 when Tally is offline - the UI shows "Tally Prime Offline"
+        raise
     except Exception:
         raw_masters = {}
 
@@ -61,6 +63,7 @@ def get_masters(
         indirect_expenses=sorted(raw_masters.get("indirect_expenses", [])),
         duties_and_taxes=sorted(raw_masters.get("duties_and_taxes", [])),
         debit_ledgers=debit_items,
+        as_of=as_of,
     )
 
 
