@@ -3,7 +3,7 @@
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
-from src.tally_rpa import sync_tally_ini_companies, smart_sync_companies, load_company_via_rpa
+from src.tally_rpa import sync_tally_ini_companies, smart_sync_companies
 
 
 def test_sync_tally_ini_companies_mocked(tmp_path):

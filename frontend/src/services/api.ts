@@ -32,7 +32,12 @@ api.interceptors.response.use(
   (error: AxiosError<{ detail?: string }>) => {
     if (error.response) {
       const status = error.response.status;
-      const detail = error.response.data?.detail || error.message || 'An unexpected error occurred';
+      const raw: any = error.response.data?.detail;
+      // Structured errors that a screen handles itself (e.g. duplicate bill: "post anyway?")
+      if (raw && typeof raw === 'object' && raw.code === 'duplicate_bill') {
+        return Promise.reject(error);
+      }
+      const detail = (raw && typeof raw === 'object' ? raw.message : raw) || error.message || 'An unexpected error occurred';
 
       if (status === 401) {
         // Clear auth state

@@ -1,14 +1,15 @@
 """
-Tally RPA Automator Module
-Enables safe, native creation of company databases directly inside Tally Prime
-using Windows desktop automation, avoiding unsupported XML schema errors.
+Create a company in Tally Prime (Tally's XML interface cannot create companies).
+
+All input is posted to the Tally window itself (never to whatever window is in
+front), so nothing can be typed into another program. The old helpers that
+sent global keystrokes were removed in v2.0.8.
 """
 
 import ctypes
+import logging
 from ctypes import wintypes
 import time
-import urllib.request
-import xml.etree.ElementTree as ET
 import re
 from pathlib import Path
 
@@ -59,180 +60,357 @@ INDIAN_STATES = [
 ]
 
 
-def send_key(vk, shift=False, ctrl=False, alt=False, hold=0.08):
-    """Sends a single virtual key event with optional modifiers."""
-    if alt:
-        user32.keybd_event(0x12, 0, 0, 0)
-        time.sleep(0.04)
-    if ctrl:
-        user32.keybd_event(0x11, 0, 0, 0)
-        time.sleep(0.04)
-    if shift:
-        user32.keybd_event(0x10, 0, 0, 0)
-        time.sleep(0.04)
-
-    user32.keybd_event(vk, 0, 0, 0)
-    time.sleep(hold)
-    user32.keybd_event(vk, 0, 2, 0)
-    time.sleep(0.04)
-
-    if shift:
-        user32.keybd_event(0x10, 0, 2, 0)
-    if ctrl:
-        user32.keybd_event(0x11, 0, 2, 0)
-    if alt:
-        user32.keybd_event(0x12, 0, 2, 0)
-    time.sleep(0.05)
-
-
-def type_text(text):
-    """Types a unicode string using Windows VkKeyScanW."""
-    for ch in text:
-        res = user32.VkKeyScanW(ord(ch))
-        vk = res & 0xFF
-        shift = bool((res >> 8) & 1)
-        send_key(vk, shift=shift, hold=0.04)
-
-
-def find_tally_hwnd(hdesk):
-    """Finds the main Tally Prime HWND on the specified desktop."""
-    tally_hwnd = [None]
-    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def enum_proc(hwnd, lparam):
-        class_buff = ctypes.create_unicode_buffer(256)
-        user32.GetClassNameW(hwnd, class_buff, 256)
-        if class_buff.value == 'Ganeshji' and user32.IsWindowVisible(hwnd):
-            tally_hwnd[0] = hwnd
-            return False
-        return True
-
-    user32.EnumDesktopWindows(hdesk, WNDENUMPROC(enum_proc), 0)
-    return tally_hwnd[0]
-
-
-def check_tally_online():
-    """Checks if Tally HTTP XML port is responding."""
+def check_tally_online(host: str | None = None, port: int | None = None) -> bool:
+    """True if the chosen Tally Prime (Settings) answers on its XML port."""
     try:
-        req = urllib.request.urlopen("http://localhost:9000", timeout=2)
-        return req.status == 200
+        from src.tally_connection import resolve
+        from src.tally_service import check_tally_online as _online
+        host, port = resolve(host, port)
+        return _online(host, port, timeout=2.0)
     except Exception:
         return False
 
 
-def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, address=None):
+# ---------------------------------------------------------------------------
+# Window-targeted input: keys are posted to the Tally window itself, so they
+# can never land in another program, and Tally does not need to be in front.
+# (Tested on TallyPrime: typing, Enter, Esc, Alt+K and Ctrl+A all work this way.)
+# ---------------------------------------------------------------------------
+WM_KEYDOWN, WM_KEYUP, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x102, 0x104, 0x105
+VK_RETURN, VK_ESCAPE, VK_CONTROL, VK_MENU, VK_LCONTROL, VK_LMENU = 0x0D, 0x1B, 0x11, 0x12, 0xA2, 0xA4
+
+
+def find_tally_window(port: int):
+    """Main window of the Tally Prime that serves `port` (title "TallyPrime:<port>")."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_proc(hwnd, _):
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if cls.value == "Ganeshji":
+            title = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, title, 256)
+            found.append((hwnd, title.value))
+        return True
+
+    user32.EnumWindows(enum_proc, 0)
+    exact = [h for h, t in found if t.strip().endswith(f":{port}")]
+    if exact:
+        return exact[0]
+    return found[0][0] if len(found) == 1 else None
+
+
+def _lparam(vk: int, up: bool = False, alt: bool = False) -> int:
+    lp = 1 | (user32.MapVirtualKeyW(vk, 0) << 16)
+    if alt:
+        lp |= 1 << 29
+    if up:
+        lp |= (1 << 30) | (1 << 31)
+    return lp
+
+
+def post_key(hwnd, vk: int, pause: float = 0.25) -> None:
+    user32.PostMessageW(hwnd, WM_KEYDOWN, vk, _lparam(vk))
+    user32.PostMessageW(hwnd, WM_KEYUP, vk, _lparam(vk, up=True))
+    time.sleep(pause)
+
+
+VK_SPACE = 0x20
+
+
+def post_text(hwnd, text: str, pause: float = 0.3) -> None:
+    for ch in text:
+        if ch == " ":
+            # Tally ignores a posted space character; it needs the Space key itself.
+            user32.PostMessageW(hwnd, WM_KEYDOWN, VK_SPACE, _lparam(VK_SPACE))
+            user32.PostMessageW(hwnd, WM_KEYUP, VK_SPACE, _lparam(VK_SPACE, up=True))
+        else:
+            user32.PostMessageW(hwnd, WM_CHAR, ord(ch), 1)
+        time.sleep(0.02)
+    time.sleep(pause)
+
+
+def post_combo(hwnd, modifier: str, letter: str, pause: float = 0.8) -> None:
+    """Alt+letter or Ctrl+letter for the Tally window only.
+
+    Tally reads the modifier from the keyboard state, so it is set for Tally's
+    input thread just for this key, then released (and Tally is told so).
     """
-    Automates Tally Prime to create a new company database natively.
-    Returns (success: bool, message: str).
+    alt = modifier == "alt"
+    mods = (VK_MENU, VK_LMENU) if alt else (VK_CONTROL, VK_LCONTROL)
+    vk = ord(letter.upper())
+    tally_thread = user32.GetWindowThreadProcessId(hwnd, None)
+    me = kernel32.GetCurrentThreadId()
+    attached = user32.AttachThreadInput(me, tally_thread, True)
+    state = (ctypes.c_ubyte * 256)()
+    try:
+        user32.GetKeyboardState(state)
+        for m in mods:
+            state[m] |= 0x80
+        user32.SetKeyboardState(state)
+        down_msg, up_msg = (WM_SYSKEYDOWN, WM_SYSKEYUP) if alt else (WM_KEYDOWN, WM_KEYUP)
+        user32.PostMessageW(hwnd, down_msg, vk, _lparam(vk, alt=alt))
+        time.sleep(0.15)
+        user32.PostMessageW(hwnd, up_msg, vk, _lparam(vk, up=True, alt=alt))
+        time.sleep(0.4)
+    finally:
+        for m in mods:
+            state[m] &= 0x7F
+        user32.SetKeyboardState(state)
+        if attached:
+            user32.AttachThreadInput(me, tally_thread, False)
+        # Without this Tally keeps showing the Ctrl/Alt variants of its menus.
+        user32.PostMessageW(hwnd, WM_SYSKEYUP if alt else WM_KEYUP, mods[0], _lparam(mods[0], up=True))
+    time.sleep(pause)
+
+
+def _company_open(name: str, host: str, port: int) -> bool:
+    from src.tally_service import get_open_companies
+
+    def norm(s: str) -> str:
+        return " ".join(s.split()).lower()
+
+    wanted = norm(name)
+    return any(norm(c) == wanted for c in get_open_companies(host, port))
+
+
+
+# ---------------------------------------------------------------------------
+# Checks and diagnostics
+# ---------------------------------------------------------------------------
+_log = logging.getLogger("tallyflow_api")
+
+
+def _is_elevated(pid: int | None = None) -> bool | None:
+    """True if the process (default: this one) runs as administrator; None if unknown."""
+    try:
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                 wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        if pid is None:
+            hproc = k32.GetCurrentProcess()
+        else:
+            hproc = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not hproc:
+                return None
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(hproc, 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+            # Not allowed to look at its token: that only happens when it runs as administrator.
+            return True if ctypes.get_last_error() == 5 else None
+        elevation = wintypes.DWORD()
+        size = wintypes.DWORD()
+        ok = advapi32.GetTokenInformation(token, 20, ctypes.byref(elevation), 4, ctypes.byref(size))  # TokenElevation
+        k32.CloseHandle(token)
+        if pid is not None:
+            k32.CloseHandle(hproc)
+        return bool(elevation.value) if ok else None
+    except Exception:
+        return None
+
+
+def _window_pid(hwnd) -> int:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def _capture(hwnd):
+    """Picture of the Tally window (PIL image), or None. Works while Tally is in the background."""
+    try:
+        from PIL import Image
+        gdi32 = ctypes.windll.gdi32
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        w, h = rect.right - rect.left, rect.bottom - rect.top
+        if w < 200 or h < 100:
+            return None
+        hdc = user32.GetWindowDC(hwnd)
+        mdc = gdi32.CreateCompatibleDC(hdc)
+        bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+        gdi32.SelectObject(mdc, bmp)
+        user32.PrintWindow(hwnd, mdc, 2)  # PW_RENDERFULLCONTENT
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                        ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD),
+                        ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                        ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG),
+                        ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+
+        bi = BITMAPINFOHEADER()
+        bi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bi.biWidth, bi.biHeight, bi.biPlanes, bi.biBitCount = w, -h, 1, 32
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bi), 0)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mdc)
+        user32.ReleaseDC(hwnd, hdc)
+        return Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+    except Exception:
+        return None
+
+
+def _changed(before, after) -> bool:
+    """Did the Tally screen visibly change? (Unknown pictures count as changed.)"""
+    if before is None or after is None or before.size != after.size:
+        return True
+    from PIL import ImageChops
+    diff = ImageChops.difference(before, after).convert("L").point(lambda v: 255 if v > 24 else 0)
+    changed_pixels = diff.histogram()[255]
+    return changed_pixels > (before.size[0] * before.size[1]) * 0.002
+
+
+def _save_failure_picture(hwnd, company_name: str) -> str:
+    """Save what the Tally window shows now; returns a short hint for the message."""
+    img = _capture(hwnd)
+    if img is None:
+        return ""
+    try:
+        from src.app_paths import get_data_dir
+        folder = get_data_dir() / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        safe = "".join(ch for ch in company_name if ch.isalnum())[:30] or "company"
+        path = folder / f"create_company_{safe}_{time.strftime('%Y%m%d_%H%M%S')}.png"
+        img.save(path)
+        _log.warning("Create company '%s' failed; Tally screen saved to %s", company_name, path)
+        return f" A picture of the Tally screen was saved as logs\\{path.name} in the TallyFlow data folder."
+    except Exception:
+        return ""
+
+
+def _show_without_focus(hwnd) -> None:
+    """Un-minimize Tally without taking the keyboard (needed to see its screen)."""
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+        time.sleep(0.8)
+
+
+ADMIN_HELP = ("Tally Prime is running as administrator, so Windows does not let TallyFlow type into it. "
+              "Close Tally Prime and open it normally (not with 'Run as administrator'), then try again. "
+              "Or create the company in Tally (Alt+K > Create); TallyFlow shows it automatically.")
+
+
+def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, address=None):
+    """Create a company in Tally Prime by filling its Company Creation screen.
+
+    Safety:
+    * Only the Tally TallyFlow is connected to (Settings) is used, and only on this PC.
+    * Every key is posted to that Tally window only: nothing can be typed into
+      another program, even if the user clicks elsewhere meanwhile.
+    * Success is confirmed by asking Tally (XML) whether the company now exists.
+
+    Steps (as on TallyPrime): Alt+K > C (Create) > Name > Enter (mailing name
+    is filled in) > address lines > State list > Pincode > Ctrl+A (save). Tally
+    then shows "Company created successfully" with the Company Features screen,
+    which is closed with Esc, Esc, Y (defaults kept).
+    Returns (success, message).
     """
     if user32 is None or kernel32 is None:
-        return False, "Tally RPA is only supported on Windows operating systems."
+        return False, "Creating a company from TallyFlow works only on Windows."
 
     if not company_name or not company_name.strip():
         return False, "Company Name cannot be empty."
-
     company_name = company_name.strip()
 
-    # 1. Pre-flight check: Is Tally Prime running on port 9000?
-    if not check_tally_online():
-        return False, "Tally Prime is not running on port 9000. Please start Tally Prime first."
-
-    # 2. Attach to Default desktop
-    hdesk = user32.OpenDesktopW("Default", 0, False, 0x01FF)
-    if not hdesk:
-        return False, "Could not access Windows Default interactive desktop."
-    user32.SetThreadDesktop(hdesk)
-
-    hwnd = find_tally_hwnd(hdesk)
-    if not hwnd:
-        user32.CloseDesktop(hdesk)
-        return False, "Tally Prime window not found on screen. Please ensure Tally Prime is open."
-
-    orig_fg = user32.GetForegroundWindow()
+    from src.tally_connection import get_active
+    host, port = get_active()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        return False, (f"The chosen Tally Prime runs on another computer ({host}). "
+                       "Create the company in Tally on that computer.")
+    if not check_tally_online(host, port):
+        return False, f"Tally Prime is not running on port {port}. Please open Tally Prime first."
 
     try:
-        # 3. Bring Tally to foreground with Alt-unlock trick
-        VK_MENU = 0x12
-        user32.keybd_event(VK_MENU, 0, 0, 0)
-        user32.keybd_event(VK_MENU, 0, 2, 0)
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(hwnd)
-        time.sleep(0.3)
+        if _company_open(company_name, host, port):
+            return False, f"A company named '{company_name}' is already open in Tally Prime."
+    except Exception:
+        pass
 
-        # 4. Open Company Menu: Alt + K
-        send_key(ord('K'), alt=True, hold=0.1)
-        time.sleep(0.6)
+    hwnd = find_tally_window(port)
+    if not hwnd:
+        return False, f"The Tally Prime window for port {port} was not found. Please make sure Tally Prime is open."
 
-        # 5. Select 'Create Company' (Hotkey 'C')
-        send_key(ord('C'), hold=0.1)
-        time.sleep(1.0)
+    # Windows blocks a normal program from sending keys to one run as administrator.
+    if _is_elevated(_window_pid(hwnd)) and not _is_elevated():
+        return False, ADMIN_HELP
 
-        # 6. Type Company Name
-        type_text(company_name)
-        time.sleep(0.2)
-        send_key(0x0D)  # Enter -> Mailing Name
-        time.sleep(0.1)
+    state = (state or "").strip()
+    use_state = bool(state) and state.lower() != "not applicable"
+    _show_without_focus(hwnd)
 
-        # 7. Mailing Name -> accept default by pressing Enter
-        send_key(0x0D)  # Enter -> Address line 1
-        time.sleep(0.1)
+    # Company > Create, checking that Tally reacts before typing anything
+    before = _capture(hwnd)
+    post_combo(hwnd, "alt", "K")
+    menu = _capture(hwnd)
+    if not _changed(before, menu):
+        hint = _save_failure_picture(hwnd, company_name)
+        return False, ("Tally Prime did not react to TallyFlow (its Company menu did not open). Nothing was typed. "
+                       "If Tally runs as administrator, open it normally; otherwise close any message shown in "
+                       "Tally and try again." + hint)
+    post_text(hwnd, "C", pause=1.5)
+    form = _capture(hwnd)
+    if not _changed(menu, form):
+        post_key(hwnd, VK_ESCAPE, pause=0.5)  # close the menu again
+        hint = _save_failure_picture(hwnd, company_name)
+        return False, ("Tally Prime did not open the Company Creation screen. Nothing was typed." + hint)
 
-        # 8. Address
-        if address and address.strip():
-            lines = address.strip().split("\n")
-            for line in lines[:3]:
-                if line.strip():
-                    type_text(line.strip())
-                send_key(0x0D)  # Enter
-                time.sleep(0.08)
-        # Empty line Enter moves cursor to State
-        send_key(0x0D)  # Enter -> State
-        time.sleep(0.2)
+    # Name, then Mailing Name (Tally fills it with the name)
+    post_text(hwnd, company_name)
+    post_key(hwnd, VK_RETURN)
+    post_key(hwnd, VK_RETURN)
 
-        # 9. State Selection (Crucial for GST)
-        if state and state.strip().lower() != "not applicable":
-            type_text(state.strip())
-            time.sleep(0.2)
-            send_key(0x0D)  # Enter -> Select from list
-            time.sleep(0.1)
+    # Address: one line per Enter; an empty line moves on to State
+    for line in (address or "").replace("\r", "").split("\n")[:4]:
+        if line.strip():
+            post_text(hwnd, line.strip()[:60])
+            post_key(hwnd, VK_RETURN)
+    post_key(hwnd, VK_RETURN, pause=1.0)  # opens the List of States
 
-        # 10. Country is defaulted to India; Enter to Pincode
+    if use_state:
+        post_text(hwnd, state, pause=0.8)  # filters the list
+        post_key(hwnd, VK_RETURN, pause=0.8)  # picks it; cursor moves to Pincode
         if pincode and str(pincode).strip():
-            send_key(0x0D)  # Enter pass Country
-            time.sleep(0.08)
-            type_text(str(pincode).strip())
-            time.sleep(0.08)
+            post_text(hwnd, str(pincode).strip()[:10])
+    else:
+        post_key(hwnd, VK_RETURN, pause=0.8)  # keep "Not Applicable"
 
-        # 11. Save Company: Ctrl + A
-        send_key(ord('A'), ctrl=True, hold=0.1)
-        time.sleep(1.2)
+    # Save the company (Ctrl+A accepts at once)
+    post_combo(hwnd, "ctrl", "A", pause=2.0)
 
-        # 12. Save F11 Features: Ctrl + A
-        send_key(ord('A'), ctrl=True, hold=0.1)
-        time.sleep(0.8)
-
-    finally:
-        # Restore user's original active window
-        if orig_fg and orig_fg != hwnd:
-            user32.keybd_event(VK_MENU, 0, 0, 0)
-            user32.keybd_event(VK_MENU, 0, 2, 0)
-            user32.SetForegroundWindow(orig_fg)
-        user32.CloseDesktop(hdesk)
-
-    # 13. Verification via HTTP port 9000
-    from src.tally_service import get_open_companies
-    for _ in range(8):
+    # Confirm with Tally itself (a slow PC can take a while to create the data files)
+    created = False
+    for _ in range(60):
+        try:
+            if _company_open(company_name, host, port):
+                created = True
+                break
+        except Exception:
+            pass
         time.sleep(1)
-        open_comps = get_open_companies()
-        if any(company_name.lower() == c.lower() or company_name.lower() in c.lower() for c in open_comps):
-            # Also auto-update tally.ini so this company preloads on startup
-            try:
-                sync_tally_ini_companies()
-            except Exception:
-                pass
-            return True, f"Company '{company_name}' successfully created & loaded in Tally Prime!"
 
-    return False, f"Company creation command sent, but '{company_name}' did not appear in Tally yet. Click Refresh."
+    if not created:
+        hint = _save_failure_picture(hwnd, company_name)
+        return False, (f"Tally did not confirm that '{company_name}' was created. Please look at the Tally Prime "
+                       "window: the Company Creation screen may still be open, or Tally may show a message "
+                       "(for example that the company already exists). Finish or close it there, then click "
+                       "Refresh in TallyFlow." + hint)
+
+    # Close the "Company Features" screen that follows (defaults are kept)
+    post_key(hwnd, VK_ESCAPE, pause=0.5)
+    post_key(hwnd, VK_ESCAPE, pause=0.6)
+    post_text(hwnd, "y", pause=0.8)
+
+    try:
+        sync_tally_ini_companies()  # load this company automatically next time Tally starts
+    except Exception:
+        pass
+    return True, f"Company '{company_name}' successfully created & loaded in Tally Prime!"
 
 
 def sync_tally_ini_companies(ini_path=None) -> list[str]:
@@ -293,73 +471,6 @@ def sync_tally_ini_companies(ini_path=None) -> list[str]:
         return company_ids
     except Exception:
         return []
-
-
-def load_company_via_rpa(company_name: str) -> tuple[bool, str]:
-    """Automates Tally Prime to open/load an existing company into memory via Alt + F3."""
-    if user32 is None or kernel32 is None:
-        return False, "Tally RPA is only supported on Windows operating systems."
-
-    if not company_name or not company_name.strip():
-        return False, "Company Name cannot be empty."
-
-    company_name = company_name.strip()
-
-    if not check_tally_online():
-        return False, "Tally Prime is not running. Please start Tally Prime first."
-
-    hdesk = user32.OpenDesktopW("Default", 0, False, 0x01FF)
-    if not hdesk:
-        return False, "Could not access Windows Default interactive desktop."
-    user32.SetThreadDesktop(hdesk)
-
-    hwnd = find_tally_hwnd(hdesk)
-    if not hwnd:
-        user32.CloseDesktop(hdesk)
-        return False, "Tally Prime window not found on screen."
-
-    orig_fg = user32.GetForegroundWindow()
-
-    try:
-        # Bring Tally to foreground
-        VK_MENU = 0x12
-        user32.keybd_event(VK_MENU, 0, 0, 0)
-        user32.keybd_event(VK_MENU, 0, 2, 0)
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(hwnd)
-        time.sleep(0.3)
-
-        # Send Alt + F3 (Select Company) - VK_F3 is 0x72
-        send_key(0x72, alt=True, hold=0.1)
-        time.sleep(0.7)
-
-        # Type the company name to filter the list
-        type_text(company_name)
-        time.sleep(0.3)
-
-        # Press Enter to load the company
-        send_key(0x0D, hold=0.1)
-        time.sleep(1.0)
-    finally:
-        if orig_fg and orig_fg != hwnd:
-            user32.keybd_event(VK_MENU, 0, 0, 0)
-            user32.keybd_event(VK_MENU, 0, 2, 0)
-            user32.SetForegroundWindow(orig_fg)
-        user32.CloseDesktop(hdesk)
-
-    # Verification via HTTP port 9000
-    from src.tally_service import get_open_companies
-    for _ in range(6):
-        time.sleep(0.5)
-        open_comps = get_open_companies()
-        if any(company_name.lower() == c.lower() or company_name.lower() in c.lower() for c in open_comps):
-            try:
-                sync_tally_ini_companies()
-            except Exception:
-                pass
-            return True, f"Company '{company_name}' successfully loaded into Tally Prime!"
-
-    return False, f"Attempted to load '{company_name}', but it did not appear in open companies."
 
 
 def smart_sync_companies(known_companies: list[str] = None) -> list[str]:

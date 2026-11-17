@@ -221,6 +221,9 @@ export const AddBillPage: React.FC = () => {
   ];
 
   // Success dialog state
+  // Same supplier + bill number already in Tally: ask before posting it twice
+  const [duplicateInfo, setDuplicateInfo] = useState<string | null>(null);
+
   const [savedBillInfo, setSavedBillInfo] = useState<{
     vendor: string;
     ref: string;
@@ -294,9 +297,10 @@ export const AddBillPage: React.FC = () => {
   }, [masters?.groups, defaultGroups]);
 
   const createBillMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (allowDuplicate: boolean = false) => {
       const numAmount = parseFloat(amount);
       return api.post('/bills', {
+        allow_duplicate: allowDuplicate,
         company: selectedCompany,
         vendor: vendor.trim(),
         ref: ref.trim(),
@@ -334,7 +338,12 @@ export const AddBillPage: React.FC = () => {
       else success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
     },
     onError: (err: any) => {
-      const msg = err.response?.data?.detail || 'Failed to post bill to Tally Prime.';
+      const detail = err.response?.data?.detail;
+      if (detail && typeof detail === 'object' && detail.code === 'duplicate_bill') {
+        setDuplicateInfo(detail.message);
+        return;
+      }
+      const msg = (typeof detail === 'object' ? detail?.message : detail) || 'Failed to post bill to Tally Prime.';
       error('Posting Failed', msg);
     },
   });
@@ -369,7 +378,7 @@ export const AddBillPage: React.FC = () => {
       return;
     }
 
-    createBillMutation.mutate();
+    createBillMutation.mutate(false);
   };
 
   const parsedAmount = parseFloat(amount) || 0;
@@ -477,6 +486,7 @@ export const AddBillPage: React.FC = () => {
                       onChange={(e) => setRef(e.target.value)}
                       onBlur={() => setTouched((p) => ({ ...p, ref: true }))}
                       placeholder="e.g. INV-2026-001"
+                      data-field="bill-ref"
                       className={`w-full bg-background border text-text text-xs rounded py-2.5 pl-8 pr-3 focus:outline-none transition-colors ${
                         touched.ref && !ref.trim()
                           ? 'border-error focus:border-error'
@@ -737,6 +747,41 @@ export const AddBillPage: React.FC = () => {
       </div>
 
       {/* Centered Success Dialog */}
+      {duplicateInfo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Bill already in Tally">
+          <div className="bg-surface border border-amber-500/40 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-sm text-text flex items-center gap-2">
+              <span className="text-amber-400">⚠</span> This bill is already in Tally
+            </h3>
+            <p className="text-xs text-text-muted">{duplicateInfo}</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                data-dialog-close
+                autoFocus
+                onClick={() => {
+                  setDuplicateInfo(null);
+                  window.setTimeout(() => (document.querySelector('[data-field="bill-ref"]') as HTMLInputElement | null)?.select(), 50);
+                }}
+                className="px-3 py-1.5 text-xs font-bold rounded bg-primary text-white hover:bg-primary-hover"
+              >
+                Change bill number
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDuplicateInfo(null);
+                  createBillMutation.mutate(true);
+                }}
+                className="px-3 py-1.5 text-xs rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10"
+              >
+                Post anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {savedBillInfo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
           <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">

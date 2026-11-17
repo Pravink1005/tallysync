@@ -110,10 +110,13 @@ def sanitize_xml(xml_bytes: bytes) -> str:
 
 
 def send_tally_xml(xml_bytes: bytes, host: str | None = None, port: int | None = None, timeout: int = 15) -> str:
-    """Send XML payload to Tally Prime and return sanitized text response. Auto-launches Tally if offline."""
+    """Send an XML request to Tally Prime and return the sanitized reply.
+
+    Never starts Tally: a simple read (company list, ledgers) must not open
+    Tally on the user's PC. Posting functions call ensure_tally_running()
+    themselves when that is wanted.
+    """
     host, port = resolve_tally(host, port)
-    if not check_tally_online(host, port):
-        ensure_tally_running(host, port, timeout=20)
     url = f"http://{host}:{port}"
     req = Request(url, data=xml_bytes, headers={"Content-Type": "application/xml; charset=utf-8"}, method="POST")
     try:

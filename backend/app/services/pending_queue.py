@@ -242,6 +242,13 @@ def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
     p = payload_of(entry)
     tag = tag_of(entry)
     if entry.kind == "bill":
+        try:
+            existing = tally_gateway.find_existing_bill(entry.company, p["vendor"], p["ref"])
+        except Exception:
+            existing = None
+        if existing:
+            return False, (f"Bill #{p['ref']} from {p['vendor']} is already in Tally (dated {existing.get('date')}). "
+                           "Change the bill number with Edit, or Delete this saved entry.")
         return tally_gateway.create_bill_transaction(
             company=entry.company,
             vendor=p["vendor"],

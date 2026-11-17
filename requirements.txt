@@ -34,3 +34,4 @@ psutil>=5.9.0
 
 # Quality Assurance & Testing
 pytest>=8.0.0
+pyflakes>=3.0.0

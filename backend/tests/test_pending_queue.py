@@ -70,6 +70,7 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
     monkeypatch.setattr(tally_gateway, "create_payment_transaction", fake_payment)
     monkeypatch.setattr(tally_service, "voucher_with_tag_exists", fake_exists)
     monkeypatch.setattr(tally_gateway, "clear_read_cache", lambda: None)
+    monkeypatch.setattr(tally_gateway, "find_existing_bill", lambda c, v, r: None)
     return t
 
 
@@ -305,3 +306,14 @@ def test_tag_lookup_reads_tally_vouchers(monkeypatch):
     monkeypatch.setattr(tally_service, "check_tally_online", lambda *a, **k: False)
     with pytest.raises(ConnectionError):
         tally_service.voucher_with_tag_exists("Acme", "2026-11-17", "TF-ABCD1234")
+
+
+def test_saved_bill_already_entered_in_tally_meanwhile_is_not_posted(client, superadmin_headers, tally, monkeypatch):
+    client.post("/api/bills", json=BILL, headers=superadmin_headers)
+    tally.online = True
+    monkeypatch.setattr(tally_gateway, "find_existing_bill",
+                        lambda c, v, r: {"date": "2026-11-17", "amount": 5000.0} if r == "INV-77" else None)
+    body = client.post("/api/pending/post", json={}, headers=superadmin_headers).json()
+    assert body["posted"] == 0 and body["failed"] == 1
+    assert "already in Tally" in body["results"][0]["error"]
+    assert tally.posted == []

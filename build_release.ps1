@@ -60,6 +60,11 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
 if (-not $iscc) { Fail "Inno Setup 6 not found. Install it: winget install JRSoftware.InnoSetup" }
 
 if (-not $PublishOnly) {
+# --- 1b. Tests must pass (includes the undefined-name check) -------------------
+Step "Running tests"
+python -m pytest -q -p no:warnings
+if ($LASTEXITCODE -ne 0) { Fail "Tests failed - fix them before releasing (nothing was built or published)." }
+
 # --- 2. Bump version -----------------------------------------------------------
 Step "Setting version $current -> $Version"
 $versionFile = @"

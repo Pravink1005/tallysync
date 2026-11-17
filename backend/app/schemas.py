@@ -181,6 +181,7 @@ class BillCreateRequest(BaseModel):
     amount: float = Field(..., gt=0, description="Amount must be greater than zero")
     item: str = Field(..., min_length=2, description="Item / Service description must be at least 2 characters")
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense (Fixed Assets, Indirect Expenses, Direct Expenses, Duties & Taxes, Purchase Accounts)")
+    allow_duplicate: bool = Field(default=False, description="Post even if this supplier already has a bill with this number in Tally")
 
 
 class BillEditRequest(BaseModel):
