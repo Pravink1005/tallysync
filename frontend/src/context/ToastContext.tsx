@@ -74,8 +74,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let duplicate = false;
     setToasts((prev) => {
       // Several screens often fail at once with the same error (e.g. Tally
-      // offline): show that message once instead of a stack of copies.
-      duplicate = prev.some((t) => t.type === item.type && t.title === item.title && t.message === item.message);
+      // offline), and a failed request is reported both by the API layer and by
+      // the screen with different titles: show each message only once.
+      duplicate = prev.some(
+        (t) => t.type === item.type && (item.message ? t.message === item.message : t.title === item.title),
+      );
       return duplicate ? prev : [...prev, item];
     });
     setTimeout(() => {

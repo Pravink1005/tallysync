@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from backend.app.deps import (
 from backend.app.services import pending_queue
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
+    fetch_unpaid_bills,
     fetch_unpaid_bills_or_last_known,
     is_tally_reachable,
     create_bill_transaction,

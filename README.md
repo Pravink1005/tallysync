@@ -335,6 +335,8 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | Desktop icon still shows the old logo | Install v2.0.6 or later: it replaces the old **TallyFlow Enterprise** shortcut with a new **TallyFlow** one and refreshes Windows' icon cache. If an old icon remains, delete that shortcut and use the new one. |
 | Add Bill says **Tally Prime is offline** and the company list is empty | TallyFlow has never read this Tally's companies yet. Open Tally Prime once with your company so TallyFlow can remember it; after that you can save bills even when Tally is offline. |
 | An entry on **Pending** says **Needs attention** | Tally rejected it; the reason is shown under the status. Click the pencil to fix it (often the date) and then **Post**. |
+| Editing or deleting an unpaid bill shows **Server Error** | A bug in v2.0.6. Install v2.0.7 or later. |
+| **New Company** says Tally did not confirm the company | Look at the Tally Prime window: the Company Creation screen may still be open (for example if the State was not found). Finish or close it there, then click Refresh. TallyFlow types only into the Tally it is connected to (Settings), never into other windows, and Tally does not need to be in front. |
 | Enter does not post the bill | By design: Enter moves through the fields to the **Save / Post** button; press Enter on that button, or press **Ctrl + S**. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. |
 
@@ -384,7 +386,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **145 passed, 34 skipped** (the skipped tests need a live Tally, see below).
+Current result: **154 passed, 34 skipped** (the skipped tests need a live Tally, see below).
 
 A normal test run never touches your real setup (enforced in `conftest.py`):
 * App data (system database, audit trail, snapshots, voucher logs) goes to a temporary folder that is deleted afterwards.
