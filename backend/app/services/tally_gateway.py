@@ -533,3 +533,27 @@ def fetch_vendor_statement(company: str, vendor: str) -> Dict[str, Any]:
         host=_tally_host(),
         port=_tally_port(),
     )
+
+
+def _norm_ref(ref: Any) -> str:
+    return "".join(str(ref or "").split()).lower()
+
+
+def find_existing_bill(company: str, vendor: str, ref: str) -> Optional[Dict[str, Any]]:
+    """A bill already in Tally from `vendor` with bill number `ref` (paid or not), else None.
+
+    Matches the voucher's Reference or a bill-wise reference name, ignoring case
+    and spaces. Used to warn before posting the same supplier bill twice.
+    """
+    wanted = _norm_ref(ref)
+    if not wanted or not vendor.strip():
+        return None
+    statement = fetch_vendor_statement(company, vendor.strip())
+    for t in statement.get("transactions", []) or []:
+        if float(t.get("bill_amount") or 0) <= 0:
+            continue  # payments
+        names = [t.get("ref")] + [a.get("name") for a in t.get("allocations", []) or []]
+        if any(_norm_ref(n) == wanted for n in names if n):
+            return {"date": t.get("date"), "amount": float(t.get("bill_amount") or 0),
+                    "voucher_no": t.get("voucher_no"), "ref": t.get("ref") or ref}
+    return None

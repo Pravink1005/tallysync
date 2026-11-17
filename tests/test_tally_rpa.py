@@ -33,6 +33,11 @@ def local_tally(monkeypatch):
     monkeypatch.setattr(rpa, "post_combo", lambda h, mod, letter, pause=0: sent.append(("combo", h, mod, letter)))
     monkeypatch.setattr(rpa, "sync_tally_ini_companies", lambda *a, **k: [])  # never touch the real tally.ini
     monkeypatch.setattr(rpa.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rpa, "_is_elevated", lambda pid=None: False)
+    monkeypatch.setattr(rpa, "_window_pid", lambda h: 77)
+    monkeypatch.setattr(rpa, "_show_without_focus", lambda h: None)
+    monkeypatch.setattr(rpa, "_capture", lambda h: None)          # unknown picture = "changed"
+    monkeypatch.setattr(rpa, "_save_failure_picture", lambda h, name: " [picture saved]")
     return sent
 
 
@@ -86,3 +91,28 @@ def test_create_company_not_confirmed_leaves_tally_alone(local_tally):
         success, msg = create_company_via_rpa("Ghost Co", state="Tamil Nadu")
     assert success is False and "did not confirm" in msg
     assert ("y",) not in [s[2:] for s in local_tally]  # no blind "Quit? Yes" when unsure
+
+
+def test_create_company_tally_run_as_admin(local_tally, monkeypatch):
+    monkeypatch.setattr(rpa, "_is_elevated", lambda pid=None: pid == 77)  # Tally elevated, TallyFlow not
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co")
+    assert success is False and "administrator" in msg
+    assert local_tally == []
+
+
+def test_create_company_stops_if_tally_does_not_react(local_tally, monkeypatch):
+    monkeypatch.setattr(rpa, "_changed", lambda a, b: False)
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co")
+    assert success is False and "did not react" in msg and "picture saved" in msg
+    assert [s[2:] for s in local_tally] == [("alt", "K")]  # nothing typed after that
+
+
+def test_create_company_stops_if_creation_screen_does_not_open(local_tally, monkeypatch):
+    calls = iter([True, False])
+    monkeypatch.setattr(rpa, "_changed", lambda a, b: next(calls))
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co")
+    assert success is False and "Company Creation screen" in msg
+    assert [s[2:] for s in local_tally] == [("alt", "K"), ("C",), (rpa.VK_ESCAPE,)]

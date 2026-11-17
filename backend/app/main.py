@@ -34,6 +34,32 @@ from backend.app.routers import (
 logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL, logging.INFO))
 logger = logging.getLogger("tallyflow_api")
 
+
+def _attach_error_log() -> Path | None:
+    """Write API errors (with tracebacks) to <data dir>/logs/errors.log.
+
+    Uvicorn reconfigures logging when it starts, and the desktop build has no
+    console, so errors used to vanish: the user saw only "Server Error".
+    """
+    try:
+        from logging.handlers import RotatingFileHandler
+        from src.app_paths import get_data_dir
+        log_dir = get_data_dir() / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        path = log_dir / "errors.log"
+        if not any(getattr(h, "baseFilename", None) == str(path) for h in logger.handlers):
+            handler = RotatingFileHandler(path, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            handler.setLevel(logging.WARNING)
+            logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        return path
+    except Exception:
+        return None
+
+
+ERROR_LOG = _attach_error_log()
+
 app = FastAPI(
     title="TallyFlow API",
     description="Statutory MCA-Compliant ERP Automation Gateway for Tally Prime Port 9000",
@@ -56,10 +82,19 @@ app.add_middleware(
 # Exception handler to prevent stack traces leaking to clients (Ground Rule 8)
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.exception(f"Unhandled error processing request: {request.method} {request.url}")
+    import uuid
+    ref = uuid.uuid4().hex[:6].upper()
+    logger.error("Unhandled error [ref %s] %s %s", ref, request.method, request.url.path, exc_info=exc)
+    for h in logger.handlers:
+        try:
+            h.flush()
+        except Exception:
+            pass
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": "An internal server error occurred. Please contact system support."},
+        content={"detail": (f"Something went wrong in TallyFlow ({type(exc).__name__}, ref {ref}). "
+                            "Details are saved in logs\\errors.log in the TallyFlow data folder; "
+                            f"please send that file to support.")},
     )
 
 

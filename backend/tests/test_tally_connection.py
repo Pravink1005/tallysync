@@ -190,3 +190,12 @@ def test_never_starts_tally_for_a_port_that_is_not_chosen(monkeypatch):
     monkeypatch.setattr(tally_service, "launch_tally", lambda exe, **k: launched.append(exe))
     assert tally_service.ensure_tally_running("127.0.0.1", 9007) is False
     assert launched == []
+
+
+def test_reading_from_tally_never_starts_it(monkeypatch):
+    started = []
+    monkeypatch.setattr(tally_service, "ensure_tally_running", lambda *a, **k: started.append(1))
+    monkeypatch.setattr(tally_service, "launch_tally", lambda *a, **k: started.append(1))
+    reply = tally_service.send_tally_xml(b"<ENVELOPE/>", "127.0.0.1", 9)  # nothing listens on port 9
+    assert started == []
+    assert "<STATUS>Failed</STATUS>" in reply

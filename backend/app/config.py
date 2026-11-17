@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 from typing import List, Union
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.app_paths import get_data_dir, get_app_dir, get_state_dir
@@ -15,12 +16,37 @@ APP_DIR = get_app_dir()
 STATE_DIR = get_state_dir()
 
 
+_OLD_SHARED_SECRET = "supersecret-tallyflow-jwt-token-key-2026-production-min32bytes"
+
+
+def _install_secret() -> str:
+    """Login-token secret unique to this install (created once, kept in the data folder).
+
+    Older versions used one fixed secret for every install, so a token made on
+    one PC was accepted by any other. Changing it signs everyone out once.
+    """
+    key_file = STATE_DIR / "jwt_secret.key"
+    try:
+        value = key_file.read_text(encoding="utf-8").strip()
+        if len(value) >= 32:
+            return value
+    except OSError:
+        pass
+    value = secrets.token_urlsafe(48)
+    try:
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        key_file.write_text(value, encoding="utf-8")
+    except OSError:
+        pass  # read-only folder: still unique for this run
+    return value
+
+
 class Settings(BaseSettings):
     # Database (Resolved through universal state path)
     DATABASE_URL: str = f"sqlite:///{STATE_DIR / 'tallyflow_system.db'}"
 
     # JWT & Auth Security
-    JWT_SECRET: str = "supersecret-tallyflow-jwt-token-key-2026-production-min32bytes"
+    JWT_SECRET: str = Field(default_factory=_install_secret)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8 hours
 
@@ -72,3 +98,5 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+if settings.JWT_SECRET == _OLD_SHARED_SECRET:  # e.g. copied from an old .env / .env.example
+    settings.JWT_SECRET = _install_secret()

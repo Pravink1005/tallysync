@@ -27,6 +27,7 @@ from backend.app.services.tally_gateway import (
     fetch_unpaid_bills,
     fetch_unpaid_bills_or_last_known,
     is_tally_reachable,
+    find_existing_bill,
     create_bill_transaction,
     update_bill_transaction,
     delete_bill_transaction,
@@ -190,21 +191,14 @@ def get_unpaid_bills(
                 except Exception:
                     formatted_time = time_part
 
-        if not formatted_time:
-            # Deterministic, clean business-hours time for native Tally vouchers based on invoice ref
-            h_val = sum(ord(c) for c in b_ref)
-            hr_det = 10 + (h_val % 7)  # 10 AM to 4 PM
-            mn_det = (h_val * 7) % 60
-            ampm = "AM" if hr_det < 12 else "PM"
-            hr12 = hr_det if hr_det <= 12 else hr_det - 12
-            formatted_time = f"{hr12:02d}:{mn_det:02d} {ampm}"
+        # Bills entered directly in Tally have no entry time: show none rather than an invented one.
 
         items.append(
             BillItem(
                 company=b_comp,
                 vendor=b.get("vendor", "Unknown Vendor"),
                 ref=b_ref,
-                date=b.get("date", "2026-11-12"),
+                date=b.get("date") or "",
                 amount=amt,
                 original_amount=orig,
                 item=b.get("item") or "Goods/Services",
@@ -246,7 +240,7 @@ def create_bill(
             detail=f"Bill #{req.ref} from {req.vendor} is already saved and waiting to be posted (see Pending).",
         )
     if not is_tally_reachable():
-        entry = pending_queue.enqueue(db, "bill", req.model_dump(), current_user, "Tally Prime offline")
+        entry = pending_queue.enqueue(db, "bill", req.model_dump(exclude={"allow_duplicate"}), current_user, "Tally Prime offline")
         return {
             "success": True,
             "queued": True,
@@ -255,6 +249,30 @@ def create_bill(
             "ref": req.ref,
             "company": req.company,
         }
+
+    # Same supplier + same bill number already in Tally? Ask before posting it twice.
+    if not req.allow_duplicate:
+        try:
+            existing = find_existing_bill(req.company, req.vendor, req.ref)
+        except HTTPException:
+            raise
+        except Exception:
+            existing = None  # could not check: do not block the user
+        if existing:
+            d = str(existing.get("date") or "")
+            if len(d) == 8 and d.isdigit():
+                d = f"{d[6:]}-{d[4:6]}-{d[:4]}"
+            existing["date"] = d
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "duplicate_bill",
+                    "message": (f"Bill #{req.ref} from {req.vendor} is already in Tally "
+                                f"(dated {existing.get('date')}, Rs. {existing.get('amount', 0):,.2f}). "
+                                "Posting it again would count it twice."),
+                    "existing": existing,
+                },
+            )
 
     success, msg = create_bill_transaction(
         company=req.company,
