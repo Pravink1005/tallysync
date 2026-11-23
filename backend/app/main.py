@@ -28,6 +28,9 @@ from backend.app.routers import (
     users,
     tally,
     pending,
+    attachments,
+    settings as settings_router,
+    reports,
 )
 
 # Configure logging
@@ -110,13 +113,16 @@ app.include_router(audit.router)
 app.include_router(users.router)
 app.include_router(tally.router)
 app.include_router(pending.router)
+app.include_router(attachments.router)
+app.include_router(settings_router.router)
+app.include_router(reports.router)
 
 
 def init_system_database() -> None:
     """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
     try:
         from backend.app.db import engine, Base, SessionLocal
-        from backend.app.models import User, PendingEntry  # noqa: F401  (registers the table)
+        from backend.app.models import User, PendingEntry, AppSetting, Attachment  # noqa: F401  (registers tables)
         from src.audit_service import init_audit_db
         from src.auth_service import hash_password
 

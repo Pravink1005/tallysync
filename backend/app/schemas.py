@@ -182,6 +182,7 @@ class BillCreateRequest(BaseModel):
     item: str = Field(..., min_length=2, description="Item / Service description must be at least 2 characters")
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense (Fixed Assets, Indirect Expenses, Direct Expenses, Duties & Taxes, Purchase Accounts)")
     allow_duplicate: bool = Field(default=False, description="Post even if this supplier already has a bill with this number in Tally")
+    attachment_ids: List[str] = Field(default_factory=list, description="Uploaded bill images / PDFs (POST /api/attachments first)")
 
 
 class BillEditRequest(BaseModel):
@@ -212,6 +213,8 @@ class PaymentRequest(BaseModel):
     instrument_ref: Optional[str] = Field(None, description="UTR / Cheque number")
     instrument_date: Optional[str] = Field(None, description="Cheque / Instrument Issue Date (YYYY-MM-DD)")
     debit_group: Optional[str] = Field(default="Sundry Creditors", description="Debit ledger group (Fixed Assets, Direct Expenses, Indirect Expenses, Duties & Taxes, Sundry Creditors)")
+    attachment_ids: List[str] = Field(default_factory=list, description="Uploaded payment proofs (UTR screenshot, cheque, bank advice)")
+    confirm_over_limit: bool = Field(default=False, description="User confirmed the notice: cash to this supplier today goes above the day limit (s.40A(3))")
 
 
 class SmartSplitInfo(BaseModel):

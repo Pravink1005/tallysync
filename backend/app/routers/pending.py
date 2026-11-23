@@ -91,7 +91,12 @@ def edit_entry(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"{field}: {first.get('msg')}")
     if entry.kind == "payment":
         from backend.app.routers.payments import validate_instrument
+        from backend.app.services import cash_limit
         validate_instrument(PaymentRequest(**clean))
+        if clean.get("payment_mode") == "Cash":
+            err = cash_limit.single_limit_error(cash_limit.get_rule(db), clean.get("amount") or 0)
+            if err:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=err)
     return pending_queue.to_dict(pending_queue.update_entry(db, entry, clean, current_user))
 
 

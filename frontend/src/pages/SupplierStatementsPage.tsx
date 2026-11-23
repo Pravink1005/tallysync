@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BillAttachments } from '../components/Attachments/BillAttachments';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileText,
@@ -523,6 +524,7 @@ export const SupplierStatementsPage: React.FC = () => {
                             <strong className="font-mono text-primary font-bold">
                               {inv.bill_ref || inv.voucher_no}
                             </strong>
+                            <BillAttachments company={filterCompany} billRef={inv.bill_ref || inv.voucher_no} vendor={effectiveVendor} />
                           </span>
                           <span className="truncate max-w-[150px]">{inv.item_description}</span>
                         </div>

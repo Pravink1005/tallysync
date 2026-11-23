@@ -14,6 +14,11 @@ datas = [
 ]
 
 hiddenimports = [
+    # file uploads (bill images / payment proofs): FastAPI loads these only at runtime
+    'python_multipart',
+    'multipart',
+    'PIL.Image',
+    'PIL.ImageOps',
     'uvicorn',
     'uvicorn.logging',
     'uvicorn.loops',

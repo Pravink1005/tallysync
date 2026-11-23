@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { AttachmentButton } from '../components/Attachments/AttachmentViewer';
+import { CashReportModal } from '../components/Modals/CashReportModal';
 import { useQuery } from '@tanstack/react-query';
 import {
   ShieldAlert,
@@ -32,6 +34,7 @@ export const AuditLogsPage: React.FC = () => {
   const pageSize = 15;
 
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [cashReportOpen, setCashReportOpen] = useState(false);
   const [downloadingExcel, setDownloadingExcel] = useState<boolean>(false);
 
   // Fetch available companies safely
@@ -221,6 +224,19 @@ export const AuditLogsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCashReportOpen(true)}
+            disabled={companies.length === 0}
+            title="Suppliers paid more than the day limit in cash on one day (Income Tax s.40A(3))"
+            className="inline-flex items-center whitespace-nowrap gap-1.5 px-3 py-1.5 bg-surface-raised hover:bg-border/30 text-text border border-border rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
+          >
+            <span className="text-amber-400 font-bold">₹</span>
+            <span>Cash report</span>
+          </button>
+          {cashReportOpen && (
+            <CashReportModal companies={companies} defaultCompany={companyFilter} onClose={() => setCashReportOpen(false)} />
+          )}
           <button
             onClick={handleDownloadExcel}
             disabled={downloadingExcel || logs.length === 0}
@@ -419,6 +435,12 @@ export const AuditLogsPage: React.FC = () => {
                       {item.target_ref || '—'}
                     </td>
                     <td className="py-2.5 px-3.5 font-sans text-text max-w-md truncate" title={item.diff_summary || ''}>
+                      {(() => {
+                        const ids = Array.from(new Set((item.diff_summary || '').match(/TF-ATT-[0-9A-F]{8}/g) || []));
+                        return ids.length > 0 && item.company && item.company !== '-' ? (
+                          <AttachmentButton count={ids.length} target={{ company: item.company, ids, title: `Files in this entry` }} />
+                        ) : null;
+                      })()}
                       {item.diff_summary || '—'}
                     </td>
                     <td className="py-2.5 px-3.5 text-center">

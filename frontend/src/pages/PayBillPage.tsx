@@ -29,6 +29,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { OfflineNotice } from '../components/Pending/OfflineNotice';
+import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
+import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
@@ -41,6 +43,13 @@ export const PayBillPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { selectedCompany, setSelectedCompany } = useAuth();
   const { success, error } = useToast();
+  // Optional payment proof (non-cash only), uploaded once when the payment is saved
+  const [proofFiles, setProofFiles] = useState<File[]>([]);
+  const uploadedProof = useRef<{ key: string; ids: string[] } | null>(null);
+  const refreshAttachments = useRefreshAttachments();
+  // Cash rules: a refused payment (single limit) or the day notice waiting for confirmation
+  const [cashBlock, setCashBlock] = useState<any | null>(null);
+  const [noticeAccepted, setNoticeAccepted] = useState(false);
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -320,8 +329,15 @@ export const PayBillPage: React.FC = () => {
 
   // Record Payment Mutation
   const recordPaymentMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (opts: { confirmOverLimit?: boolean } = {}) => {
+      const files = paymentMode !== 'Cash' ? proofFiles : [];
+      const key = selectedCompany + '|' + files.map((f) => f.name + f.size).join(',');
+      if (files.length && uploadedProof.current?.key !== key) {
+        uploadedProof.current = { key, ids: await uploadFiles(selectedCompany, files) };
+      }
       return api.post('/payments', {
+        attachment_ids: files.length ? uploadedProof.current?.ids ?? [] : [],
+        confirm_over_limit: !!opts.confirmOverLimit,
         company: selectedCompany,
         ref: selectedBillRef || undefined,
         vendor: vendor.trim(),
@@ -353,6 +369,12 @@ export const PayBillPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['statement'] });
       queryClient.invalidateQueries({ queryKey: ['audit_logs'] });
+      queryClient.invalidateQueries({ queryKey: ['cash-status'] });
+      refreshAttachments();
+      setProofFiles([]);
+      uploadedProof.current = null;
+      setCashBlock(null);
+      setNoticeAccepted(false);
       // Reset form
       setSelectedBillRef('');
       setBillSearchInput('');
@@ -365,9 +387,27 @@ export const PayBillPage: React.FC = () => {
       else success('Payment Recorded', `Payment recorded in ${selectedCompany} in Tally Prime!`);
     },
     onError: (err: any) => {
-      const msg = err.response?.data?.detail || 'Failed to record payment in Tally Prime.';
+      const detail = err.response?.data?.detail;
+      if (detail && typeof detail === 'object' && (detail.code === 'cash_limit' || detail.code === 'cash_day_notice')) {
+        setNoticeAccepted(false);
+        setCashBlock(detail);
+        return;
+      }
+      const msg = (typeof detail === 'object' ? detail?.message : detail) || 'Failed to record payment in Tally Prime.';
       error('Payment Failed', msg);
     },
+  });
+
+  // Cash already paid to this supplier today (or this month) and what is still allowed
+  const { data: cashStatus } = useQuery<any>({
+    queryKey: ['cash-status', selectedCompany, vendor.trim(), paymentDate],
+    enabled: paymentMode === 'Cash' && !!selectedCompany && !!paymentDate,
+    staleTime: 10000,
+    retry: false,
+    queryFn: async () =>
+      (await api.get('/payments/cash-status', {
+        params: { company: selectedCompany, vendor: vendor.trim(), date: paymentDate },
+      })).data,
   });
 
   // Handle Add Bank Ledger
@@ -437,7 +477,7 @@ export const PayBillPage: React.FC = () => {
       }
     }
 
-    recordPaymentMutation.mutate();
+    recordPaymentMutation.mutate({});
   };
 
   const parsedAmount = parseFloat(amount) || 0;
@@ -931,6 +971,52 @@ export const PayBillPage: React.FC = () => {
                   Amount to post into Tally Prime.
                 </span>
               </div>
+
+              {/* Cash rules: single payment limit + the day's cash to this supplier */}
+              {paymentMode === 'Cash' && cashStatus && (() => {
+                const amt = parseFloat(amount || '0') || 0;
+                const overSingle = amt > cashStatus.single_limit;
+                const dayTotal = Number(cashStatus.paid_today) + amt;
+                const overDay = cashStatus.day_notice && dayTotal > cashStatus.day_limit;
+                return (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-xs space-y-0.5 ${
+                      overSingle ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                        : overDay ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+                        : 'border-border bg-surface-raised text-text'
+                    }`}
+                    role="status"
+                  >
+                    <div>
+                      One cash payment can be at most <strong>₹{Number(cashStatus.single_limit).toLocaleString('en-IN')}</strong>.
+                      {vendor.trim() && (
+                        <> Cash to <strong>{vendor.trim()}</strong> on this date so far: <strong>₹{Number(cashStatus.paid_today).toLocaleString('en-IN')}</strong>.</>
+                      )}
+                    </div>
+                    {overSingle && <div className="font-semibold">This amount is above the limit: pay it by UPI / NEFT / cheque, or split it.</div>}
+                    {!overSingle && overDay && (
+                      <div>
+                        With this payment: <strong>₹{dayTotal.toLocaleString('en-IN')}</strong> in cash today. Above ₹
+                        {Number(cashStatus.day_limit).toLocaleString('en-IN')} in a day may be disallowed under Income Tax section 40A(3); you will be asked to confirm.
+                      </div>
+                    )}
+                    {!cashStatus.tally_checked && (
+                      <div className="text-text-muted">Tally is offline: cash already in Tally is not counted yet.</div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Payment proof (optional, not for cash) */}
+              {paymentMode !== 'Cash' && (
+                <AttachmentPicker
+                  label="Payment proof"
+                  hint="UTR screenshot, cheque photo or bank advice: JPG, PNG or PDF, up to 10 MB each."
+                  files={proofFiles}
+                  onChange={setProofFiles}
+                  disabled={recordPaymentMutation.isPending}
+                />
+              )}
 
               {/* Submit CTA */}
               <div className="pt-4 border-t border-border flex justify-end">
@@ -1446,6 +1532,52 @@ export const PayBillPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cash rules: refused (single limit) or day notice to confirm */}
+      {cashBlock && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Cash limit">
+          <div className={`bg-surface border rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3 ${cashBlock.code === 'cash_limit' ? 'border-rose-500/40' : 'border-amber-500/40'}`}>
+            <h3 className="font-bold text-sm text-text flex items-center gap-2">
+              <span className={cashBlock.code === 'cash_limit' ? 'text-rose-400' : 'text-amber-400'}>⚠</span>
+              {cashBlock.code === 'cash_limit' ? 'Cash payment not allowed' : 'Cash above the day limit'}
+            </h3>
+            <p className="text-xs text-text-muted">{cashBlock.message}</p>
+            {cashBlock.code === 'cash_day_notice' && (
+              <label className="flex items-start gap-2 text-xs text-text">
+                <input type="checkbox" checked={noticeAccepted} onChange={(e) => setNoticeAccepted(e.target.checked)} className="mt-0.5" />
+                I understand — post in cash anyway (this is recorded in the audit log)
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                data-dialog-close
+                autoFocus
+                onClick={() => {
+                  setCashBlock(null);
+                  setNoticeAccepted(false);
+                }}
+                className="px-3 py-1.5 text-xs font-bold rounded bg-primary text-white hover:bg-primary-hover"
+              >
+                {cashBlock.code === 'cash_limit' ? 'OK' : 'Change the payment'}
+              </button>
+              {cashBlock.code === 'cash_day_notice' && (
+                <button
+                  type="button"
+                  disabled={!noticeAccepted}
+                  onClick={() => {
+                    setCashBlock(null);
+                    recordPaymentMutation.mutate({ confirmOverLimit: true });
+                  }}
+                  className="px-3 py-1.5 text-xs rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 disabled:opacity-40"
+                >
+                  Post in cash
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

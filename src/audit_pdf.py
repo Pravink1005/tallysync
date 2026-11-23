@@ -115,6 +115,11 @@ ACTIVITY_LABELS = {
     "OFFLINE_CANCELLED": "Saved entry deleted",
     "OFFLINE_POSTED": "Saved entry posted",
     "OFFLINE_POST_FAILED": "Saved entry failed",
+    "CASH_LIMIT_CHANGED": "Cash rules changed",
+    "CASH_DAY_NOTICE_CONFIRMED": "Cash above day limit (confirmed)",
+    "ATTACHMENT_ADDED": "File attached",
+    "ATTACHMENT_REPLACED": "File replaced",
+    "ATTACHMENT_VIEWED": "File viewed",
 }
 
 

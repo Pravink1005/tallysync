@@ -238,6 +238,7 @@ def create_bill_transaction(
     role: str = "admin",
     item_group: str = "Fixed Assets",
     narration_tag: str = "",
+    extra_narration: str = "",
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -267,6 +268,7 @@ def create_bill_transaction(
             host=_tally_host(),
             port=_tally_port(),
             narration_tag=narration_tag,
+            extra_narration=extra_narration,
         )
         success = bool(res.get("success"))
         if success:
@@ -413,6 +415,7 @@ def create_payment_transaction(
     instrument_date: Optional[str] = None,
     debit_group: Optional[str] = "Sundry Creditors",
     narration_tag: str = "",
+    extra_narration: str = "",
 ) -> Tuple[bool, str, Dict[str, Any]]:
     def _call():
         clean_mode = "Cash" if "Cash" in payment_mode else ("UPI" if "UPI" in payment_mode else ("Cheque" if "Cheque" in payment_mode else "Net Banking"))
@@ -431,6 +434,7 @@ def create_payment_transaction(
             host=_tally_host(),
             port=_tally_port(),
             narration_tag=narration_tag,
+            extra_narration=extra_narration,
         )
         success = bool(res.get("success"))
         raw_err = res.get("line_error") or res.get("message") or "Tally rejected payment voucher"

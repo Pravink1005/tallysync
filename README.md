@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.8%20Universal%20Windows-blue" alt="Release v2.0.8" />
+  <img src="https://img.shields.io/badge/Release-v2.0.9%20Universal%20Windows-blue" alt="Release v2.0.9" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
   <img src="https://img.shields.io/badge/Tally%20Prime-XML%20Server%20(port%209000)-green" alt="Tally Prime XML server" />
   <img src="https://img.shields.io/badge/Security-JWT%20%2B%20PBKDF2%20%2B%20Roles-blueviolet" alt="Security & roles" />
   <img src="https://img.shields.io/badge/MCA%20Rule%203(1)-Audit%20Log-orange" alt="MCA Rule 3(1)" />
-  <img src="https://img.shields.io/badge/Tests-165%20Python%20%2B%2040%20frontend%20passing-brightgreen" alt="Tests passing" />
+  <img src="https://img.shields.io/badge/Tests-192%20Python%20%2B%2040%20frontend%20passing-brightgreen" alt="Tests passing" />
 </p>
 
 ---
@@ -32,6 +32,8 @@
 * **Works with licensed Tally Prime and TallyPrime EDU** (EDU date limits are handled automatically).
 * **Any setup:** Tally on the same PC, on an office server (LAN), on any port, or several Tallys on one PC.
 * **Keeps working when Tally is offline:** bills and payments are saved and posted when Tally is back.
+* **Bill images and payment proofs:** attach the supplier's invoice (photo or PDF) to a bill, and a UTR screenshot / cheque photo / bank advice to a non-cash payment.
+* **Cash rules:** one cash payment above ₹10,000 is always refused; when a supplier's cash for the day goes above ₹10,000 (Income Tax s.40A(3)) the user must confirm a notice, and a **Cash report** lists those days for the CA.
 * **Safe by design:** warns before posting the same supplier bill twice, never posts an offline entry twice, and never types into the wrong window.
 * **Program files** in `%LOCALAPPDATA%\Programs\TallyFlow`, **your data** in `%APPDATA%\TallyFlow` (see [Data and log files](#-data-and-log-files)).
 
@@ -67,6 +69,10 @@ flowchart TD
 ---
 
 ## ✨ What's New
+
+### v2.0.9
+* **Attach the bill and the payment proof.** Add Bill takes the supplier's invoice (JPG, PNG or PDF, up to 10 MB each, optional). Pay Bill takes a UTR screenshot, cheque photo or bank advice for **non-cash** payments (optional). Files open inside TallyFlow from the 📎 icon. See [Bill images and payment proofs](#-bill-images-and-payment-proofs).
+* **Cash rules.** One cash payment above ₹10,000 is refused for everyone (no exceptions; several payments of up to ₹10,000 are fine). When a supplier's cash for the day goes above ₹10,000, the user sees an Income Tax s.40A(3) notice and must confirm (recorded in the audit log). **Audit Log ➔ Cash report** lists those supplier-days for the CA, with Excel export. See [Cash rules](#-cash-rules).
 
 ### v2.0.8 (required update)
 * **Duplicate-bill warning.** If the same supplier already has a bill with that number in Tally (paid or not; case and spaces ignored), Add Bill asks: **Change bill number** or **Post anyway**. Bills saved while Tally was offline are checked the same way before posting.
@@ -237,6 +243,57 @@ If Tally cannot be reached, TallyFlow shows the companies it last saw in that Ta
 
 ---
 
+## 📎 Bill Images and Payment Proofs
+
+* **Add Bill:** *Bill image or PDF* (optional) under the amount. **Pay Bill:** *Payment proof* (optional), shown only for UPI, cheque and NEFT/RTGS (not for Cash).
+* **Files:** JPG, PNG or PDF, **up to 10 MB each**, up to 10 per entry. The real content is checked, so a renamed `.exe` is refused. Big phone photos are made smaller automatically; PDFs are kept exactly as uploaded.
+* **Viewing:** the 📎 icon (with the number of files) on **Unpaid Bills**, **Supplier Statements**, **Pending** and the **Audit Log** opens the file inside TallyFlow, with **Download**. From Unpaid Bills you can also **Add file** or **Replace** a file later.
+* **In Tally:** the voucher narration gets a reference such as `[Doc: TF-ATT-1A2B3C4D]`, so a voucher seen in Tally can be matched to its file.
+* **Proof it was not changed:** every file gets a SHA-256 fingerprint, shown under the file and written to the audit log (**File attached / replaced / viewed**).
+* **Never deleted:** a replaced file is kept as a previous version; when a bill is deleted, its files are kept and marked *bill deleted*.
+* **Who can see them:** only users with access to that company, after signing in.
+* **Saved while Tally is offline:** the files are stored at once and the reference is added when the entry is posted.
+
+Files are stored on the TallyFlow PC (not in Tally):
+
+```
+%APPDATA%\TallyFlow\attachments\<Company>\<year>\<month>\BILL_<bill no>_TF-ATT-xxxxxxxx.pdf
+%APPDATA%\TallyFlow\attachments\<Company>\<year>\<month>\PAY_<bill no>_TF-ATT-xxxxxxxx.jpg
+```
+
+Each update backs up new files to `%APPDATA%\TallyFlow\backups\attachments\`. **Settings (⚙️)** shows how many files and MB are stored (administrators).
+
+---
+
+## 💵 Cash Rules
+
+**1. Single cash payment limit (always enforced)**
+* One cash payment **above ₹10,000 is refused for every user, administrators included**, for every supplier. There are no exceptions and no override.
+* Exactly ₹10,000 is allowed, and several payments of up to ₹10,000 are allowed (e.g. ₹10,000 three times on the same day).
+* Applies everywhere: Pay Bill, payments saved while Tally is offline, and editing a waiting payment on **Pending**.
+* Message: *"A single cash payment cannot be more than Rs. 10,000. Pay this amount by UPI / NEFT / cheque, or split it into separate payments."*
+
+**2. Day notice (Income Tax section 40A(3))**
+* Section 40A(3) counts the **total cash paid to one person in one day**: cash above ₹10,000 in a day may be disallowed as an expense, even when each payment is ₹10,000 or less.
+* When a cash payment would take a supplier's cash for that day above ₹10,000, Pay Bill shows **"Cash above the day limit"** with the total (e.g. *₹30,000 = this payment ₹10,000 + ₹20,000 earlier*). The user ticks **"I understand — post in cash anyway"** and clicks **Post in cash**, or **Change the payment**.
+* Each confirmation is written to the audit log (*Cash above day limit (confirmed)*, with the user, supplier, date and total).
+* The day's total counts cash already **in Tally** (any Cash-in-Hand ledger, also entries made in Tally by hand) and cash payments **waiting offline**.
+* On **Pay Bill** with **Cash**, a box always shows the single limit and the cash paid to the supplier on that date so far.
+
+**3. Cash report for your CA (Audit Log ➔ Cash report, administrators)**
+* Lists every supplier paid **more than ₹10,000 in cash on one day** in the chosen period: date, supplier, number of cash payments, total cash, and who confirmed the notice in TallyFlow (*"entered in Tally"* if it was not paid through TallyFlow).
+* Read directly from Tally, so payments entered in Tally by hand are included. **Export Excel** for the CA.
+
+**Settings (administrators: Settings ⚙️ ➔ Cash rules ➔ Change rule)**
+| Setting | Default |
+| :--- | :--- |
+| Single cash payment limit | ₹10,000 (refused above this, no exceptions) |
+| Day notice | On, above ₹10,000 per supplier per day |
+
+Every change is written to the audit log (*Cash rules changed*, with old and new values). The rules apply only to **Cash**; UPI, cheque and NEFT/RTGS are never limited.
+
+---
+
 ## 🏢 Creating a Company from TallyFlow
 
 Tally's XML interface cannot create companies, so **New Company** (on Add Bill) fills Tally's own *Company Creation* screen for you:
@@ -312,7 +369,7 @@ Everything TallyFlow stores is in **`%APPDATA%\TallyFlow`** (`C:\Users\<your Win
 
 | File / folder | What it is |
 | :--- | :--- |
-| `.state\tallyflow_system.db` | Users, audit log, bills/payments saved while Tally was offline |
+| `.state\tallyflow_system.db` | Users, audit log, bills/payments saved while Tally was offline, attachment records, cash rules |
 | `.state\audit_trail.jsonl` | Append-only copy of the audit log |
 | `.state\tally_connection.json` | The Tally TallyFlow is connected to (address, port, install folder) |
 | `.state\tally_snapshot.json` | Last-known companies, ledgers and unpaid bills (used while Tally is offline) |
@@ -320,8 +377,9 @@ Everything TallyFlow stores is in **`%APPDATA%\TallyFlow`** (`C:\Users\<your Win
 | `logs\errors.log` | Details of unexpected errors (search for the *ref* shown on screen) |
 | `logs\app.log` | Start-up messages and server problems |
 | `logs\create_company_*.png` | Picture of the Tally screen when **New Company** failed |
+| `attachments\<company>\<year>\<month>\` | Bill images / PDFs and payment proofs (never deleted by TallyFlow) |
 | `updates\update.log`, `updates\install.log` | Update checks and installer runs |
-| `backups\` | Database backup taken before each update (last 5 kept) |
+| `backups\` | Database backup taken before each update (last 5 kept), and `backups\attachments\` (copy of every attached file) |
 | `data\input\<company>\*.xlsx` | Excel copy of bills and payments, per company |
 
 ---
@@ -422,6 +480,10 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | Desktop icon still shows the old logo | Install v2.0.6 or later (shortcuts then use a separate `TallyFlow.ico`). If an old icon remains, delete that shortcut and use the new one. |
 | TallyFlow starts by itself when Windows starts | Install v2.0.5 or later: it removes the old "start with Windows" shortcut. |
 | Enter does not post the bill | By design: Enter moves through the fields to the **Save / Post** button; press Enter on that button, or press **Ctrl + S**. |
+| Pay Bill says **Cash payment not allowed** | One cash payment cannot be more than ₹10,000 (no exceptions). Pay by UPI / NEFT / cheque, or split it into payments of up to ₹10,000. |
+| Pay Bill says **Cash above the day limit** | The supplier's cash for that day goes above ₹10,000 (Income Tax s.40A(3)). Tick *I understand* and **Post in cash**, or pay by UPI / NEFT / cheque. Your CA can see these days in **Audit Log ➔ Cash report**. |
+| A file is refused when attaching | Only JPG, PNG or PDF up to 10 MB are accepted (checked by content). Save the photo as JPG, or the document as PDF. |
+| The 📎 icon is grey | No file is attached yet. Click it to **Add file** (Unpaid Bills). |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. The GitHub repository must be public. |
 
 ---
@@ -455,8 +517,9 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **165 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **192 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
+* `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
 * `backend/tests/test_bill_edit_delete.py`, `test_duplicate_bill.py`, `test_pending_queue.py`, `test_tally_connection.py`, `tests/test_tally_rpa.py`: edit/delete, duplicate warning, offline queue, Tally connection and Create Company rules.
 
 A normal test run never touches your real setup (enforced in `conftest.py`):
@@ -499,6 +562,8 @@ tallysync/
 │   │   ├── routers/               # API: bills, payments, companies, pending, tally, audit, users...
 │   │   └── services/
 │   │       ├── tally_gateway.py   # Tally access, last-known data, duplicate-bill check
+│   │       ├── cash_limit.py      # Cash rules: single payment limit, day notice, CA cash report
+│   │       ├── attachments.py     # Bill images / payment proofs: checks, storage, fingerprints
 │   │       └── pending_queue.py   # Save-now-post-later queue: order, no double posting
 │   └── tests/                     # API tests
 ├── frontend/                      # React 19 + TypeScript + Tailwind CSS

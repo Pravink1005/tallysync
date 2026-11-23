@@ -5,6 +5,7 @@ import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { PendingEntry } from '../types';
 import { usePendingSummary, usePostPending, useRefreshPending } from '../components/Pending/usePending';
+import { AttachmentButton } from '../components/Attachments/AttachmentViewer';
 
 type Show = 'open' | 'posted' | 'cancelled';
 
@@ -148,7 +149,13 @@ export const PendingPage: React.FC = () => {
                   </td>
                   <td className="px-3 py-2">{e.company}</td>
                   <td className="px-3 py-2">{e.vendor}</td>
-                  <td className="px-3 py-2 font-mono">{e.ref || 'On Account'}</td>
+                  <td className="px-3 py-2 font-mono">
+                    {e.ref || 'On Account'}
+                    <AttachmentButton
+                      count={(e.payload.attachment_ids || []).length}
+                      target={{ company: e.company, ids: e.payload.attachment_ids || [], title: `Files for ${e.tag}` }}
+                    />
+                  </td>
                   <td className="px-3 py-2 whitespace-nowrap">{ddmmyyyy(e.date)}</td>
                   <td className="px-3 py-2 text-right font-bold whitespace-nowrap">{money(e.amount)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">

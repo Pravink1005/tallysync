@@ -24,6 +24,8 @@ import { CreateCompanyModal } from '../components/Modals/CreateCompanyModal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { OfflineNotice } from '../components/Pending/OfflineNotice';
+import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
+import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse } from '../types';
 
@@ -186,6 +188,10 @@ export const AddBillPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { selectedCompany, setSelectedCompany } = useAuth();
   const { error, success } = useToast();
+  // Optional bill image / PDF; uploaded once when the bill is saved (reused if the save is retried)
+  const [billFiles, setBillFiles] = useState<File[]>([]);
+  const uploadedIds = useRef<{ key: string; ids: string[] } | null>(null);
+  const refreshAttachments = useRefreshAttachments();
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -299,8 +305,13 @@ export const AddBillPage: React.FC = () => {
   const createBillMutation = useMutation({
     mutationFn: async (allowDuplicate: boolean = false) => {
       const numAmount = parseFloat(amount);
+      const key = selectedCompany + '|' + billFiles.map((f) => f.name + f.size).join(',');
+      if (billFiles.length && uploadedIds.current?.key !== key) {
+        uploadedIds.current = { key, ids: await uploadFiles(selectedCompany, billFiles) };
+      }
       return api.post('/bills', {
         allow_duplicate: allowDuplicate,
+        attachment_ids: billFiles.length ? uploadedIds.current?.ids ?? [] : [],
         company: selectedCompany,
         vendor: vendor.trim(),
         ref: ref.trim(),
@@ -326,6 +337,9 @@ export const AddBillPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['masters'] });
+      refreshAttachments();
+      setBillFiles([]);
+      uploadedIds.current = null;
       // Reset form
       setVendor('');
       setRef('');
@@ -608,6 +622,15 @@ export const AddBillPage: React.FC = () => {
                   Total amount on the bill.
                 </span>
               </div>
+
+              {/* Bill image / PDF (optional) */}
+              <AttachmentPicker
+                label="Bill image or PDF"
+                hint="JPG, PNG or PDF, up to 10 MB each. Drag files here."
+                files={billFiles}
+                onChange={setBillFiles}
+                disabled={createBillMutation.isPending}
+              />
 
               {/* Submit CTA */}
               <div className="pt-4 border-t border-border flex justify-end">

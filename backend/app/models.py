@@ -71,3 +71,43 @@ class PendingEntry(Base):
     posted_at = Column(DateTime, nullable=True)
     posted_by = Column(String, nullable=True)
     result_message = Column(Text, nullable=True)
+
+
+class AppSetting(Base):
+    """Small JSON settings set by administrators (e.g. the cash limit rule)."""
+
+    __tablename__ = "app_settings"
+
+    key = Column(String, primary_key=True)
+    value = Column(Text, nullable=False)  # JSON
+    updated_at = Column(DateTime, nullable=True)
+    updated_by = Column(String, nullable=True)
+
+
+class Attachment(Base):
+    """A bill image/PDF or payment proof stored in <data dir>/attachments.
+
+    status: unlinked (uploaded, form not saved yet) -> active; replaced (a newer
+    version exists); bill_deleted (its bill was deleted; file kept for audit).
+    Files are never deleted by TallyFlow.
+    """
+
+    __tablename__ = "attachments"
+
+    id = Column(String, primary_key=True)  # TF-ATT-XXXXXXXX
+    company = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=True)  # 'bill' or 'payment'
+    ref = Column(String, nullable=True, index=True)  # bill number (payments: the bill paid)
+    vendor = Column(String, nullable=True)
+    pending_id = Column(String, nullable=True)  # saved while Tally was offline
+    original_name = Column(String, nullable=False)
+    stored_path = Column(String, nullable=False)  # relative to the attachments folder
+    mime = Column(String, nullable=False)
+    size = Column(Integer, nullable=False)
+    sha256 = Column(String, nullable=False)
+    original_sha256 = Column(String, nullable=False)  # before any photo shrinking
+    status = Column(String, nullable=False, default="unlinked", index=True)
+    replaces = Column(String, nullable=True)
+    uploaded_by = Column(String, nullable=False)
+    uploaded_at = Column(DateTime, nullable=False, default=datetime.now)
+    linked_at = Column(DateTime, nullable=True)

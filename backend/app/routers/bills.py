@@ -21,7 +21,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import pending_queue
+from backend.app.services import attachments, pending_queue
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills,
@@ -239,8 +239,11 @@ def create_bill(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Bill #{req.ref} from {req.vendor} is already saved and waiting to be posted (see Pending).",
         )
+    atts = attachments.validate_ids(db, req.attachment_ids, req.company, current_user)
+
     if not is_tally_reachable():
         entry = pending_queue.enqueue(db, "bill", req.model_dump(exclude={"allow_duplicate"}), current_user, "Tally Prime offline")
+        attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user, pending_id=entry.id)
         return {
             "success": True,
             "queued": True,
@@ -284,12 +287,15 @@ def create_bill(
         item_group=req.group or "Fixed Assets",
         username=current_user.username,
         role=current_user.role,
+        extra_narration=attachments.narration_note(atts),
     )
 
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user)
 
-    return {"success": True, "message": msg, "ref": req.ref, "company": req.company}
+    return {"success": True, "message": msg, "ref": req.ref, "company": req.company,
+            "attachments": [a.id for a in atts]}
 
 
 @router.put("/{bill_ref}")
@@ -333,6 +339,7 @@ def delete_bill(
     bill_ref: str,
     req: BillDeleteRequest,
     current_user: User = Depends(require_permission("add_bill")),
+    db: Session = Depends(get_db),
 ) -> dict:
     """Delete an open purchase bill from Tally Prime (Paid-bill protection enforced)."""
     verify_company_scope(req.company, current_user)
@@ -360,4 +367,5 @@ def delete_bill(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
 
+    attachments.mark_bill_deleted(db, req.company, bill_ref)  # files kept for audit
     return {"success": True, "message": msg, "ref": bill_ref}

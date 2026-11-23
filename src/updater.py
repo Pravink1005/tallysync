@@ -226,7 +226,34 @@ def backup_database() -> Optional[Path]:
     for old in sorted(backup_dir.glob("tallyflow_system_v*.db"))[:-5]:
         old.unlink(missing_ok=True)
     logger.info("Database backed up to %s", dest)
+    backup_attachments(backup_dir)
     return dest
+
+
+def backup_attachments(backup_dir: Path) -> int:
+    """Copy bill images / PDFs that are not in the backup yet (files never change, so
+    only new ones are copied). Returns how many files were copied."""
+    import shutil
+    src = get_data_dir() / "attachments"
+    if not src.exists():
+        return 0
+    dst_root = backup_dir / "attachments"
+    copied = 0
+    for f in src.rglob("*"):
+        if not f.is_file():
+            continue
+        target = dst_root / f.relative_to(src)
+        if target.exists() and target.stat().st_size == f.stat().st_size:
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, target)
+            copied += 1
+        except OSError as exc:
+            logger.warning("Could not back up %s: %s", f, exc)
+    if copied:
+        logger.info("Backed up %d new attachment file(s) to %s", copied, dst_root)
+    return copied
 
 
 def apply_update(installer: Path) -> None:

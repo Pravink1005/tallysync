@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, KeyRound, Server, ShieldAlert } from 'lucide-react';
+import { X, KeyRound, Server, ShieldAlert, IndianRupee, Paperclip } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
 import { TallyConnectionStatus } from '../../types';
 import { TallyPicker } from '../Tally/TallyPicker';
+import { CashLimitModal } from './CashLimitModal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -13,7 +14,8 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
-  const { user, updateUserPassword } = useAuth();
+  const { user, updateUserPassword, isAdmin } = useAuth();
+  const [cashOpen, setCashOpen] = useState(false);
   const { success, error } = useToast();
 
   const [oldPassword, setOldPassword] = useState('');
@@ -27,6 +29,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     enabled: isOpen && !!user && !user.must_change_password,
     staleTime: 0,
     retry: false,
+  });
+
+  const adminTools = isOpen && !!user && !user.must_change_password && isAdmin();
+  const { data: usage } = useQuery<{ files: number; bytes: number }>({
+    queryKey: ['attachments-usage'],
+    queryFn: async () => (await api.get('/attachments/usage')).data,
+    enabled: adminTools,
+    staleTime: 0,
   });
 
   if (!isOpen) return null;
@@ -123,6 +133,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               </div>
             )}
           </div>
+
+          {adminTools && (
+            <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-text flex items-center gap-1.5">
+                  <IndianRupee className="w-3.5 h-3.5 text-primary" /> Cash rules (single payment limit, day notice)
+                </div>
+                <button type="button" onClick={() => setCashOpen(true)}
+                  className="px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface">
+                  Change rule
+                </button>
+              </div>
+              <div className="text-2xs text-text-muted flex items-center gap-1.5">
+                <Paperclip className="w-3 h-3" /> Attached bills &amp; proofs:{' '}
+                {usage ? `${usage.files} files, ${(usage.bytes / 1048576).toFixed(1)} MB` : '...'}
+              </div>
+            </div>
+          )}
+          {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
 
           {/* Change Password Form */}
           <form onSubmit={handleSubmit} className="space-y-3 pt-1">

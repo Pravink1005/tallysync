@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { BillAttachments } from '../components/Attachments/BillAttachments';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Clock,
@@ -353,6 +354,9 @@ export const UnpaidBillsPage: React.FC = () => {
                             Edit in Pending
                           </Link>
                         )}
+
+                        {/* Attached bill image / PDF */}
+                        <BillAttachments company={b.company} billRef={b.ref} vendor={b.vendor} allowAdd={hasPermission('add_bill')} />
 
                         {/* Edit Button */}
                         {hasPermission('add_bill') && !b.pending && (

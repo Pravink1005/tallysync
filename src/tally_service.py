@@ -333,6 +333,59 @@ def voucher_with_tag_exists(
     return any(needle in (v.findtext("NARRATION") or "") for v in root.iter("VOUCHER"))
 
 
+def get_cash_payments(
+    company: str,
+    date_from: str,
+    date_to: str,
+    cash_ledgers: set,
+    host: str | None = None,
+    port: int | None = None,
+) -> list[dict]:
+    """Cash paid out per party: one row per (voucher, party) where a cash ledger is
+    credited and the party is debited. Dates as YYYYMMDD. Raises ConnectionError
+    if Tally cannot be asked.
+
+    Tally XML signs: debit amounts are negative, credit amounts positive.
+    """
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is not reachable")
+    query = (
+        '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>'
+        '<ID>TFCashPayments</ID></HEADER><BODY><DESC><STATICVARIABLES>'
+        f'<SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">{date_from}</SVFROMDATE><SVTODATE TYPE="Date">{date_to}</SVTODATE>'
+        '</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="TFCashPayments"><TYPE>Voucher</TYPE>'
+        '<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        '</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+    raw = send_tally_xml(query, host, port)
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ConnectionError(f"Unreadable reply from Tally Prime: {exc}") from exc
+    cash = {c.strip().lower() for c in cash_ledgers}
+    out = []
+    for v in root.iter("VOUCHER"):
+        entries = []
+        for e in v.findall(".//ALLLEDGERENTRIES.LIST"):
+            name = (e.findtext("LEDGERNAME") or "").strip()
+            try:
+                amt = float(Decimal(e.findtext("AMOUNT") or "0"))
+            except (InvalidOperation, ValueError):
+                amt = 0.0
+            if name:
+                entries.append((name, amt))
+        if not any(n.lower() in cash and a > 0 for n, a in entries):
+            continue  # no cash going out
+        date = to_tally_date(v.findtext("DATE") or "") or ""
+        for name, amt in entries:
+            if name.lower() not in cash and amt < 0:
+                out.append({"date": date, "party": name, "amount": round(-amt, 2),
+                            "voucher_no": v.findtext("VOUCHERNUMBER") or "",
+                            "type": v.findtext("VOUCHERTYPENAME") or ""})
+    return out
+
+
 def get_open_companies(host: str | None = None, port: int | None = None) -> list[str]:
     """Companies currently open in Tally Prime.
 
@@ -785,6 +838,7 @@ def post_single_bill(
     host: str | None = None,
     port: int | None = None,
     narration_tag: str = "",
+    extra_narration: str = "",
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
 
@@ -845,6 +899,8 @@ def post_single_bill(
 
     ref_id = hashlib.sha256(f"{tally_date}|{vendor_name}|{item_name}|{dec_amount}|{invoice_no}".encode("utf-8")).hexdigest()[:12].upper()
     vch_narration = narration.strip() or f"Bill from {vendor_name} for {item_name} [Inv: {invoice_no or 'N/A'}] [Ref: {ref_id}]"
+    if extra_narration:
+        vch_narration += f" {extra_narration.strip()}"
     if narration_tag:
         vch_narration += f" [{narration_tag}]"
     ET.SubElement(voucher, "NARRATION").text = vch_narration
@@ -955,6 +1011,7 @@ def post_single_payment(
     host: str | None = None,
     port: int | None = None,
     narration_tag: str = "",
+    extra_narration: str = "",
 ) -> dict:
     """Post a Payment Voucher in Tally Prime supporting Cheque, Cash, GPay, and Net Banking.
 
@@ -1082,6 +1139,8 @@ def post_single_payment(
             parts.append(f"[Auth: {authorised_person}]")
         final_narration = " ".join(parts)
 
+    if extra_narration:
+        final_narration += f" {extra_narration.strip()}"
     if narration_tag:
         final_narration += f" [{narration_tag}]"
     ET.SubElement(voucher, "NARRATION").text = final_narration
@@ -1563,6 +1622,7 @@ def get_vendor_statement(
                     "type": v_type,
                     "voucher_no": v_num or "N/A",
                     "ref": v_ref,
+                    "ledgers": [(e.findtext("LEDGERNAME") or "").strip() for e in v.findall(".//ALLLEDGERENTRIES.LIST")],
                     "narration": v_narr,
                     "item": other_item or "Goods/Services",
                     "bill_amount": float(bill_amt),

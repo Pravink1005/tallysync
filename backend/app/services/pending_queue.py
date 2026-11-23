@@ -241,6 +241,8 @@ def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
     """Send one entry to Tally using the normal bill/payment path."""
     p = payload_of(entry)
     tag = tag_of(entry)
+    ids = p.get("attachment_ids") or []
+    doc_note = f"[Doc: {', '.join(ids)}]" if ids else ""
     if entry.kind == "bill":
         try:
             existing = tally_gateway.find_existing_bill(entry.company, p["vendor"], p["ref"])
@@ -260,6 +262,7 @@ def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
             username=entry.created_by,
             role=entry.created_role,
             narration_tag=tag,
+            extra_narration=doc_note,
         )
     mode = p["payment_mode"]
     ok, msg, _meta = tally_gateway.create_payment_transaction(
@@ -276,6 +279,7 @@ def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
         instrument_date=p.get("instrument_date"),
         debit_group=p.get("debit_group") or "Sundry Creditors",
         narration_tag=tag,
+        extra_narration=doc_note,
     )
     return ok, msg
 

@@ -34,7 +34,7 @@ api.interceptors.response.use(
       const status = error.response.status;
       const raw: any = error.response.data?.detail;
       // Structured errors that a screen handles itself (e.g. duplicate bill: "post anyway?")
-      if (raw && typeof raw === 'object' && raw.code === 'duplicate_bill') {
+      if (raw && typeof raw === 'object' && (raw.code === 'duplicate_bill' || raw.code === 'cash_limit')) {
         return Promise.reject(error);
       }
       const detail = (raw && typeof raw === 'object' ? raw.message : raw) || error.message || 'An unexpected error occurred';
