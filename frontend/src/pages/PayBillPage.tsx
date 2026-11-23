@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { OfflineNotice } from '../components/Pending/OfflineNotice';
 import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
+import { VoucherInfo } from '../components/Vouchers/VoucherInfo';
 import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
@@ -113,6 +114,9 @@ export const PayBillPage: React.FC = () => {
     advanceAmount: number;
     company: string;
     voucherNo?: string;
+    vchType?: string | null;
+    tallyId?: string | null;
+    folder?: string | null;
     queued?: boolean;
     message?: string;
   } | null>(null);
@@ -360,6 +364,9 @@ export const PayBillPage: React.FC = () => {
         advanceAmount: data.smart_split?.advance_amount ?? 0,
         company: selectedCompany,
         voucherNo: data.voucher_no,
+        vchType: data.vch_type,
+        tallyId: data.tally_id,
+        folder: data.folder,
         queued: !!data.queued,
         message: data.message,
       });
@@ -628,7 +635,7 @@ export const PayBillPage: React.FC = () => {
                   {matchedBill ? (
                     <span className="text-success flex items-center gap-1 font-semibold">
                       <Check className="w-3.5 h-3.5" />
-                      Matched Unpaid Bill #{matchedBill.ref} in {matchedBill.company} (Pending Due: ₹
+                      Matched Unpaid Bill #{matchedBill.ref}{matchedBill.voucher_no ? ` (Tally Vch ${matchedBill.voucher_no})` : ''} in {matchedBill.company} (Pending Due: ₹
                       {matchedBill.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })})
                     </span>
                   ) : selectedBillRef ? (
@@ -691,6 +698,7 @@ export const PayBillPage: React.FC = () => {
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-mono font-bold text-text">#{b.ref}</span>
+                                {b.voucher_no && <span className="ml-1.5 text-3xs text-text-muted font-mono">Vch {b.voucher_no}</span>}
                                 {b.pending && (
                                   <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-3xs font-bold" title="Saved while Tally was offline">
                                     Not in Tally yet
@@ -1460,6 +1468,12 @@ export const PayBillPage: React.FC = () => {
                         <span className="font-mono">#{b.ref}</span>
                         <span>&bull;</span>
                         <span>{b.item}</span>
+                        {b.voucher_no && (
+                          <>
+                            <span>&bull;</span>
+                            <span className="font-mono">Vch {b.voucher_no}</span>
+                          </>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -1608,6 +1622,7 @@ export const PayBillPage: React.FC = () => {
                 <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-primary">{paymentResult.company}</span>
               </div>
+              <VoucherInfo vchType={paymentResult.vchType} vchNo={paymentResult.voucherNo} tallyId={paymentResult.tallyId} folder={paymentResult.folder} />
               <div className="flex justify-between">
                 <span className="text-text-muted">Supplier:</span>
                 <span className="font-bold text-text">{paymentResult.vendor}</span>

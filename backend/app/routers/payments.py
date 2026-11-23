@@ -10,7 +10,7 @@ from backend.app.db import get_db
 from backend.app.models import User
 from backend.app.schemas import PaymentRequest, PaymentResponse, SmartSplitInfo
 from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
-from backend.app.services import attachments, cash_limit, pending_queue
+from backend.app.services import attachments, cash_limit, pending_queue, voucher_folders
 from backend.app.services.tally_gateway import create_payment_transaction, is_tally_reachable
 
 router = APIRouter(prefix="/api/payments", tags=["Payments"])
@@ -93,8 +93,9 @@ def record_payment(
 
     # 2. Cash rules: one cash payment above the limit is refused (no exceptions);
     #    the day's cash to a supplier above the day limit needs the user's confirmation.
+    notice = {"notice_confirmed": False}
     if pmode == "Cash":
-        cash_limit.check_payment(
+        notice = cash_limit.check_payment(
             db, company=req.company, supplier=req.vendor, date=req.payment_date, amount=req.amount,
             user=current_user, confirm_day_notice=req.confirm_over_limit,
         )
@@ -113,6 +114,9 @@ def record_payment(
         entry = pending_queue.enqueue(db, "payment", req.model_dump(), current_user, reason)
         attachments.link(db, atts, kind="payment", ref=link_ref, vendor=req.vendor, user=current_user,
                          pending_id=entry.id)
+        voucher_folders.record(db, tag=pending_queue.tag_of(entry), company=req.company, kind="payment",
+                               details=payment_details(req.model_dump(), notice.get("notice_confirmed")),
+                               user=current_user, atts=atts, posted=False, pending_id=entry.id)
         why = ("Tally Prime is offline" if reason == "Tally Prime offline"
                else f"Bill #{req.ref} is not in Tally yet")
         return PaymentResponse(
@@ -124,7 +128,9 @@ def record_payment(
         )
 
     # 4. Execute Payment via Tally Gateway
+    tag = voucher_folders.new_tag()
     success, msg, split_meta = create_payment_transaction(
+        narration_tag=tag,
         company=req.company,
         ref=req.ref,
         vendor=req.vendor,
@@ -143,6 +149,9 @@ def record_payment(
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     attachments.link(db, atts, kind="payment", ref=link_ref, vendor=req.vendor, user=current_user)
+    details = payment_details(req.model_dump(), notice.get("notice_confirmed"), split_meta)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="payment", details=details,
+                                 user=current_user, atts=atts)
 
     smart_split = SmartSplitInfo(
         bill_amount_cleared=float(split_meta.get("bill_amount_cleared", req.amount)),
@@ -153,6 +162,26 @@ def record_payment(
     return PaymentResponse(
         success=True,
         message=msg,
-        voucher_no=split_meta.get("voucher_no"),
+        voucher_no=rec.vch_no,
+        vch_type=rec.vch_type,
+        folder=voucher_folders.to_dict(rec)["full_path"],
+        tally_id=tag,
         smart_split=smart_split,
     )
+
+
+def payment_details(p: dict, notice_confirmed: bool = False, split_meta: dict | None = None) -> dict:
+    """What goes into payment_details.pdf."""
+    split_meta = split_meta or {}
+    cash = p.get("payment_mode") == "Cash"
+    return {
+        "company": p.get("company"), "date": p.get("payment_date"), "vendor": p.get("vendor"),
+        "ref": p.get("ref") or "On Account", "mode": p.get("payment_mode"),
+        "account": "Cash" if cash else p.get("bank_account"),
+        "instrument_ref": None if cash else p.get("instrument_ref"),
+        "instrument_date": p.get("instrument_date") if p.get("payment_mode") == "Bank Cheque" else None,
+        "amount": float(p.get("amount") or 0),
+        "cleared": split_meta.get("bill_cleared_amount", split_meta.get("bill_amount_cleared")),
+        "advance": split_meta.get("advance_amount"),
+        "cash_notice": "Confirmed by the user (cash above the day limit)" if notice_confirmed else None,
+    }

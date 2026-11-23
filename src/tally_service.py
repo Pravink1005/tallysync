@@ -293,18 +293,19 @@ def to_tally_date(date_str: str) -> str | None:
     return f"{clean[4:]}{clean[2:4]}{clean[:2]}"
 
 
-def voucher_with_tag_exists(
+def find_voucher_by_tag(
     company: str,
     date_str: str,
     narration_tag: str,
     host: str | None = None,
     port: int | None = None,
-) -> bool:
-    """True if a voucher whose narration contains `[narration_tag]` is in Tally.
+) -> dict | None:
+    """The voucher whose narration contains `[narration_tag]`, as Tally has it now:
+    {"voucher_no", "type", "date"} (date YYYYMMDD), or None if there is none.
 
-    Looks at vouchers from the month before to the month after `date_str`
-    (Tally EDU may move a voucher to another day of the month). Raises
-    ConnectionError if Tally cannot be asked, so callers never assume "not there".
+    Looks from the month before to the month after `date_str` (Tally EDU may
+    move a voucher to another day of the month). Raises ConnectionError if
+    Tally cannot be asked, so callers never assume "not there".
     """
     if not check_tally_online(host, port):
         raise ConnectionError("Tally Prime is not reachable")
@@ -312,15 +313,13 @@ def voucher_with_tag_exists(
     year, month = int(d[:4]), int(d[4:6])
     start_y, start_m = (year - 1, 12) if month == 1 else (year, month - 1)
     end_y, end_m = (year + 1, 1) if month == 12 else (year, month + 1)
-    from_date = f"{start_y:04d}{start_m:02d}01"
-    to_date = f"{end_y:04d}{end_m:02d}31"
     query = (
         '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>'
         '<ID>TFTaggedVouchers</ID></HEADER><BODY><DESC><STATICVARIABLES>'
         f'<SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
-        f'<SVFROMDATE TYPE="Date">{from_date}</SVFROMDATE><SVTODATE TYPE="Date">{to_date}</SVTODATE>'
+        f'<SVFROMDATE TYPE="Date">{start_y:04d}{start_m:02d}01</SVFROMDATE><SVTODATE TYPE="Date">{end_y:04d}{end_m:02d}31</SVTODATE>'
         '</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="TFTaggedVouchers"><TYPE>Voucher</TYPE>'
-        '<FETCH>Narration</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+        '<FETCH>Narration,VoucherNumber,VoucherTypeName,Date</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
     raw = send_tally_xml(query, host, port)
     if "<LINEERROR>" in raw and "<VOUCHER" not in raw:
@@ -330,7 +329,26 @@ def voucher_with_tag_exists(
     except ET.ParseError as exc:
         raise ConnectionError(f"Unreadable reply from Tally Prime: {exc}") from exc
     needle = f"[{narration_tag}]"
-    return any(needle in (v.findtext("NARRATION") or "") for v in root.iter("VOUCHER"))
+    for v in root.iter("VOUCHER"):
+        if needle in (v.findtext("NARRATION") or ""):
+            return {
+                "voucher_no": (v.findtext("VOUCHERNUMBER") or "").strip(),
+                "type": (v.findtext("VOUCHERTYPENAME") or v.get("VCHTYPE") or "").strip(),
+                "date": to_tally_date(v.findtext("DATE") or "") or d,
+            }
+    return None
+
+
+def voucher_with_tag_exists(
+    company: str,
+    date_str: str,
+    narration_tag: str,
+    host: str | None = None,
+    port: int | None = None,
+) -> bool:
+    """True if a voucher whose narration contains `[narration_tag]` is in Tally
+    (raises ConnectionError if Tally cannot be asked)."""
+    return find_voucher_by_tag(company, date_str, narration_tag, host, port) is not None
 
 
 def get_cash_payments(
@@ -1411,6 +1429,7 @@ def update_bill_record(
     new_bill_ref: str = None,
     host: str | None = None,
     port: int | None = None,
+    narration_tag: str = "",
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1481,7 +1500,8 @@ def update_bill_record(
         invoice_no=ref_to_use,
         narration=f"Bill from {new_vendor} for {new_item} [Inv: {ref_to_use}]",
         host=host,
-        port=port
+        port=port,
+        narration_tag=narration_tag,
     )
 
     snap_file = get_state_dir() / "tally_snapshot.json"

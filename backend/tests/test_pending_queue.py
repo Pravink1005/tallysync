@@ -237,7 +237,8 @@ def test_edit_is_validated(client, superadmin_headers, tally):
     assert res.status_code == 422
 
 
-def test_users_only_see_their_own_entries(client, superadmin_headers, customer_a_headers, tally):
+def test_users_only_see_their_own_entries(client, superadmin_headers, customer_a_headers, tally, TestingSessionLocal):
+    _grant_pending(TestingSessionLocal, "qa_customer_a")
     client.post("/api/bills", json=BILL, headers=superadmin_headers)
     own = {**BILL, "company": "QA_Company_A", "ref": "A-1"}
     assert client.post("/api/bills", json=own, headers=customer_a_headers).status_code == 201
@@ -317,3 +318,43 @@ def test_saved_bill_already_entered_in_tally_meanwhile_is_not_posted(client, sup
     assert body["posted"] == 0 and body["failed"] == 1
     assert "already in Tally" in body["results"][0]["error"]
     assert tally.posted == []
+
+
+def _grant_pending(TestingSessionLocal, username):
+    from backend.app.models import User as _U
+    with TestingSessionLocal() as db:
+        u = db.query(_U).filter(_U.username == username).first()
+        perms = [p for p in (u.permissions or "").split(",") if p]
+        if "pending" not in perms:
+            u.permissions = ",".join(perms + ["pending"])
+            db.commit()
+
+
+def test_pending_screen_needs_the_pending_permission(client, customer_a_headers, tally, TestingSessionLocal):
+    from backend.app.models import User as _U
+    with TestingSessionLocal() as db:
+        u = db.query(_U).filter(_U.username == "qa_customer_a").first()
+        u.permissions = ",".join(p for p in (u.permissions or "").split(",") if p and p != "pending")
+        db.commit()
+    assert client.get("/api/pending", headers=customer_a_headers).status_code == 403
+    assert client.get("/api/pending/summary", headers=customer_a_headers).status_code == 403
+    # saving while Tally is offline still works without it
+    own = {**BILL, "company": "QA_Company_A", "ref": "A-9"}
+    assert client.post("/api/bills", json=own, headers=customer_a_headers).json()["queued"]
+
+
+def test_pending_permission_granted_once_to_users_who_add_or_pay(TestingSessionLocal):
+    from backend.app.main import _grant_pending_permission_once
+    from backend.app.models import AppSetting, User as _U
+    with TestingSessionLocal() as db:
+        db.query(AppSetting).filter(AppSetting.key == "perm_pending_granted").delete()
+        u = db.query(_U).filter(_U.username == "qa_customer_b").first()
+        u.permissions = "pay_bill"
+        db.commit()
+        _grant_pending_permission_once(db)
+        assert db.query(_U).filter(_U.username == "qa_customer_b").first().permissions == "pay_bill,pending"
+        u = db.query(_U).filter(_U.username == "qa_customer_b").first()
+        u.permissions = "pay_bill"
+        db.commit()
+        _grant_pending_permission_once(db)  # only once
+        assert db.query(_U).filter(_U.username == "qa_customer_b").first().permissions == "pay_bill"

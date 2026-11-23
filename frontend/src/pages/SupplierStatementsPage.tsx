@@ -555,8 +555,12 @@ export const SupplierStatementsPage: React.FC = () => {
                               <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                               <span>2. Payment Settlement ({inv.payments.length} {inv.payments.length === 1 ? 'Voucher' : 'Vouchers'})</span>
                             </span>
-                            <span className="font-mono text-emerald-400 font-bold">
-                              Total: -{formatINR(inv.paid_amount)}
+                            <span className="flex items-center gap-1.5">
+                              <BillAttachments company={filterCompany} billRef={inv.bill_ref || inv.voucher_no}
+                                kind="payment" vendor={effectiveVendor} allowAdd={hasPermission('pay_bill')} />
+                              <span className="font-mono text-emerald-400 font-bold">
+                                Total: -{formatINR(inv.paid_amount)}
+                              </span>
                             </span>
                           </div>
 
@@ -599,6 +603,15 @@ export const SupplierStatementsPage: React.FC = () => {
                               );
                             })}
                           </div>
+                          {inv.balance_amount > 0.01 && hasPermission('pay_bill') && (
+                            <button
+                              type="button"
+                              onClick={() => handleSettleNow(inv)}
+                              className="w-full mt-1 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-hover text-white rounded-md text-2xs font-bold"
+                            >
+                              <span>Pay balance {formatINR(inv.balance_amount)}</span>
+                            </button>
+                          )}
                         </>
                       ) : (
                         <div className="py-1">

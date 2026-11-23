@@ -161,6 +161,7 @@ class BillItem(BaseModel):
     created_at: Optional[str] = None
     time: Optional[str] = None
     pending: bool = False  # saved while Tally was offline, not in Tally yet
+    voucher_no: Optional[str] = None  # Tally Vch No. of the bill
 
 
 class PagedBillsResponse(BaseModel):
@@ -230,6 +231,9 @@ class PaymentResponse(BaseModel):
     smart_split: SmartSplitInfo
     queued: bool = False  # saved while Tally was offline; posted later
     pending_id: Optional[str] = None
+    vch_type: Optional[str] = None  # as in Tally (voucher_no is Tally's Vch No.)
+    folder: Optional[str] = None    # <data dir>/vouchers/... folder of this payment
+    tally_id: Optional[str] = None  # TF-xxxxxxxx in the Tally narration
 
 
 # ==============================================================================

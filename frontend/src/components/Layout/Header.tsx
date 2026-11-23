@@ -25,6 +25,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       return [];
     },
     staleTime: 10000,
+    // a company opened or created in Tally shows up in every company list within ~15 s
+    refetchInterval: 15000,
   });
 
   // Poll health status every 10 seconds

@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.9%20Universal%20Windows-blue" alt="Release v2.0.9" />
+  <img src="https://img.shields.io/badge/Release-v2.0.10%20Universal%20Windows-blue" alt="Release v2.0.10" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
   <img src="https://img.shields.io/badge/Tally%20Prime-XML%20Server%20(port%209000)-green" alt="Tally Prime XML server" />
   <img src="https://img.shields.io/badge/Security-JWT%20%2B%20PBKDF2%20%2B%20Roles-blueviolet" alt="Security & roles" />
   <img src="https://img.shields.io/badge/MCA%20Rule%203(1)-Audit%20Log-orange" alt="MCA Rule 3(1)" />
-  <img src="https://img.shields.io/badge/Tests-192%20Python%20%2B%2040%20frontend%20passing-brightgreen" alt="Tests passing" />
+  <img src="https://img.shields.io/badge/Tests-202%20Python%20%2B%2040%20frontend%20passing-brightgreen" alt="Tests passing" />
 </p>
 
 ---
@@ -69,6 +69,14 @@ flowchart TD
 ---
 
 ## ✨ What's New
+
+### v2.0.10
+* **Tally voucher numbers in TallyFlow.** After posting, TallyFlow reads the real **Vch No.** from Tally and shows it in the success message (e.g. *Tally Vch No.: Payment 12*), in Pay Bill's bill list and *Matched Unpaid Bill* line, and on Unpaid Bills. Find the same entry in Tally's Day Book by that number.
+* **One folder per voucher.** Every bill and payment gets a folder **Company → Date → VoucherType_Vch-No** (e.g. `PK\2026-11-23\Payment_Vch-12`) with a one-page **details PDF** and the attached invoice / payment proof. **Open folder** opens it in Windows Explorer. See [Voucher folders](#-voucher-folders-tally-vch-no).
+* **Downloads work in the desktop app.** *PDF* and *Excel* on the Audit Log (and the Cash report, files in the viewer) now open Windows' **Save As** window. Before, the desktop window silently dropped them.
+* **Supplier Statements: part payments and proofs.** A part payment is now shown under its own bill (it was sometimes shown under a bill with a similar number, e.g. `QV-3` vs `QV-33585`). The *Payment Settlement* box has a 📎 to view or add the payment proof, and a part-paid bill has a **Pay balance ₹…** button that opens Pay Bill with the bill and the balance filled in.
+* **New permission: Pending.** **Users → Feature Access Permissions** now has **Pending (saved while Tally offline)**. Without it a user does not see the Pending tab. On the first start of v2.0.10 it is given once to every user who can add or pay bills, so nobody loses access; after that administrators decide.
+* **New companies appear by themselves.** The company list is re-read from Tally every ~15 seconds, so a company you create or open in Tally appears in TallyFlow without refreshing (it must be open in Tally).
 
 ### v2.0.9
 * **Attach the bill and the payment proof.** Add Bill takes the supplier's invoice (JPG, PNG or PDF, up to 10 MB each, optional). Pay Bill takes a UTR screenshot, cheque photo or bank advice for **non-cash** payments (optional). Files open inside TallyFlow from the 📎 icon. See [Bill images and payment proofs](#-bill-images-and-payment-proofs).
@@ -294,6 +302,45 @@ Every change is written to the audit log (*Cash rules changed*, with old and new
 
 ---
 
+## 🗂️ Voucher Folders (Tally Vch No.)
+
+Every bill and payment posted through TallyFlow gets its own folder named after Tally's voucher number:
+
+```
+%APPDATA%\TallyFlow\vouchers\
+   └── <Company>\
+        └── 2026-11-23\
+             ├── Payment_Vch-12\
+             │     ├── payment_details.pdf    supplier, bill paid, method, bank, UTR / cheque, amount, cleared / advance, user, time
+             │     ├── UTR_screenshot_TF-ATT-....png   (the proof you attached, if any)
+             │     └── tallyflow.json
+             └── Journal_Vch-1\
+                   ├── bill_details.pdf       supplier, bill no., item, group, amount, user, time
+                   ├── invoice_TF-ATT-....pdf (the bill you attached, if any)
+                   └── tallyflow.json
+```
+
+**How the number is found:** every voucher TallyFlow posts carries a tag such as `[TF-1A2B3C4D]` in its Tally narration. Right after posting, TallyFlow asks Tally for the voucher with that tag and reads its **type, Vch No. and date** as Tally has them.
+
+**Where you see it**
+* **Add Bill / Pay Bill** success message: *Tally Vch No.: Journal 4* / *Payment 3*, with the folder path and **Open folder**.
+* **Pay Bill:** each bill in the list (*#6489 · Vch 1 · Blue Star*), the *Unpaid bills* card and the *Matched Unpaid Bill* line.
+* **Unpaid Bills:** under the bill number. These numbers come straight from Tally, so they are always current.
+
+**Special cases**
+| Situation | Folder |
+| :--- | :--- |
+| Saved while Tally is offline | `Pending_TF-xxxxxxxx`, renamed to `<Type>_Vch-<No>` when it is posted |
+| Vch No. could not be read | `Unnumbered_TF-xxxxxxxx` (fixed by **Refresh Vch numbers**) |
+| Bill edited | Tally re-posts it (it may get a new number); the folder is renamed and the PDF updated |
+| Bill deleted | Folder kept, renamed `... (deleted)` |
+| Files added later (📎 Add / Replace) | Copied into the voucher's folder too |
+| Tally renumbered vouchers (e.g. after deleting one with automatic numbering) | **Settings ⚙️ → Refresh Vch numbers** (administrators) re-reads the numbers and renames changed folders; each rename is in the audit log (*Tally voucher renumbered*) |
+
+The `tallyflow.json` file in each folder keeps the TallyFlow id, so the link to Tally is never lost, even if numbers change. Nothing in these folders is ever deleted by TallyFlow.
+
+---
+
 ## 🏢 Creating a Company from TallyFlow
 
 Tally's XML interface cannot create companies, so **New Company** (on Add Bill) fills Tally's own *Company Creation* screen for you:
@@ -346,7 +393,7 @@ TallyFlow talks to Tally Prime on your PC or office network, so **an internet ou
 | Checks skipped offline | The same checks as online apply when saving and editing (amount, UTR / cheque number, bank, required fields). |
 | Who did what | The audit log records **Saved (Tally offline)**, **Saved entry edited / deleted / posted / failed**, plus the normal *Bill created* / *Payment posted* entries. |
 
-Users see the entries they saved; administrators see everyone's.
+Users see the entries they saved; administrators see everyone's. The Pending tab needs the **Pending** permission (Users → Feature Access Permissions).
 
 ---
 
@@ -378,6 +425,7 @@ Everything TallyFlow stores is in **`%APPDATA%\TallyFlow`** (`C:\Users\<your Win
 | `logs\app.log` | Start-up messages and server problems |
 | `logs\create_company_*.png` | Picture of the Tally screen when **New Company** failed |
 | `attachments\<company>\<year>\<month>\` | Bill images / PDFs and payment proofs (never deleted by TallyFlow) |
+| `vouchers\<company>\<YYYY-MM-DD>\<Type>_Vch-<No>\` | One folder per bill / payment: details PDF, attached files, `tallyflow.json` |
 | `updates\update.log`, `updates\install.log` | Update checks and installer runs |
 | `backups\` | Database backup taken before each update (last 5 kept), and `backups\attachments\` (copy of every attached file) |
 | `data\input\<company>\*.xlsx` | Excel copy of bills and payments, per company |
@@ -483,7 +531,13 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | Pay Bill says **Cash payment not allowed** | One cash payment cannot be more than ₹10,000 (no exceptions). Pay by UPI / NEFT / cheque, or split it into payments of up to ₹10,000. |
 | Pay Bill says **Cash above the day limit** | The supplier's cash for that day goes above ₹10,000 (Income Tax s.40A(3)). Tick *I understand* and **Post in cash**, or pay by UPI / NEFT / cheque. Your CA can see these days in **Audit Log ➔ Cash report**. |
 | A file is refused when attaching | Only JPG, PNG or PDF up to 10 MB are accepted (checked by content). Save the photo as JPG, or the document as PDF. |
+| **PDF** / **Excel** download does nothing in the desktop app | Install v2.0.10 or later: downloads now open the **Save As** window. |
+| A user does not see the **Pending** tab | Give them **Pending** under **Users → Feature Access Permissions**. |
+| A company created in Tally is not in the list | Open that company in Tally Prime; TallyFlow picks it up within about 15 seconds. |
 | The 📎 icon is grey | No file is attached yet. Click it to **Add file** (Unpaid Bills). |
+| A voucher folder is named `Unnumbered_TF-...` or the message says *Vch No. not read yet* | TallyFlow could not read the number from Tally right after posting. Open **Settings ⚙️ → Refresh Vch numbers** (administrators). |
+| Folder Vch No. differs from Tally's Day Book | Tally renumbered vouchers (automatic numbering after a delete / insert). Click **Settings ⚙️ → Refresh Vch numbers**. |
+| **Open folder** does nothing | The folder opens on the PC where TallyFlow runs. Check `%APPDATA%\TallyFlow\vouchers\` there. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. The GitHub repository must be public. |
 
 ---
@@ -517,8 +571,9 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **192 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **205 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
+* `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
 * `backend/tests/test_bill_edit_delete.py`, `test_duplicate_bill.py`, `test_pending_queue.py`, `test_tally_connection.py`, `tests/test_tally_rpa.py`: edit/delete, duplicate warning, offline queue, Tally connection and Create Company rules.
 
@@ -546,6 +601,8 @@ python production_smoke_test.py
 ```
 Checks SPA delivery, health, sign-in, company masters, paginated bills and user management on a running TallyFlow server.
 
+**Checked for v2.0.10 against a real TallyPrime EDU (test company):** bill → Journal Vch 1, UPI payment → Payment Vch 1, cash advance → Payment Vch 2, folders and details PDFs match Tally's Day Book exactly; delete and refresh behave as described. Also: a part payment shows under its own bill with its 📎 proof and **Pay balance ₹600**, the *Pending* permission is listed under Users, and the company list refreshes on its own.
+
 **Checked for v2.0.8 against a real TallyPrime EDU (in a test company):** sign-in, add bill, duplicate warning, unpaid list, edit, delete, pay bill, supplier statement, audit log with PDF and Excel export, Pending, Settings, Users, theme, keyboard shortcuts, sign-out and New Company: all passed, with no server errors.
 
 ---
@@ -564,6 +621,7 @@ tallysync/
 │   │       ├── tally_gateway.py   # Tally access, last-known data, duplicate-bill check
 │   │       ├── cash_limit.py      # Cash rules: single payment limit, day notice, CA cash report
 │   │       ├── attachments.py     # Bill images / payment proofs: checks, storage, fingerprints
+│   │       ├── voucher_folders.py # Company/Date/Type_Vch-No folders, details PDF, Vch No. refresh
 │   │       └── pending_queue.py   # Save-now-post-later queue: order, no double posting
 │   └── tests/                     # API tests
 ├── frontend/                      # React 19 + TypeScript + Tailwind CSS

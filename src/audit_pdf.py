@@ -117,6 +117,7 @@ ACTIVITY_LABELS = {
     "OFFLINE_POST_FAILED": "Saved entry failed",
     "CASH_LIMIT_CHANGED": "Cash rules changed",
     "CASH_DAY_NOTICE_CONFIRMED": "Cash above day limit (confirmed)",
+    "VOUCHER_RENUMBERED": "Tally voucher renumbered",
     "ATTACHMENT_ADDED": "File attached",
     "ATTACHMENT_REPLACED": "File replaced",
     "ATTACHMENT_VIEWED": "File viewed",

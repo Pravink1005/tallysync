@@ -340,6 +340,22 @@ def _mark_posted(db: Session, entry: PendingEntry, actor: User, msg: str) -> Non
     entry.posted_at = datetime.now()
     entry.posted_by = actor.username
     db.commit()
+    try:  # voucher folder: Pending_TF-... becomes <Type>_Vch-<No> now that Tally has it
+        from backend.app.models import Attachment
+        from backend.app.services import voucher_folders
+        p = payload_of(entry)
+        if entry.kind == "bill":
+            details = {"company": entry.company, "date": p.get("date"), "vendor": p.get("vendor"), "ref": p.get("ref"),
+                       "item": p.get("item"), "group": p.get("group"), "amount": float(p.get("amount") or 0)}
+        else:
+            from backend.app.routers.payments import payment_details
+            details = payment_details(p, bool(p.get("confirm_over_limit")))
+        atts = db.query(Attachment).filter(Attachment.pending_id == entry.id).all()
+        creator = User(username=entry.created_by, role=entry.created_role)
+        voucher_folders.record(db, tag=tag_of(entry), company=entry.company, kind=entry.kind, details=details,
+                               user=creator, atts=atts, posted=True, pending_id=entry.id)
+    except Exception:
+        pass  # the posting itself succeeded; the folder can be refreshed later
     saved_at = entry.created_at.strftime("%d-%m-%Y %H:%M") if entry.created_at else "?"
     _audit(actor.username, actor.role, "OFFLINE_POSTED", entry,
            f"Posted to Tally (saved offline by {entry.created_by} at {saved_at}): "

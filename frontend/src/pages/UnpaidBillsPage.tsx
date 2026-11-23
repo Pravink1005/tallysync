@@ -310,6 +310,7 @@ export const UnpaidBillsPage: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-3.5 font-mono font-bold text-primary">
                       #{b.ref}
+                      {b.voucher_no && <div className="mt-0.5 font-sans text-3xs text-text-muted">Vch {b.voucher_no}</div>}
                       {b.pending && (
                         <div className="mt-0.5 font-sans text-3xs font-bold text-amber-300" title="Saved while Tally was offline">
                           Not in Tally yet

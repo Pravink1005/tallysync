@@ -14,8 +14,9 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
-  const { user, updateUserPassword, isAdmin } = useAuth();
+  const { user, updateUserPassword, isAdmin, selectedCompany } = useAuth();
   const [cashOpen, setCashOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const { success, error } = useToast();
 
   const [oldPassword, setOldPassword] = useState('');
@@ -143,6 +144,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <button type="button" onClick={() => setCashOpen(true)}
                   className="px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface">
                   Change rule
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
+                <div className="text-2xs text-text-muted">
+                  Voucher folders follow Tally's Vch No. If Tally renumbered vouchers, refresh them for the current company.
+                </div>
+                <button type="button" disabled={refreshing}
+                  onClick={async () => {
+                    setRefreshing(true);
+                    try {
+                      const r = (await api.post('/vouchers/refresh', { company: selectedCompany })).data;
+                      success('Vch numbers refreshed', `${r.changed.length} folder(s) renamed, ${r.unchanged} unchanged.`);
+                    } catch {
+                      // message shown by the api layer
+                    } finally {
+                      setRefreshing(false);
+                    }
+                  }}
+                  className="shrink-0 px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface disabled:opacity-50">
+                  {refreshing ? 'Refreshing...' : 'Refresh Vch numbers'}
                 </button>
               </div>
               <div className="text-2xs text-text-muted flex items-center gap-1.5">

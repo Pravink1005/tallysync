@@ -88,7 +88,13 @@ def test_non_cash_has_no_limit(client, customer_b_headers, tally):
     assert client.post("/api/payments", json=upi, headers=customer_b_headers).status_code == 201
 
 
-def test_editing_a_waiting_cash_payment_above_limit_is_refused(client, customer_b_headers, tally):
+def test_editing_a_waiting_cash_payment_above_limit_is_refused(client, customer_b_headers, tally, TestingSessionLocal):
+    from backend.app.models import User as _U
+    with TestingSessionLocal() as db:
+        u = db.query(_U).filter(_U.username == "qa_customer_b").first()
+        if "pending" not in (u.permissions or ""):
+            u.permissions = (u.permissions or "") + ",pending"
+            db.commit()
     tally.online = False
     body = client.post("/api/payments", json=PAY, headers=customer_b_headers).json()
     res = client.put(f"/api/pending/{body['pending_id']}", json={**PAY, "amount": 20000}, headers=customer_b_headers)

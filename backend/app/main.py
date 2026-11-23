@@ -31,6 +31,7 @@ from backend.app.routers import (
     attachments,
     settings as settings_router,
     reports,
+    vouchers,
 )
 
 # Configure logging
@@ -116,13 +117,28 @@ app.include_router(pending.router)
 app.include_router(attachments.router)
 app.include_router(settings_router.router)
 app.include_router(reports.router)
+app.include_router(vouchers.router)
+
+
+def _grant_pending_permission_once(db) -> None:
+    """v2.0.10 added the "pending" permission (Pending screen). Users with limited
+    permissions who could add or pay bills had it implicitly; grant it once."""
+    from backend.app.models import AppSetting, User
+    if db.get(AppSetting, "perm_pending_granted"):
+        return
+    for u in db.query(User).all():
+        perms = [p.strip() for p in (u.permissions or "").split(",") if p.strip()]
+        if (u.permissions or "ALL") != "ALL" and "pending" not in perms and ({"add_bill", "pay_bill"} & set(perms)):
+            u.permissions = ",".join(perms + ["pending"])
+    db.add(AppSetting(key="perm_pending_granted", value="true"))
+    db.commit()
 
 
 def init_system_database() -> None:
     """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
     try:
         from backend.app.db import engine, Base, SessionLocal
-        from backend.app.models import User, PendingEntry, AppSetting, Attachment  # noqa: F401  (registers tables)
+        from backend.app.models import User, PendingEntry, AppSetting, Attachment, VoucherRecord  # noqa: F401  (registers tables)
         from src.audit_service import init_audit_db
         from src.auth_service import hash_password
 
@@ -130,6 +146,7 @@ def init_system_database() -> None:
         init_audit_db()
 
         with SessionLocal() as db:
+            _grant_pending_permission_once(db)
             admin_user = db.query(User).filter(User.username == "admin").first()
             if not admin_user:
                 admin_user = User(

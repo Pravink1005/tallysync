@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import List, Dict, Any, Optional
+import re
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 from backend.app.models import User
@@ -135,10 +136,18 @@ def get_vendor_statement(
             cand_keys.append(b_vch.lower())
         if b_ref and b_ref != "N/A":
             cand_keys.append(b_ref.lower())
+        cand_keys = [k for k in cand_keys if k]
+        # Tally's own bill-wise allocation is the truth: when the payment names a bill there,
+        # only that name counts (a narration "QV-33585" must never match bill "QV-3").
+        named = [a for a in p_allocs if a and a not in ("on account", "advance", "n/a", "none")]
+        if named:
+            return any(k in named for k in cand_keys)
         for k in cand_keys:
-            if not k:
-                continue
-            if p_ref == k or k in p_allocs or f"against bill: {k}" in p_narr or f"#{k}" in p_narr or f"inv: {k}" in p_narr:
+            if p_ref == k:
+                return True
+            end = r"(?![\w/-])"  # the bill number must end here, not continue ("qv-3" vs "qv-33585")
+            pat = rf"(?:against bill:\s*|#|inv:\s*){re.escape(k)}{end}"
+            if re.search(pat, p_narr):
                 return True
         return False
 

@@ -13,6 +13,7 @@ from backend.app.db import get_db
 from backend.app.deps import get_current_active_user, require_admin, require_permission, verify_company_scope
 from backend.app.models import Attachment, User
 from backend.app.services import attachments as svc
+from backend.app.services import voucher_folders
 
 router = APIRouter(prefix="/api/attachments", tags=["Attachments"])
 
@@ -99,6 +100,7 @@ def link_more(req: LinkRequest, current_user: User = Depends(get_current_active_
     verify_company_scope(req.company, current_user)
     atts = svc.validate_ids(db, req.ids, req.company, current_user)
     svc.link(db, atts, kind=req.kind, ref=req.ref, vendor=req.vendor, user=current_user)
+    voucher_folders.attach_more(db, req.company, req.kind, req.ref, atts)
     return [svc.to_dict(a) for a in atts]
 
 
@@ -116,4 +118,5 @@ def replace_file(att_id: str, req: ReplaceRequest, current_user: User = Depends(
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a current file can be replaced.")
     new = svc.validate_ids(db, [req.new_id], old.company, current_user)[0]
     svc.replace(db, old, new, current_user)
+    voucher_folders.attach_more(db, new.company, new.kind or "bill", new.ref or "", [new])
     return svc.to_dict(new)

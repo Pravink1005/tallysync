@@ -268,6 +268,9 @@ def main():
         # If the server is still starting (slow first launch while antivirus scans
         # new files), show a loading page that switches over once it answers.
         server_ready = is_port_in_use(PORT, HOST)
+        # pywebview cancels every download unless this is on (Audit PDF / Excel,
+        # attached files, cash report). With it, Windows' "Save As" window opens.
+        webview.settings["ALLOW_DOWNLOADS"] = True
         window = webview.create_window(
             title=f"TallyFlow v{__version__}",
             url=app_url if server_ready else None,

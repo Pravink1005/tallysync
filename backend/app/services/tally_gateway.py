@@ -325,6 +325,7 @@ def update_bill_transaction(
     username: str,
     role: str = "admin",
     item_group: str = "Fixed Assets",
+    narration_tag: str = "",
 ) -> Tuple[bool, str]:
     def _call():
         unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
@@ -348,6 +349,7 @@ def update_bill_transaction(
             new_bill_ref=orig_ref,
             host=_tally_host(),
             port=_tally_port(),
+            narration_tag=narration_tag,
         )
         if success:
             log_activity(

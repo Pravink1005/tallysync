@@ -111,3 +111,30 @@ class Attachment(Base):
     uploaded_by = Column(String, nullable=False)
     uploaded_at = Column(DateTime, nullable=False, default=datetime.now)
     linked_at = Column(DateTime, nullable=True)
+
+
+class VoucherRecord(Base):
+    """A bill or payment posted (or saved) through TallyFlow and its folder
+    <data dir>/vouchers/<Company>/<YYYY-MM-DD>/<VoucherType>_Vch-<No>/.
+
+    `id` is the TF-xxxxxxxx tag written into the Tally narration, so the
+    voucher can always be found again even if Tally renumbers it.
+    """
+
+    __tablename__ = "voucher_records"
+
+    id = Column(String, primary_key=True)            # TF-XXXXXXXX
+    company = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False)              # 'bill' or 'payment'
+    ref = Column(String, nullable=True, index=True)     # bill number (payments: bill paid)
+    vendor = Column(String, nullable=True)
+    vch_type = Column(String, nullable=True)           # as in Tally: Journal, Payment, ...
+    vch_no = Column(String, nullable=True)             # as in Tally (None until known)
+    vch_date = Column(String, nullable=True)           # YYYYMMDD
+    folder = Column(String, nullable=False)            # relative to the vouchers folder
+    details = Column(Text, nullable=False)             # JSON
+    status = Column(String, nullable=False, default="posted")  # pending / posted / deleted
+    pending_id = Column(String, nullable=True)
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    updated_at = Column(DateTime, nullable=True)

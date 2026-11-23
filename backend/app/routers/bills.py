@@ -21,7 +21,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import attachments, pending_queue
+from backend.app.services import attachments, pending_queue, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills,
@@ -207,6 +207,7 @@ def get_unpaid_bills(
                 created_at=raw_ts,
                 time=formatted_time,
                 pending=bool(b.get("pending")),
+                voucher_no=(str(b.get("voucher_no")) if b.get("voucher_no") and not b.get("pending") else None),
             )
         )
 
@@ -244,6 +245,9 @@ def create_bill(
     if not is_tally_reachable():
         entry = pending_queue.enqueue(db, "bill", req.model_dump(exclude={"allow_duplicate"}), current_user, "Tally Prime offline")
         attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user, pending_id=entry.id)
+        voucher_folders.record(db, tag=pending_queue.tag_of(entry), company=req.company, kind="bill",
+                               details=_bill_details(req), user=current_user, atts=atts, posted=False,
+                               pending_id=entry.id)
         return {
             "success": True,
             "queued": True,
@@ -277,7 +281,9 @@ def create_bill(
                 },
             )
 
+    tag = voucher_folders.new_tag()
     success, msg = create_bill_transaction(
+        narration_tag=tag,
         company=req.company,
         vendor=req.vendor,
         ref=req.ref,
@@ -293,9 +299,17 @@ def create_bill(
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", details=_bill_details(req),
+                                 user=current_user, atts=atts)
 
     return {"success": True, "message": msg, "ref": req.ref, "company": req.company,
-            "attachments": [a.id for a in atts]}
+            "attachments": [a.id for a in atts], "voucher_no": rec.vch_no, "vch_type": rec.vch_type,
+            "folder": voucher_folders.to_dict(rec)["full_path"], "tally_id": tag}
+
+
+def _bill_details(req) -> dict:
+    return {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": req.ref,
+            "item": req.item, "group": req.group or "Fixed Assets", "amount": float(req.amount)}
 
 
 @router.put("/{bill_ref}")
@@ -303,6 +317,7 @@ def edit_bill(
     bill_ref: str,
     req: BillEditRequest,
     current_user: User = Depends(require_permission("add_bill")),
+    db: Session = Depends(get_db),
 ) -> dict:
     """Modify an existing unpaid bill in Tally Prime (Invoice reference is audit-locked)."""
     verify_company_scope(req.company, current_user)
@@ -316,7 +331,13 @@ def edit_bill(
             detail=f"Bill '{bill_ref}' cannot be modified because it is already paid, settled, or does not exist in Tally Prime.",
         )
 
+    from backend.app.models import VoucherRecord
+    old_rec = next((r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all()
+                    if r.company.strip().lower() == req.company.strip().lower()
+                    and (r.ref or "").strip().lower() == bill_ref.strip().lower()), None)
+    tag = old_rec.id if old_rec else voucher_folders.new_tag()
     success, msg = update_bill_transaction(
+        narration_tag=tag,
         company=req.company,
         orig_ref=bill_ref,
         vendor=req.vendor,
@@ -330,8 +351,11 @@ def edit_bill(
 
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", user=current_user, details={
+        "company": req.company, "date": req.date, "vendor": req.vendor, "ref": bill_ref, "item": req.item,
+        "group": req.group or "Fixed Assets", "amount": float(req.amount), "edited": True})
 
-    return {"success": True, "message": msg, "ref": bill_ref}
+    return {"success": True, "message": msg, "ref": bill_ref, "voucher_no": rec.vch_no}
 
 
 @router.delete("/{bill_ref}")
@@ -368,4 +392,5 @@ def delete_bill(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
 
     attachments.mark_bill_deleted(db, req.company, bill_ref)  # files kept for audit
+    voucher_folders.mark_bill_deleted(db, req.company, bill_ref, current_user)
     return {"success": True, "message": msg, "ref": bill_ref}

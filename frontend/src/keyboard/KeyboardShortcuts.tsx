@@ -5,13 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import type { Permission } from '../types';
 import { NAV_SHORTCUTS, OTHER_SHORTCUTS, focusFirstField, submitActiveForm } from './keyboard';
 
-const PERMISSION_FOR: Record<string, Permission | null | 'add_or_pay'> = {
+const PERMISSION_FOR: Record<string, Permission | null> = {
   '/add-bill': 'add_bill',
   '/pay-bill': 'pay_bill',
   '/unpaid-bills': 'unpaid_bills',
   '/suppliers': 'all_suppliers',
   '/audit-logs': null, // admin only
-  '/pending': 'add_or_pay',
+  '/pending': 'pending',
 };
 
 export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
@@ -36,7 +36,6 @@ export const KeyboardShortcuts: React.FC = () => {
 
   const allowed = (to: string) => {
     const perm = PERMISSION_FOR[to];
-    if (perm === 'add_or_pay') return hasPermission('add_bill') || hasPermission('pay_bill');
     return perm === null ? isAdmin() : hasPermission(perm);
   };
 

@@ -29,7 +29,7 @@ def _check_permission(entry: PendingEntry, user: User) -> None:
 
 
 @router.get("/summary")
-def get_summary(current_user: User = Depends(get_current_active_user), db: Session = Depends(get_db)) -> Dict[str, Any]:
+def get_summary(current_user: User = Depends(require_permission("pending")), db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Counts for the badge/banner: waiting, failed, and whether Tally is reachable now."""
     return pending_queue.summary(db, current_user)
 
@@ -37,7 +37,7 @@ def get_summary(current_user: User = Depends(get_current_active_user), db: Sessi
 @router.get("")
 def list_entries(
     show: str = Query("open", pattern="^(open|posted|cancelled|all)$"),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("pending")),
     db: Session = Depends(get_db),
 ) -> List[Dict[str, Any]]:
     """Saved entries, in the order they will be posted (bills first, oldest first)."""
@@ -55,7 +55,7 @@ def list_entries(
 @router.post("/post")
 def post_entries(
     req: PostRequest,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("pending")),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Post waiting entries to Tally Prime now (all of them, or the given ids)."""
@@ -76,7 +76,7 @@ def post_entries(
 def edit_entry(
     entry_id: str,
     payload: Dict[str, Any],
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("pending")),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Change a waiting (or failed) entry before it is posted. Same checks as Add Bill / Pay Bill."""
@@ -103,7 +103,7 @@ def edit_entry(
 @router.delete("/{entry_id}")
 def delete_entry(
     entry_id: str,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("pending")),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Delete a waiting entry so it is never posted (kept in the audit log)."""

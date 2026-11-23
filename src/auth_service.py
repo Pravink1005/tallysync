@@ -25,6 +25,7 @@ AVAILABLE_PERMISSIONS = {
     "pay_bill": "💵 Pay Bill (Settle bills & record payments)",
     "unpaid_bills": "🔴 Unpaid Bills (View pending unpaid bills)",
     "all_suppliers": "🟢 All Supplier Statements (View supplier statements & history)",
+    "pending": "🕒 Pending (bills / payments saved while Tally was offline: view, post, edit, delete)",
 }
 
 

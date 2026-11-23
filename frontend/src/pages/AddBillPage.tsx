@@ -25,6 +25,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { OfflineNotice } from '../components/Pending/OfflineNotice';
 import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
+import { VoucherInfo } from '../components/Vouchers/VoucherInfo';
 import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse } from '../types';
@@ -239,6 +240,10 @@ export const AddBillPage: React.FC = () => {
     company: string;
     queued?: boolean;
     tag?: string;
+    vchNo?: string | null;
+    vchType?: string | null;
+    tallyId?: string | null;
+    folder?: string | null;
   } | null>(null);
 
   // Fetch loaded companies for selection
@@ -332,6 +337,10 @@ export const AddBillPage: React.FC = () => {
         company: selectedCompany,
         queued,
         tag: res.data?.pending_id ? `TF-${res.data.pending_id}` : undefined,
+        vchNo: res.data?.voucher_no,
+        vchType: res.data?.vch_type,
+        tallyId: res.data?.tally_id,
+        folder: res.data?.folder,
       });
       queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
       queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
@@ -853,6 +862,7 @@ export const AddBillPage: React.FC = () => {
                   </span>
                 </span>
               </div>
+              <VoucherInfo vchType={savedBillInfo.vchType} vchNo={savedBillInfo.vchNo} tallyId={savedBillInfo.tallyId} folder={savedBillInfo.folder} />
               <div className="flex justify-between border-t border-border pt-2">
                 <span className="text-text-muted">Amount Recorded:</span>
                 <span className="font-mono font-bold text-success text-base">

@@ -28,6 +28,7 @@ const AVAILABLE_PERMISSIONS = [
   { id: 'pay_bill', label: '₹ Pay Bill' },
   { id: 'unpaid_bills', label: '🔴 Unpaid Bills' },
   { id: 'all_suppliers', label: '🟢 All Suppliers' },
+  { id: 'pending', label: '🕒 Pending (saved while Tally offline)' },
 ];
 
 export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen, onClose }) => {
@@ -72,7 +73,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
     setCompanyScopeMode('all');
     setSelectedCompanies([]);
     setFeatureAccessMode('all');
-    setSelectedPermissions(['add_bill', 'pay_bill', 'unpaid_bills']);
+    setSelectedPermissions(['add_bill', 'pay_bill', 'unpaid_bills', 'pending']);
   };
 
   useEffect(() => {

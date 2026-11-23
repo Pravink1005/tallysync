@@ -7,7 +7,7 @@ import { PendingPostResult, PendingSummary } from '../../types';
 /** Whether this user can save bills/payments, and therefore has a Pending list. */
 export function useCanUsePending(): boolean {
   const { hasPermission } = useAuth();
-  return hasPermission('add_bill') || hasPermission('pay_bill');
+  return hasPermission('pending');
 }
 
 /** Counts of entries saved while Tally was offline (polled every 10 s). */

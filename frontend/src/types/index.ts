@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'customer';
 
-export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers';
+export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending';
 
 export interface User {
   id?: number;
@@ -92,6 +92,8 @@ export interface BillItem {
   time?: string;
   /** Saved while Tally was offline; not in Tally yet. */
   pending?: boolean;
+  /** Tally Vch No. of the bill (Journal). */
+  voucher_no?: string | null;
 }
 
 export interface PagedBillsResponse {
@@ -118,6 +120,9 @@ export interface PaymentResponse {
   /** Saved while Tally was offline (or its bill is still waiting); posted later. */
   queued?: boolean;
   pending_id?: string | null;
+  vch_type?: string | null;
+  folder?: string | null;
+  tally_id?: string | null;
 }
 
 export interface PaymentDisbursementDetail {
