@@ -683,6 +683,11 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
     ]
     merged_banks = sorted(set(clean_banks) | set(DEFAULT_BANKS))
     collected_groups = set(STANDARD_ITEM_GROUPS)
+    group_parents = _group_parents(company, host, port)
+    for n, d in details.items():  # suppliers in a group inside Sundry Creditors (e.g. "Local Suppliers")
+        if n not in vendors and _is_under(d.get("parent"), "sundry creditors", group_parents) \
+                and "sundry creditor" not in str(d.get("parent", "")).lower():
+            vendors.append(n)
     for l_info in details.values():
         p = l_info.get("parent")
         if p and p.strip():
@@ -701,9 +706,42 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "duties_and_taxes": sorted(set(duties_and_taxes)),
         "debit_ledgers": sorted(debit_ledgers, key=lambda x: (x["group"], x["name"])),
         "ledger_details": details,
-        "customers": sorted({n for n, d in details.items() if "sundry debtor" in str(d.get("parent", "")).lower()}),
-        "bank_ledgers": sorted({n for n, d in details.items() if "bank" in str(d.get("parent", "")).lower()}),
+        "customers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "sundry debtors", group_parents)),
+        "bank_ledgers": sorted(n for n, d in details.items()
+                               if any(_is_under(d.get("parent"), g, group_parents) for g in ("bank accounts", "bank od a/c", "bank occ a/c"))),
     }
+
+
+def _group_parents(company: str, host: str | None = None, port: int | None = None) -> dict[str, str]:
+    """{group name (lower): parent group (lower)} for the company's account groups; {} if unreadable."""
+    query = (
+        f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFGroups</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="TFGroups"><TYPE>Group</TYPE><FETCH>Name,Parent</FETCH></COLLECTION></TDLMESSAGE></TDL>'
+        f'</DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+    try:
+        root = ET.fromstring(send_tally_xml(query, host, port))
+    except Exception:
+        return {}
+    out: dict[str, str] = {}
+    for g in root.findall(".//GROUP"):
+        name = (g.get("NAME") or g.findtext("NAME") or "").strip().lower()
+        if name:
+            out[name] = (g.findtext("PARENT") or "").strip().lower()
+    return out
+
+
+def _is_under(group: str | None, target: str, parents: dict[str, str]) -> bool:
+    """Is `group` the `target` group or a group inside it (any depth)?"""
+    g = (group or "").strip().lower()
+    for _ in range(30):  # Tally group trees are shallow; the limit guards against loops
+        if not g:
+            return False
+        if g == target:
+            return True
+        g = parents.get(g, "")
+    return False
 
 
 def ensure_master_ledger(

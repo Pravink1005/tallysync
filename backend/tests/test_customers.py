@@ -270,3 +270,32 @@ def test_unpaid_bills_late_filter(client, superadmin_headers, monkeypatch, Testi
     assert b1["due_date"] == "2026-10-31" and b1["overdue_days"] and b1["overdue_days"] > 0
     late = client.get("/api/bills/unpaid?company=QA_Company_A&due=late", headers=superadmin_headers).json()
     assert [i["ref"] for i in late["items"]] == ["B-1"] and late["total_amount"] == 100.0
+
+
+def test_customers_and_suppliers_inside_sub_groups(monkeypatch):
+    """'Student' under group 'Students' (inside Sundry Debtors) is a customer (seen on a real company)."""
+    parents = {"students": "sundry debtors", "school students": "students", "sundry debtors": "current assets",
+               "local suppliers": "sundry creditors", "sundry creditors": "current liabilities"}
+    assert tally_service._is_under("School Students", "sundry debtors", parents)
+    assert tally_service._is_under("Sundry Debtors", "sundry debtors", parents)
+    assert not tally_service._is_under("Local Suppliers", "sundry debtors", parents)
+    assert not tally_service._is_under("", "sundry debtors", parents)
+    assert not tally_service._is_under("a", "x", {"a": "b", "b": "a"})  # a loop never hangs
+
+    ledgers = """<ENVELOPE><BODY><DATA><COLLECTION>
+      <LEDGER NAME="Student"><PARENT>Students</PARENT><CLOSINGBALANCE>-15000</CLOSINGBALANCE></LEDGER>
+      <LEDGER NAME="Asha Traders"><PARENT>Sundry Debtors</PARENT><CLOSINGBALANCE>0</CLOSINGBALANCE></LEDGER>
+      <LEDGER NAME="Ravi Stores"><PARENT>Local Suppliers</PARENT><CLOSINGBALANCE>0</CLOSINGBALANCE></LEDGER>
+      <LEDGER NAME="SBI Current"><PARENT>Bank Accounts</PARENT><CLOSINGBALANCE>0</CLOSINGBALANCE></LEDGER>
+    </COLLECTION></DATA></BODY></ENVELOPE>"""
+    groups = """<ENVELOPE><BODY><DATA><COLLECTION>
+      <GROUP NAME="Students"><PARENT>Sundry Debtors</PARENT></GROUP>
+      <GROUP NAME="Local Suppliers"><PARENT>Sundry Creditors</PARENT></GROUP>
+    </COLLECTION></DATA></BODY></ENVELOPE>"""
+    monkeypatch.setattr(tally_service, "check_tally_online", lambda h=None, p=None, **k: True)
+    monkeypatch.setattr(tally_service, "get_open_companies", lambda h=None, p=None: ["SK LLP"])
+    monkeypatch.setattr(tally_service, "send_tally_xml", lambda x, h=None, p=None, **k: groups if b"TFGroups" in x else ledgers)
+    m = tally_service.get_master_ledgers("SK LLP")
+    assert m["customers"] == ["Asha Traders", "Student"]
+    assert "Ravi Stores" in m["vendors"] and "Student" not in m["vendors"]
+    assert m["bank_ledgers"] == ["SBI Current"]

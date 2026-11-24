@@ -6,9 +6,8 @@ import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
-import type { OpenInvoice } from './ReceivePaymentPage';
+import { dmy, type OpenInvoice } from './ReceivePaymentPage';
 
-const dmy = (s: string) => (s && s.length >= 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s);
 type Due = '' | 'late' | 'week';
 
 export const UnpaidInvoicesPage: React.FC = () => {
@@ -27,27 +26,29 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const d = q.data;
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-bold text-text flex items-center gap-2"><Hourglass className="w-5 h-5 text-amber-400" /> Unpaid Invoices</h2>
-        <p className="text-xs text-text-muted mt-0.5">Money customers still owe you, from the sales invoices in Tally.</p>
-      </div>
-
-      <div className="bg-surface border border-border rounded-xl p-3.5 flex flex-wrap items-center gap-3 text-xs">
+    <div className="space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-text flex items-center gap-2"><Hourglass className="w-6 h-6 text-amber-400" /> Unpaid Invoices</h2>
+          <p className="text-sm text-text-muted mt-1">Money customers still owe you, from the sales invoices in Tally.</p>
+        </div>
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
-          className="bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-text font-bold focus:outline-none focus:border-primary">
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           {companies.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-4 h-4 text-text-muted absolute left-3 top-2" />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search className="w-4 h-4 text-text-muted absolute left-3 top-3" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer or invoice no..."
-            className="w-full bg-surface-raised border border-border rounded-lg pl-9 pr-3 py-1.5 text-text focus:outline-none focus:border-primary" />
+            className="w-full bg-surface border border-border rounded-lg pl-9 pr-3 py-2.5 text-text focus:outline-none focus:border-primary" />
         </div>
         <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Due">
           {([['', 'All'], ['late', 'Late'], ['week', 'Due this week']] as [Due, string][]).map(([k, text]) => (
             <button key={k || 'all'} type="button" aria-pressed={due === k} onClick={() => setDue(k)}
-              className={`px-3 py-1.5 font-bold ${due === k ? (k === 'late' ? 'bg-rose-500 text-white' : 'bg-primary text-white') : 'text-text-muted hover:bg-surface-raised'}`}>
+              className={`px-4 py-2.5 font-semibold ${due === k ? (k === 'late' ? 'bg-rose-500 text-white' : 'bg-primary text-white') : 'bg-surface text-text-muted hover:text-text'}`}>
               {text}
             </button>
           ))}
@@ -64,46 +65,47 @@ export const UnpaidInvoicesPage: React.FC = () => {
       {d && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="bg-surface border border-border rounded-xl p-4">
-              <div className="text-xs font-bold text-text-muted">To collect</div>
-              <div className="text-2xl font-bold font-mono mt-1 text-text">{formatINR(d.total)}</div>
-              <div className="text-xs text-text-muted mt-0.5">{d.count} invoice{d.count === 1 ? '' : 's'}</div>
+            <div className="bg-surface border border-border rounded-xl p-5">
+              <div className="text-sm font-semibold text-text-muted">To collect</div>
+              <div className="text-2xl font-bold font-mono mt-1.5 text-text">{formatINR(d.total)}</div>
+              <div className="text-sm text-text-muted mt-1">{d.count} invoice{d.count === 1 ? '' : 's'}</div>
             </div>
-            <div className="bg-surface border border-border rounded-xl p-4">
-              <div className="text-xs font-bold text-text-muted">Late</div>
-              <div className={`text-2xl font-bold font-mono mt-1 ${d.late_total > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(d.late_total)}</div>
-              <div className="text-xs text-text-muted mt-0.5">{d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'}</div>
+            <div className="bg-surface border border-border rounded-xl p-5">
+              <div className="text-sm font-semibold text-text-muted">Late</div>
+              <div className={`text-2xl font-bold font-mono mt-1.5 ${d.late_total > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(d.late_total)}</div>
+              <div className="text-sm text-text-muted mt-1">{d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'}</div>
             </div>
           </div>
 
           <section className="bg-surface border border-border rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-sm">
                 <thead className="bg-surface-raised text-text-muted">
                   <tr>
                     <th className="text-left p-2.5">Invoice date</th><th className="text-left p-2.5">Customer</th><th className="text-left p-2.5">Invoice no</th>
                     <th className="text-right p-2.5">Amount</th><th className="text-right p-2.5">Received</th><th className="text-right p-2.5">To collect</th>
-                    <th className="text-left p-2.5">Due</th><th className="p-2.5" />
+                    <th className="text-left p-2.5">Due</th><th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody>
                   {d.items.map((i) => (
                     <tr key={`${i.customer}|${i.ref}`} className="border-t border-border">
-                      <td className="p-2.5 font-mono">{dmy(i.date)}</td>
-                      <td className="p-2.5 font-bold">{i.customer}</td>
-                      <td className="p-2.5"><div className="font-bold">{i.ref}</div><div className="text-2xs text-text-muted">Tally Sales {i.voucher_no}</div></td>
-                      <td className="p-2.5 text-right font-mono">{formatINR(i.original_amount)}</td>
-                      <td className="p-2.5 text-right font-mono text-emerald-400">{formatINR(i.paid_amount)}</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-rose-400">{formatINR(i.amount)}</td>
-                      <td className="p-2.5 whitespace-nowrap">
+                      <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
+                      <td className="px-4 py-3 font-bold">{i.customer}</td>
+                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className="text-2xs text-text-muted">Tally Sales {i.voucher_no}</div></td>
+                      <td className="px-4 py-3 text-right font-mono">{formatINR(i.original_amount)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-emerald-400">{i.paid_amount > 0.01 ? formatINR(i.paid_amount) : '-'}
+                        {(i.payments?.length || 0) > 1 && <div className="text-2xs text-text-muted font-sans">{i.payments!.length} payments</div>}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-rose-400">{formatINR(i.amount)}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
                         {i.overdue_days ? <span className="text-rose-400 font-bold">Late {i.overdue_days} days</span>
                           : i.due_date ? <span className="text-text-muted">{i.days_to_due === 0 ? 'Today' : `Due ${dmy(i.due_date)}`}</span> : '-'}
                       </td>
-                      <td className="p-2.5 text-right">
+                      <td className="px-4 py-3 text-right">
                         {hasPermission('receive_payment') && (
                           <button type="button"
                             onClick={() => navigate(`/receive-payment?customer=${encodeURIComponent(i.customer)}&invoice=${encodeURIComponent(i.ref)}`)}
-                            className="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Receive</button>
+                            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Receive</button>
                         )}
                       </td>
                     </tr>

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.11%20Universal%20Windows-blue" alt="Release v2.0.11" />
+  <img src="https://img.shields.io/badge/Release-v2.0.14%20Universal%20Windows-blue" alt="Release v2.0.14" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
@@ -70,70 +70,24 @@ flowchart TD
 
 ## ✨ What's New
 
-### v2.0.13 (next release)
-* **Customers (debtors).** A **Suppliers | Customers** switch at the top. On the Customers side: **Receive Payment** (F6, as in Tally), **Unpaid Invoices** and **Customer Statements**. Sales invoices stay in Tally (GST, e-invoice); TallyFlow reads them and records the money received as a Tally **Receipt** set against the invoice. See [Customers](#-customers-money-to-collect).
-  * **TDS deducted by the customer** is posted to the TDS Receivable ledger, so the invoice is fully settled.
-  * **Cash of ₹2,00,000 or more** from one customer in a day is blocked (Income Tax s.269ST), also counting cash already received that day in Tally.
-  * A **small difference** (up to ₹100, set in Settings) can be written off as discount to close an invoice.
-  * Customers have their own **credit days** (Settings → Rules); unpaid invoices show *Due* or *Late N days*.
-* **Dashboard removed.** Reports shows the same totals. Instead, **Unpaid Bills** shows *Due 01-12-2026* or *Late 8 days* on every bill and has **All · Late · Due this week** buttons.
-* **Important fix: Edit / Delete could remove the wrong voucher.** Tally deletes by date + voucher number and ignores the voucher type, so deleting a bill could remove a *payment or receipt with the same number on the same date*. TallyFlow now deletes only by Tally's unique voucher id (MasterID), and refuses if it cannot identify the voucher exactly.
+### v2.0.14
+* **Customers inside a group are found.** A customer under a group of your own inside *Sundry Debtors* (e.g. *Students*) was shown as *Not a customer*. TallyFlow now reads Tally's group tree, so customers, suppliers and banks in any sub-group are listed.
+* **New Receive Payment design.** Three clear steps: **Who paid?** (search with how much each customer owes), **For which invoice?** (each invoice with received so far, what is left and *Due / Late*) and **How much and how?**. Errors show only when you press Save.
+* **Part payments made easy.** A ₹15,000 invoice paid as 5,000 + 5,000 + 5,000: after each receipt the customer and invoice stay chosen and the amount left is filled in; **Already received** lists every earlier payment of the invoice.
+* **New Customer Statement and Unpaid Invoices design:** each invoice as a card with a progress bar and every payment received against it.
+
+### v2.0.13 (required update)
+* **Customers (debtors):** a **Suppliers | Customers** switch; **Receive Payment** (F6), **Unpaid Invoices**, **Customer Statements**. Money received is saved in Tally as a **Receipt** against the sales invoice, with TDS, a small write-off, and the ₹2,00,000 cash rule (s.269ST). See [Customers](#-customers-money-to-collect).
+* **Important fix:** Edit / Delete of a bill could remove a payment or receipt with the same number and date (Tally ignores the voucher type). TallyFlow now deletes only by Tally's unique voucher id.
+* **Dashboard removed;** Unpaid Bills shows *Due / Late* and has a **Late** filter.
 
 ### v2.0.12 (required update)
-* **One company on every tab.** The company you choose on any screen (Dashboard, Reports, Supplier Statements, Unpaid Bills, Add Bill, Pay Bill) stays chosen when you move to another tab. *All Companies* on Unpaid Bills stays on that screen only.
-* **Simpler Reports.** Choose **From** and **To** dates (no more *This month / Last month* buttons) and what to **Show** from one list (*All bills, Still to pay, Not paid, Partly paid, Fully paid*). Three plain numbers: **Bills**, **Paid**, **Still to pay** (with how much is late), a short *By supplier* table and the bills with *Not paid / Partly paid / Paid*, the due date or *Late by N days*, and how each bill was paid. The *Ledger view* is gone; PDF and Excel follow the same simple layout.
-* **Simpler Dashboard.** **To pay**, **Late**, **Due in the next 7 days**, **Cash paid this month**, a *Who you owe most* table and a *Pay soon* list with a **Pay** button on each bill.
-* **New Settings design.** A wider window with four sections: **Tally connection**, **Rules** (cash payments and credit days, with the current values in plain words), **Data & folders** (refresh Vch numbers, where your data is saved) and **My password**. The TallyFlow version is shown at the top.
-* **Never another company's data.** When the chosen company is not open in Tally, Supplier Statements, ledgers and Unpaid Bills now say *Company '…' is not open in Tally Prime* instead of quietly showing the first open company. A bill is never posted into a company with a similar name (e.g. *TF Test Co 3* when *TF Test Co* is closed).
-* **Faster Unpaid Bills and Pay Bill.** The unpaid list now comes from one read of the company in Tally (before: two requests per supplier), using the same matching as Supplier Statements, Reports and the Dashboard, so all screens agree. Posting a bill or payment no longer re-reads every supplier afterwards.
-* **Paid bills are protected by Tally itself.** Edit and Delete check Tally just before changing anything: if any payment is set against the bill, also one entered in Tally by hand, they are refused with the reason (e.g. *₹100.00 of ₹300.00 paid: Payment 7*). Edit / Delete only ever remove the bill's own voucher.
-* **Offline copy kept.** The last-known companies and ledgers used while Tally is offline are no longer overwritten or deleted when a bill is posted, edited or deleted.
+* **Never another company's data** when the chosen company is not open in Tally; no posting into a similarly named company.
+* **Paid bills protected by Tally:** Edit / Delete are refused when Tally has any payment against the bill.
+* **Faster Unpaid Bills and Pay Bill** (one read of the company instead of two requests per supplier).
+* **One company on every tab, simpler Reports** (From / To dates) and the **new Settings** design.
 
-### v2.0.11
-* **New Dashboard (Alt + 0).** Four numbers for the chosen company: **total unpaid**, **due this week**, **overdue** and **cash paid this month** (with a s.40A(3) warning), plus the **top 5 suppliers** by unpaid amount and the **bills due next**. Click a tile or supplier to open the matching report, or a due bill to pay it. See [Dashboard](#-dashboard).
-* **Due dates (credit days).** A bill's due date is its **Credit Period in Tally** when it has one, otherwise **bill date + credit days**. Set the days per company (a default and per supplier) in **Settings ⚙️ → Credit days**; Add Bill shows the due date and lets you change the days for one bill. TallyFlow now writes the credit period into Tally with every bill, so Tally's own *Bills Payable* shows the same due dates. Reports show each bill's due date and how many days late it is. See [Credit days](#-credit-days-and-due-dates).
-* **New Reports tab (Alt + 7): Bills & Payments Report.** Pick a period (this month, last month, quarter, financial year or any dates) and one supplier or all: every bill with what is **paid** and what is **remaining**, who paid it (Tally Payment Vch, date, UPI / NEFT / cheque, UTR), a summary per supplier, and a **Ledger view** (due at start, billed, paid, due at end, exactly as in Tally). **PDF** and **Excel** download. See [Reports](#-reports-bills--payments).
-* **After posting, only the Tally Vch No. is shown.** The folder path and **Open folder** button are gone from the Add Bill / Pay Bill success message. All the places TallyFlow saves to (voucher folders, attached files, database, backups, logs) are now in **Settings ⚙️ → Data & folders → Where your data is saved** (administrators), each with its size and an **Open** button.
-* **New permission: Reports.** Given once, on the first start of v2.0.11, to every user who can see Supplier Statements.
-
-### v2.0.10
-* **Tally voucher numbers in TallyFlow.** After posting, TallyFlow reads the real **Vch No.** from Tally and shows it in the success message (e.g. *Tally Vch No.: Payment 12*), in Pay Bill's bill list and *Matched Unpaid Bill* line, and on Unpaid Bills. Find the same entry in Tally's Day Book by that number.
-* **One folder per voucher.** Every bill and payment gets a folder **Company → Date → VoucherType_Vch-No** (e.g. `PK\2026-11-23\Payment_Vch-12`) with a one-page **details PDF** and the attached invoice / payment proof. See [Voucher folders](#-voucher-folders-tally-vch-no).
-* **Downloads work in the desktop app.** *PDF* and *Excel* on the Audit Log (and the Cash report, files in the viewer) now open Windows' **Save As** window. Before, the desktop window silently dropped them.
-* **Supplier Statements: part payments and proofs.** A part payment is now shown under its own bill (it was sometimes shown under a bill with a similar number, e.g. `QV-3` vs `QV-33585`). The *Payment Settlement* box has a 📎 to view or add the payment proof, and a part-paid bill has a **Pay balance ₹…** button that opens Pay Bill with the bill and the balance filled in.
-* **New permission: Pending.** **Users → Feature Access Permissions** now has **Pending (saved while Tally offline)**. Without it a user does not see the Pending tab. On the first start of v2.0.10 it is given once to every user who can add or pay bills, so nobody loses access; after that administrators decide.
-* **New companies appear by themselves.** The company list is re-read from Tally every ~15 seconds, so a company you create or open in Tally appears in TallyFlow without refreshing (it must be open in Tally).
-
-### v2.0.9
-* **Attach the bill and the payment proof.** Add Bill takes the supplier's invoice (JPG, PNG or PDF, up to 10 MB each, optional). Pay Bill takes a UTR screenshot, cheque photo or bank advice for **non-cash** payments (optional). Files open inside TallyFlow from the 📎 icon. See [Bill images and payment proofs](#-bill-images-and-payment-proofs).
-* **Cash rules.** One cash payment above ₹10,000 is refused for everyone (no exceptions; several payments of up to ₹10,000 are fine). When a supplier's cash for the day goes above ₹10,000, the user sees an Income Tax s.40A(3) notice and must confirm (recorded in the audit log). **Audit Log ➔ Cash report** lists those supplier-days for the CA, with Excel export. See [Cash rules](#-cash-rules).
-
-### v2.0.8 (required update)
-* **Duplicate-bill warning.** If the same supplier already has a bill with that number in Tally (paid or not; case and spaces ignored), Add Bill asks: **Change bill number** or **Post anyway**. Bills saved while Tally was offline are checked the same way before posting.
-* **New Company explains problems.** It stops at once if Tally is running *as administrator* (Windows blocks typing into it), checks that Tally reacts before typing anything, waits up to 60 seconds for Tally, and if it fails saves a **picture of the Tally screen** (see [Creating a company](#-creating-a-company-from-tallyflow)).
-* **Errors are logged.** An unexpected error now shows *"Something went wrong … ref XXXXXX"*; the full details are in `logs\errors.log`.
-* **Safer sign-in.** Each install has its own sign-in key (`.state\jwt_secret.key`) instead of one shared by every install. Everyone signs in again **once** after this update.
-* **Opening screens never starts Tally.** Only an actual posting may open Tally (see [When Tally Prime is closed](#when-tally-prime-is-closed)).
-* **No made-up values.** Unpaid Bills no longer shows invented entry times or dates for bills entered directly in Tally.
-* **Safer releases.** The release script runs all tests (including a check for undefined names, the cause of the v2.0.6 bug) and refuses to build if any fail.
-
-### v2.0.7 (required update)
-* **Fixed:** editing or deleting an unpaid bill showed **Server Error** (bug in v2.0.6).
-* **New Company works reliably.** Keys are sent **only to the Tally window** TallyFlow is connected to (never to whatever window is in front), Tally does not need to be in front, and success is confirmed by asking Tally.
-* An error message no longer pops up twice with different titles.
-
-### v2.0.6 (required update)
-* **Save when Tally is offline:** see [Save when Tally is offline](#-save-when-tally-is-offline).
-* **New name and icon: just "TallyFlow".** Old "TallyFlow Enterprise" shortcuts are replaced; shortcuts use a separate `TallyFlow.ico`, so Windows cannot keep showing the old cached logo.
-
-### v2.0.5 (required update)
-* **Works from the keyboard, like Tally.** See [Using TallyFlow from the Keyboard](#️-using-tallyflow-from-the-keyboard).
-* **Plain words on every screen** ("Pay a Bill", "Pay from (bank)", "Unpaid Bills", "Audit Log"), **bigger text**, new logo, faster first load (each screen loads when opened).
-* **Clearer MCA Rule 3(1) audit PDF** (logo header, summary tiles, Success / Failed, "Page X of Y").
-* **Several Tally Prime on one PC:** TallyFlow asks once which one to use and remembers it.
-* **Starts the right Tally, or none:** see [When Tally Prime is closed](#when-tally-prime-is-closed).
-* **No fake companies:** when Tally cannot be reached, TallyFlow shows the companies it last saw in *your* Tally, never a made-up "Demo".
-* **Only one TallyFlow at a time;** **does not start with Windows** (the **Launch TallyFlow** box at the end of setup is still ticked).
+Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 
 ---
 
@@ -592,51 +546,22 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 
 ## 🩺 Troubleshooting
 
-| Problem | Fix |
+| Problem | What to do |
 | :--- | :--- |
-| `Failed to load Python DLL ... python3xx.dll` | The installed files are incomplete (usually removed by antivirus). Install the latest release again. If it comes back, restore the file from **Windows Security ➔ Protection history** and add `%LOCALAPPDATA%\Programs\TallyFlow` as an exclusion. |
-| `No module named uvicorn` when running `start_production.bat` | The launcher installs packages automatically. If it still fails, run `python -m pip install -r requirements.txt` and check your internet connection. |
-| Window shows "Starting TallyFlow..." for a long time | Normal for up to a minute on the first start after an install or update (antivirus scan). |
-| Every screen shows **Network Failure** | The built-in server did not start. Install the latest version and check `%APPDATA%\TallyFlow\logs\app.log`. |
-| Any screen shows **Something went wrong ... ref XXXXXX** | Details are in `%APPDATA%\TallyFlow\logs\errors.log` (search for the ref). Send that file to support. |
-| Opening TallyFlow does nothing | TallyFlow is already open: the existing window is brought to the front (check the taskbar). If the open copy is stuck, TallyFlow asks whether to restart it. |
-| Everyone was signed out after updating to v2.0.8 | Expected once: each install now has its own sign-in key. Sign in again. |
-| TallyFlow posts to the wrong Tally / wrong company | **Settings (⚙️) ➔ Tally Prime Connection ➔ Use this Tally** on the right one. The header shows the port in use. |
-| "Tally Prime running without a usable XML port" warning | Two Tallys are set to the same port. In one of them press F1 ➔ Settings ➔ Connectivity, set another port (e.g. 9001), restart it, then click **Refresh**. |
-| TallyFlow opened the wrong Tally, or opened none | TallyFlow only opens the Tally you chose before, or the only one installed. With several installs, open the right Tally yourself once and choose it under **Settings (⚙️) ➔ Tally Prime Connection**. |
-| Company list says **No company open in Tally Prime** | Tally is closed, unreachable, or has no company open. Open Tally Prime and your company, and check the header shows **ONLINE**. |
-| Add Bill says **Tally Prime is offline** and the company list is empty | TallyFlow has never read this Tally's companies yet. Open Tally Prime once with your company so TallyFlow can remember it; after that you can save bills even when Tally is offline. |
-| Add Bill says **This bill is already in Tally** | The supplier already has a bill with that number (paid or unpaid). Check the bill number; choose **Post anyway** only if it really is a different bill. |
-| An entry on **Pending** says **Needs attention** | The reason is shown under the status. Click the pencil to fix it (often the date or bill number) and then **Post**, or delete the entry. |
-| Editing or deleting an unpaid bill shows **Server Error** | A bug in v2.0.6. Install v2.0.7 or later. |
-| **New Company** says Tally Prime is running as administrator | Close Tally Prime and open it normally (not *Run as administrator*). If the Tally shortcut always runs as administrator, untick it under right-click ➔ **Properties ➔ Compatibility**. |
-| **New Company** says Tally did not react / did not open the Creation screen / did not confirm | Close any message or half-filled screen in Tally and try again. Send the picture saved in `%APPDATA%\TallyFlow\logs\create_company_*.png` to support. You can always create the company in Tally (Alt+K ➔ Create); TallyFlow shows it automatically. |
-| Desktop icon still shows the old logo | Install v2.0.6 or later (shortcuts then use a separate `TallyFlow.ico`). If an old icon remains, delete that shortcut and use the new one. |
-| TallyFlow starts by itself when Windows starts | Install v2.0.5 or later: it removes the old "start with Windows" shortcut. |
-| Enter does not post the bill | By design: Enter moves through the fields to the **Save / Post** button; press Enter on that button, or press **Ctrl + S**. |
-| Pay Bill says **Cash payment not allowed** | One cash payment cannot be more than ₹10,000 (no exceptions). Pay by UPI / NEFT / cheque, or split it into payments of up to ₹10,000. |
-| Pay Bill says **Cash above the day limit** | The supplier's cash for that day goes above ₹10,000 (Income Tax s.40A(3)). Tick *I understand* and **Post in cash**, or pay by UPI / NEFT / cheque. Your CA can see these days in **Audit Log ➔ Cash report**. |
-| A file is refused when attaching | Only JPG, PNG or PDF up to 10 MB are accepted (checked by content). Save the photo as JPG, or the document as PDF. |
-| **PDF** / **Excel** download does nothing in the desktop app | Install v2.0.10 or later: downloads now open the **Save As** window. |
-| A user does not see the **Pending** tab | Give them **Pending** under **Users → Feature Access Permissions**. |
-| A company created in Tally is not in the list | Open that company in Tally Prime; TallyFlow picks it up within about 15 seconds. |
-| The 📎 icon is grey | No file is attached yet. Click it to **Add file** (Unpaid Bills). |
-| A voucher folder is named `Unnumbered_TF-...` or the message says *Vch No. not read yet* | TallyFlow could not read the number from Tally right after posting. Open **Settings ⚙️ → Data & folders → Tally voucher numbers → Refresh** (administrators). |
-| Folder Vch No. differs from Tally's Day Book | Tally renumbered vouchers (automatic numbering after a delete / insert). Click **Settings ⚙️ → Data & folders → Tally voucher numbers → Refresh**. |
-| Where is the voucher folder / **Open folder** button? | Since v2.0.11 it is not shown after posting. Use **Settings ⚙️ → Data & folders → Where your data is saved → Voucher folders → Open** (administrators). It opens on the PC where TallyFlow runs. |
-| **Reports** says the company is not open in Tally Prime | Open that company in Tally (F3: Company) and click **Refresh**. |
-| A user does not see the **Reports** tab | Give them **Reports** under **Users → Feature Access Permissions**. |
-| A user does not see **Customers** | Give them **Receive Payment** and / or **Customers** under **Users → Feature Access Permissions**. |
-| A customer is not in the list | Only ledgers under **Sundry Debtors** in Tally are customers. Check the ledger's group in Tally. |
-| Receive Payment says *Rs. 2,00,000 or more in cash … s.269ST* | The law does not allow it. Take UPI, NEFT or cheque. |
-| Receive Payment says *… is not a bank ledger* | Create the bank ledger in Tally (under Bank Accounts) or choose another bank. |
-| A tab shows a different company than I chose | Since v2.0.12 every tab uses the company you chose last. Update TallyFlow. |
-| *Company '…' is not open in Tally Prime* | Open that company in Tally (F3: Company), then refresh. TallyFlow never shows or posts to another company instead. |
-| Edit / Delete says *Tally has payments against it* | A payment in Tally (also one entered by hand) is set against that bill. Delete or change that payment in Tally first, then edit the bill. |
-| A due date looks wrong | If the bill has a Credit Period in Tally, that date is used. Otherwise check **Settings ⚙️ → Rules → Credit days** for that supplier (and the default). |
-| The dashboard does not show a bill I just entered | It keeps Tally's figures for one minute. Click **Refresh**. |
-| A bill in Reports shows as unpaid although it was paid | The payment in Tally is not against that bill (*On Account* or another bill). It is listed under *Advance / on-account*. Correct the bill-wise details in Tally if needed. |
-| Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. The GitHub repository must be public. |
+| Every screen shows **Network Failure**, or TallyFlow does not start | Install the latest version. Details are in `%APPDATA%\TallyFlow\logs\app.log`. |
+| A screen shows **Something went wrong … ref XXXXXX** | Send `%APPDATA%\TallyFlow\logs\errors.log` to support (search for the ref). |
+| Header shows **Tally offline**, or the company list is empty | Open Tally Prime and your company. The XML port must be on (F1 ➔ Settings ➔ Connectivity, port 9000). Check **Settings ⚙️ ➔ Tally connection**. |
+| *Company '…' is not open in Tally Prime* | Open that company in Tally (F3: Company), then refresh. TallyFlow never uses another company instead. |
+| TallyFlow uses the wrong Tally | **Settings ⚙️ ➔ Tally connection ➔ Use this Tally** on the right one. |
+| A supplier or customer is missing | Suppliers are ledgers under **Sundry Creditors**, customers under **Sundry Debtors** (or a group inside them). Check the ledger's group in Tally. |
+| *This bill is already in Tally* | The supplier already has a bill with that number. Check it; choose **Post anyway** only if it really is a different bill. |
+| Edit / Delete says *Tally has payments against it* | Delete or change that payment in Tally first, then edit the bill. |
+| A cash payment or receipt is refused | One cash payment can be at most ₹10,000 (s.40A(3)); cash of ₹2,00,000 or more from one customer in a day is not allowed (s.269ST). Use UPI, NEFT or cheque. |
+| Tally rejects the date | TallyPrime **EDU** accepts only the 1st, 2nd and 31st of a month; the date must be inside the financial year. |
+| An entry on **Pending** says **Needs attention** | The reason is shown. Fix it with the pencil, then **Post**. |
+| A user does not see a tab | Give the permission under **Users ➔ Feature Access Permissions** (Add Bill, Pay Bill, Receive Payment, Customers, Reports, Pending, …). |
+| A due date looks wrong | The bill's / invoice's Credit Period in Tally is used first; otherwise check **Settings ⚙️ ➔ Rules ➔ credit days**. |
+| The update is not offered | See `%APPDATA%\TallyFlow\updates\update.log`. The GitHub repository must be public; installs older than v2.0.2 need the new installer once. |
 
 ---
 
@@ -669,7 +594,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **271 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **272 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
@@ -699,15 +624,11 @@ python production_smoke_test.py
 ```
 Checks SPA delivery, health, sign-in, company masters, paginated bills and user management on a running TallyFlow server.
 
+**Checked for v2.0.14 against a real TallyPrime EDU (test company):** a customer in a group inside Sundry Debtors (*QA Students*) is found by search; a ₹15,000 invoice received as 5,000 + 5,000 + 5,000 (Receipts 6, 7, 8) through the Receive Payment screen, with the amount left filled in after each part and the earlier payments listed; the statement shows the three payments and the invoice as Received; all supplier screens still open and their figures are unchanged (TF QA Co ₹3,960 in 9 bills, PK ₹65,000 in 3).
+
 **Checked for v2.0.13 against a real TallyPrime EDU (test company):** sales invoices entered in Tally are read with Tally's due dates (late 8 days shown); UPI 10,600 + TDS 1,180 + write-off 20 posted one Receipt that settles INV-QA-1 (Tally: customer credited 11,800 against the invoice; bank, TDS and discount debited); part receipt by NEFT; more than the balance refused; cash ₹2,00,000 refused and a second cash receipt the same day refused when the day total reaches ₹2,00,000; a receipt from the Receive Payment form (27,000 UPI + TDS 2,990 + write-off 10) settled INV-QA-2 as Receipt 5; Customer Statements, Unpaid Invoices with *Late*, Unpaid Bills with *Due / Late*; a bill deleted by its Tally MasterID with every payment kept; only real bank ledgers offered.
 
 **Checked for v2.0.12 against a real TallyPrime EDU (test company):** a company that is not open gives a clear message on Statements, ledgers and Unpaid Bills (no other company's data); the new unpaid list equals the old one bill for bill (TF QA Co 8 bills, PK 3); a part payment entered by hand in Tally (Payment 7) blocks Edit and Delete with the reason while an unpaid bill still edits; the company chosen on Dashboard, Statements, Unpaid Bills or Reports stays on every tab; Reports with From / To and *Still to pay* match the Dashboard (₹3,960 in 9 bills); the new Settings sections show the current cash rule and credit days.
-
-**Checked for v2.0.11 against a real TallyPrime EDU (test company):** credit days written to Tally and read back (45 days typed → due 16-12-2026; supplier's 10 days → 11-11-2026; a bill from the Add Bill form with 25 days → 26-11-2026); Dashboard totals equal to Reports (₹3,750 unpaid in 8 bills, ₹150 due this week, ₹3,350 overdue, ₹5,000 cash in November); clicking a supplier, a due bill (→ Pay Bill) and Settings → Credit days; Reports for November, all suppliers and one supplier: every bill, paid and remaining, matched the Supplier Statement and Tally's closing balance; *Not fully paid* filter, Ledger view (due at end = Tally), PDF and Excel downloads, a company that is not open (clear message), a user without access to a company (refused); a bill posted from Add Bill showed *Tally Vch No.: Journal 8* with no folder path and appeared in the report; Settings listed all data folders.
-
-**Checked for v2.0.10 against a real TallyPrime EDU (test company):** bill → Journal Vch 1, UPI payment → Payment Vch 1, cash advance → Payment Vch 2, folders and details PDFs match Tally's Day Book exactly; delete and refresh behave as described. Also: a part payment shows under its own bill with its 📎 proof and **Pay balance ₹600**, the *Pending* permission is listed under Users, and the company list refreshes on its own.
-
-**Checked for v2.0.8 against a real TallyPrime EDU (in a test company):** sign-in, add bill, duplicate warning, unpaid list, edit, delete, pay bill, supplier statement, audit log with PDF and Excel export, Pending, Settings, Users, theme, keyboard shortcuts, sign-out and New Company: all passed, with no server errors.
 
 ---
 

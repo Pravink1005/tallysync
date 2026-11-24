@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, HandCoins, X } from 'lucide-react';
+import { CheckCircle2, HandCoins, Search, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
@@ -21,13 +21,37 @@ type Mode = (typeof MODES)[number][0];
 export interface OpenInvoice {
   company: string; customer: string; ref: string; date: string; amount: number; original_amount: number;
   paid_amount: number; voucher_no: string; due_date: string; overdue_days: number | null; days_to_due: number | null;
+  payments?: { voucher_no: string; date: string; amount: number }[];
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-const dmy = (s: string) => (s && s.length >= 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s);
+/** dd-mm-yyyy from YYYY-MM-DD or YYYYMMDD */
+export const dmy = (s: string) => {
+  const d = String(s || '').replace(/-/g, '');
+  return d.length === 8 ? `${d.slice(6, 8)}-${d.slice(4, 6)}-${d.slice(0, 4)}` : s;
+};
 const num = (v: string) => (v.trim() === '' ? 0 : Math.round(parseFloat(v) * 100) / 100 || 0);
-const field = 'w-full bg-background border border-border text-text text-sm rounded-md px-3 py-2 focus:outline-none focus:border-primary';
-const label = 'block text-xs font-bold text-text-muted mb-1';
+const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition';
+const lbl = 'block text-xs font-semibold text-text-muted mb-1.5';
+
+const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
+  <section className="bg-surface border border-border rounded-xl p-5">
+    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-4">
+      <span className={`w-6 h-6 rounded-full grid place-items-center text-xs ${done ? 'bg-emerald-500 text-white' : 'bg-primary/15 text-primary'}`}>
+        {done ? '✓' : n}
+      </span>
+      {title}
+    </h3>
+    {children}
+  </section>
+);
+
+const DueChip: React.FC<{ inv: OpenInvoice }> = ({ inv }) =>
+  inv.overdue_days ? (
+    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/15 text-rose-400">Late {inv.overdue_days} days</span>
+  ) : inv.due_date ? (
+    <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-surface-raised text-text-muted">Due {dmy(inv.due_date)}</span>
+  ) : null;
 
 export const ReceivePaymentPage: React.FC = () => {
   const { companies, company, setCompany } = useCompanies();
@@ -37,6 +61,9 @@ export const ReceivePaymentPage: React.FC = () => {
   const [sp] = useSearchParams();
 
   const [customer, setCustomer] = useState(sp.get('customer') || '');
+  const [query, setQuery] = useState('');
+  const [listOpen, setListOpen] = useState(false);
+  const [hi, setHi] = useState(0);
   const [invoiceRef, setInvoiceRef] = useState(sp.get('invoice') || '');
   const [mode, setMode] = useState<Mode>('UPI');
   const [date, setDate] = useState(today());
@@ -48,7 +75,9 @@ export const ReceivePaymentPage: React.FC = () => {
   const [tds, setTds] = useState('');
   const [writeOff, setWriteOff] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
-  const [done, setDone] = useState<null | { message: string; vch: string | null; settled: number; left: number | null }>(null);
+  const [tried, setTried] = useState(false);
+  const [done, setDone] = useState<null | { message: string; vch: string | null; left: number | null }>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const { data: masters } = useQuery<MastersData & { customers?: string[]; bank_ledgers?: string[] }>({
     queryKey: ['masters', company],
@@ -56,30 +85,56 @@ export const ReceivePaymentPage: React.FC = () => {
     enabled: !!company,
   });
   const customers = masters?.customers || [];
-  const banks = masters?.bank_ledgers || []; // only banks that exist in Tally
+  const banks = masters?.bank_ledgers || [];
   useEffect(() => {
     if (!bank && banks.length) setBank(banks[0]);
   }, [banks, bank]);
-  const knownCustomer = customers.find((c) => c.toLowerCase() === customer.trim().toLowerCase());
 
-  const { data: open } = useQuery<{ items: OpenInvoice[] }>({
-    queryKey: ['unpaid-invoices', company, knownCustomer],
-    queryFn: async () => (await api.get('/customers/unpaid', { params: { company, customer: knownCustomer } })).data,
-    enabled: !!company && !!knownCustomer,
+  // Every open invoice of the company: totals per customer for the search list, and the chosen customer's invoices
+  const { data: allOpen, isFetching: loadingOpen } = useQuery<{ items: OpenInvoice[] }>({
+    queryKey: ['unpaid-invoices', company, 'all'],
+    queryFn: async () => (await api.get('/customers/unpaid', { params: { company } })).data,
+    enabled: !!company,
     retry: false,
   });
+  const owed = useMemo(() => {
+    const m: Record<string, { total: number; count: number; late: number }> = {};
+    for (const i of allOpen?.items || []) {
+      const o = (m[i.customer] ||= { total: 0, count: 0, late: 0 });
+      o.total += i.amount;
+      o.count += 1;
+      if (i.overdue_days) o.late += i.amount;
+    }
+    return m;
+  }, [allOpen]);
   const { data: rules } = useQuery<{ writeoff_limit: number; cash_limit: number }>({
     queryKey: ['receipt-rules'],
     queryFn: async () => (await api.get('/customers/receipt-rules')).data,
   });
-  const invoices = open?.items || [];
+
+  const known = customers.find((c) => c.toLowerCase() === customer.trim().toLowerCase());
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q ? customers.filter((c) => c.toLowerCase().includes(q)) : customers;
+    return [...list].sort((a, b) => (owed[b]?.total || 0) - (owed[a]?.total || 0) || a.localeCompare(b)).slice(0, 50);
+  }, [customers, query, owed]);
+  const invoices = (allOpen?.items || []).filter((i) => i.customer === known).sort((a, b) => (a.date < b.date ? -1 : 1));
   const invoice = invoices.find((i) => i.ref === invoiceRef);
 
-  // a new invoice: fill in its balance
+  // choosing an invoice (or its balance changing after a part payment) fills in what is left
   useEffect(() => {
     if (invoice) setAmount(String(invoice.amount));
     setWriteOff(false);
-  }, [invoice?.ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [invoice?.ref, invoice?.amount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (c: string) => {
+    setCustomer(c);
+    setQuery('');
+    setListOpen(false);
+    setInvoiceRef('');
+    setAmount('');
+    setDone(null);
+  };
 
   const received = num(amount);
   const tdsAmt = hasTds ? num(tds) : 0;
@@ -87,200 +142,311 @@ export const ReceivePaymentPage: React.FC = () => {
   const canWriteOff = !!invoice && left > 0.004 && left <= (rules?.writeoff_limit ?? 100) + 0.004;
   const wo = writeOff && canWriteOff ? left : 0;
   const over = invoice ? received + tdsAmt + wo - invoice.amount > 0.004 : false;
-  const cashTooMuch = mode === 'Cash' && received >= (rules?.cash_limit ?? 200000);
   const needsRef = mode !== 'Cash';
 
   const problems = useMemo(() => {
     const p: string[] = [];
-    if (!knownCustomer) p.push('Choose a customer.');
+    if (!known) p.push('Choose the customer who paid.');
     if (received <= 0) p.push('Enter the amount received.');
-    if (over) p.push(`Received + TDS is more than the invoice balance ${formatINR(invoice!.amount)}.`);
-    if (cashTooMuch) p.push('Rs. 2,00,000 or more in cash is not allowed (s.269ST). Ask for UPI, NEFT or cheque.');
+    if (over) p.push(`More than the ${formatINR(invoice!.amount)} left on ${invoice!.ref}. Record the extra as an advance.`);
+    if (mode === 'Cash' && received >= (rules?.cash_limit ?? 200000)) p.push('₹2,00,000 or more in cash is not allowed (s.269ST). Take UPI, NEFT or cheque.');
+    if (needsRef && !bank) p.push('Choose the bank account.');
     if (needsRef && !instRef.trim()) p.push(mode === 'Bank Cheque' ? 'Enter the cheque number.' : 'Enter the UTR / reference number.');
-    if (mode === 'UPI' && instRef.trim() && instRef.trim().length !== 12) p.push('The UPI reference has 12 characters.');
+    if (mode === 'UPI' && instRef.trim() && instRef.trim().length !== 12) p.push('A UPI reference has 12 characters.');
     return p;
-  }, [knownCustomer, received, over, cashTooMuch, needsRef, instRef, mode, invoice]);
+  }, [known, received, over, invoice, mode, rules, needsRef, bank, instRef]);
 
   const save = useMutation({
     mutationFn: async () => {
       const ids = files.length ? await uploadFiles(company, files) : [];
       return (await api.post('/customers/receipts', {
-        company, customer: knownCustomer, invoice_ref: invoiceRef, receipt_mode: mode, receipt_date: date,
+        company, customer: known, invoice_ref: invoiceRef, receipt_mode: mode, receipt_date: date,
         amount: received, bank_account: mode === 'Cash' ? null : bank, instrument_ref: needsRef ? instRef.trim() : null,
         instrument_date: mode === 'Bank Cheque' && instDate ? instDate : null,
         tds_amount: tdsAmt, writeoff_amount: wo, attachment_ids: ids,
       })).data;
     },
     onSuccess: (r) => {
-      setDone({ message: r.message, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null, settled: r.settled, left: r.invoice_balance_after });
+      setDone({ message: r.message, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null, left: r.invoice_balance_after });
       success('Payment received', r.message);
       qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       qc.invalidateQueries({ queryKey: ['customer-statement'] });
       refreshAttachments();
-      setInvoiceRef(''); setAmount(''); setInstRef(''); setInstDate(''); setTds(''); setHasTds(false); setWriteOff(false); setFiles([]);
+      // keep the customer (and the invoice if something is left) for the next part payment
+      if (!r.invoice_balance_after) setInvoiceRef('');
+      setAmount(''); setInstRef(''); setInstDate(''); setTds(''); setHasTds(false); setWriteOff(false); setFiles([]); setTried(false);
     },
   });
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (!problems.length) save.mutate();
+  };
 
   return (
-    <div className="space-y-4 max-w-5xl">
-      <div>
-        <h2 className="text-lg font-bold text-text flex items-center gap-2"><HandCoins className="w-5 h-5 text-emerald-400" /> Receive Payment</h2>
-        <p className="text-xs text-text-muted mt-0.5">Money received from a customer. It is posted to Tally as a Receipt against the invoice.</p>
+    <div className="space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-text flex items-center gap-2"><HandCoins className="w-6 h-6 text-emerald-400" /> Receive Payment</h2>
+          <p className="text-sm text-text-muted mt-1">Money received from a customer, saved in Tally as a Receipt against the invoice.</p>
+        </div>
+        <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
+          {companies.length === 0 && <option value="">No company open in Tally</option>}
+          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
       </div>
 
-      <form
-        className="grid gap-4 lg:grid-cols-[1.4fr_1fr]"
-        onSubmit={(e) => { e.preventDefault(); if (!problems.length) save.mutate(); }}
-      >
-        <div className="bg-surface border border-border rounded-xl p-4 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={label} htmlFor="rp-company">Company</label>
-              <select id="rp-company" value={company} onChange={(e) => { setCompany(e.target.value); setCustomer(''); setInvoiceRef(''); }} className={field}>
-                {companies.length === 0 && <option value="">No company open in Tally</option>}
-                {companies.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={label} htmlFor="rp-customer">Customer</label>
-              <input id="rp-customer" list="rp-customers" value={customer} autoComplete="off" placeholder="Type or choose a customer"
-                onChange={(e) => { setCustomer(e.target.value); setInvoiceRef(''); }} className={field} />
-              <datalist id="rp-customers">{customers.map((c) => <option key={c} value={c} />)}</datalist>
-              {customer && !knownCustomer && <p className="text-2xs text-rose-400 mt-1">Not a customer (Sundry Debtors) in {company}.</p>}
+      {done && (
+        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4" role="status">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="flex-1 text-sm">
+            <div className="font-bold text-text">{done.message}</div>
+            <div className="text-text-muted mt-0.5">
+              Tally Vch No.: <b className="font-mono text-text">{done.vch || 'not read yet'}</b>
+              {done.left !== null && <> · Left on the invoice: <b className="font-mono text-text">{formatINR(done.left)}</b></>}
             </div>
           </div>
+          <button type="button" onClick={() => setDone(null)} aria-label="Close" className="text-text-muted hover:text-text"><X className="w-4 h-4" /></button>
+        </div>
+      )}
 
-          <div>
-            <label className={label} htmlFor="rp-invoice">Against invoice</label>
-            <select id="rp-invoice" value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} className={field} disabled={!knownCustomer}>
-              <option value="">No invoice (advance / on account)</option>
-              {invoices.map((i) => (
-                <option key={i.ref} value={i.ref}>
-                  {i.ref} · {dmy(i.date)} · {formatINR(i.amount)} to receive{i.overdue_days ? ` · late ${i.overdue_days} days` : i.due_date ? ` · due ${dmy(i.due_date)}` : ''}
-                </option>
-              ))}
-            </select>
-            {knownCustomer && open && invoices.length === 0 && <p className="text-2xs text-text-muted mt-1">This customer has no open invoices.</p>}
-          </div>
-
-          <div>
-            <span className={label}>Received by</span>
-            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Received by">
-              {MODES.map(([m, text]) => (
-                <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
-                  className={`py-2 rounded-md border text-xs font-bold ${mode === m ? 'bg-primary/10 border-primary text-primary' : 'border-border text-text-muted hover:bg-surface-raised'}`}>
-                  {text}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={label} htmlFor="rp-amount">Amount received (₹)</label>
-              <input id="rp-amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                className={`${field} font-mono font-bold`} placeholder="0.00" />
-            </div>
-            <div>
-              <label className={label} htmlFor="rp-date">Date received</label>
-              <input id="rp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
-            </div>
-          </div>
-
-          {mode !== 'Cash' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={label} htmlFor="rp-bank">Into bank account</label>
-                <select id="rp-bank" value={bank} onChange={(e) => setBank(e.target.value)} className={field}>
-                  {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
-                  {banks.map((b) => <option key={b} value={b}>{b}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={label} htmlFor="rp-ref">{mode === 'Bank Cheque' ? 'Cheque number' : 'UTR / reference number'}</label>
-                <input id="rp-ref" value={instRef} onChange={(e) => setInstRef(e.target.value)} className={`${field} font-mono`}
-                  placeholder={mode === 'UPI' ? '12 characters' : ''} />
-              </div>
-              {mode === 'Bank Cheque' && (
+      <form className="grid gap-5 lg:grid-cols-[1fr_340px]" onSubmit={submit} noValidate>
+        <div className="space-y-5">
+          {/* 1. Customer */}
+          <Step n={1} title="Who paid?" done={!!known}>
+            {known && !listOpen ? (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3">
                 <div>
-                  <label className={label} htmlFor="rp-chq">Cheque date</label>
-                  <input id="rp-chq" type="date" value={instDate} onChange={(e) => setInstDate(e.target.value)} className={field} />
+                  <div className="text-base font-bold text-text">{known}</div>
+                  <div className="text-xs text-text-muted mt-0.5">
+                    {owed[known] ? <>Owes <b className="text-text">{formatINR(owed[known].total)}</b> on {owed[known].count} invoice{owed[known].count === 1 ? '' : 's'}
+                      {owed[known].late > 0.01 && <span className="text-rose-400 font-semibold"> · {formatINR(owed[known].late)} late</span>}</>
+                      : 'No open invoices'}
+                  </div>
+                </div>
+                <button type="button" onClick={() => { setListOpen(true); setTimeout(() => searchRef.current?.focus(), 0); }}
+                  className="text-sm font-semibold text-primary hover:underline">Change</button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Search className="w-4 h-4 text-text-muted absolute left-3 top-3.5" />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setListOpen(true); setHi(0); }}
+                  onFocus={() => setListOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+                    else if (e.key === 'Enter' && listOpen && matches[hi]) { e.preventDefault(); pick(matches[hi]); }
+                    else if (e.key === 'Escape') setListOpen(false);
+                  }}
+                  placeholder={customers.length ? `Search ${customers.length} customer${customers.length === 1 ? '' : 's'}...` : 'No customers in this company'}
+                  aria-label="Customer"
+                  aria-expanded={listOpen}
+                  className={`${input} pl-9`}
+                />
+                {listOpen && (
+                  <ul className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-border divide-y divide-border" role="listbox" aria-label="Customers">
+                    {matches.map((c, i) => (
+                      <li key={c} role="option" aria-selected={i === hi}>
+                        <button type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(c)}
+                          className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left ${i === hi ? 'bg-primary/10' : 'hover:bg-surface-raised'}`}>
+                          <span className="text-sm font-semibold text-text">{c}</span>
+                          <span className="text-xs text-right">
+                            {owed[c] ? <><b className="font-mono text-text">{formatINR(owed[c].total)}</b>
+                              {owed[c].late > 0.01 && <span className="ml-2 text-rose-400 font-semibold">late</span>}</>
+                              : <span className="text-text-muted">nothing due</span>}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    {matches.length === 0 && (
+                      <li className="px-4 py-3 text-sm text-text-muted">
+                        No customer matches "{query}". Customers are ledgers under <b>Sundry Debtors</b> (or a group inside it) in Tally.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+          </Step>
+
+          {/* 2. Invoice */}
+          <Step n={2} title="For which invoice?" done={!!known && (!!invoice || invoiceRef === '') && received > 0}>
+            {!known ? (
+              <p className="text-sm text-text-muted">Choose the customer first.</p>
+            ) : loadingOpen && !allOpen ? (
+              <p className="text-sm text-text-muted">Reading invoices from Tally...</p>
+            ) : (
+              <div className="space-y-2" role="radiogroup" aria-label="Invoice">
+                {invoices.map((i) => (
+                  <label key={i.ref} className={`flex items-center gap-3 rounded-lg border px-4 py-3 cursor-pointer transition ${
+                    invoiceRef === i.ref ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-border hover:bg-surface-raised'}`}>
+                    <input type="radio" name="invoice" checked={invoiceRef === i.ref} onChange={() => setInvoiceRef(i.ref)} className="w-4 h-4" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-text">{i.ref}</span>
+                        <span className="text-xs text-text-muted">{dmy(i.date)} · {formatINR(i.original_amount)}</span>
+                        <DueChip inv={i} />
+                      </div>
+                      {i.paid_amount > 0.01 && (
+                        <div className="text-xs text-emerald-400 mt-0.5">
+                          Received {formatINR(i.paid_amount)} in {i.payments?.length || 1} payment{(i.payments?.length || 1) === 1 ? '' : 's'}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono font-bold text-text">{formatINR(i.amount)}</div>
+                      <div className="text-2xs text-text-muted">left</div>
+                    </div>
+                  </label>
+                ))}
+                <label className={`flex items-center gap-3 rounded-lg border px-4 py-3 cursor-pointer transition ${
+                  invoiceRef === '' ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-border hover:bg-surface-raised'}`}>
+                  <input type="radio" name="invoice" checked={invoiceRef === ''} onChange={() => setInvoiceRef('')} className="w-4 h-4" />
+                  <div>
+                    <div className="font-semibold text-text">Advance (no invoice)</div>
+                    <div className="text-xs text-text-muted">Money received before the invoice, kept on the customer's account.</div>
+                  </div>
+                </label>
+              </div>
+            )}
+          </Step>
+
+          {/* 3. Payment */}
+          <Step n={3} title="How much and how?">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={lbl} htmlFor="rp-amount">Amount received (₹)</label>
+                <input id="rp-amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
+                  className={`${input} font-mono text-lg font-bold`} placeholder="0.00" />
+                {invoice && received > 0 && received + tdsAmt < invoice.amount - 0.004 && !canWriteOff && (
+                  <p className="text-xs text-text-muted mt-1">Part payment: {formatINR(invoice.amount - received - tdsAmt)} stays due on {invoice.ref}.</p>
+                )}
+              </div>
+              <div>
+                <label className={lbl} htmlFor="rp-date">Date received</label>
+                <input id="rp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={input} />
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <span className={lbl}>Received by</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Received by">
+                {MODES.map(([m, text]) => (
+                  <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+                    className={`py-2.5 rounded-lg border text-sm font-semibold transition ${mode === m ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:bg-surface-raised hover:text-text'}`}>
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {mode !== 'Cash' ? (
+              <div className="grid gap-4 sm:grid-cols-2 mt-4">
+                <div>
+                  <label className={lbl} htmlFor="rp-bank">Into bank account</label>
+                  <select id="rp-bank" value={bank} onChange={(e) => setBank(e.target.value)} className={input}>
+                    {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
+                    {banks.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={lbl} htmlFor="rp-ref">{mode === 'Bank Cheque' ? 'Cheque number' : 'UTR / reference number'}</label>
+                  <input id="rp-ref" value={instRef} onChange={(e) => setInstRef(e.target.value)} className={`${input} font-mono`}
+                    placeholder={mode === 'UPI' ? '12 characters' : ''} />
+                </div>
+                {mode === 'Bank Cheque' && (
+                  <div>
+                    <label className={lbl} htmlFor="rp-chq">Cheque date</label>
+                    <input id="rp-chq" type="date" value={instDate} onChange={(e) => setInstDate(e.target.value)} className={input} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-text-muted mt-3">Cash of ₹2,00,000 or more from one customer in a day is not allowed (Income Tax s.269ST).</p>
+            )}
+
+            <div className="mt-4 rounded-lg bg-surface-raised p-3">
+              <label className="flex items-center gap-2.5 text-sm font-semibold text-text cursor-pointer">
+                <input type="checkbox" checked={hasTds} onChange={(e) => setHasTds(e.target.checked)} className="w-4 h-4" />
+                The customer deducted TDS
+              </label>
+              {hasTds && (
+                <div className="flex flex-wrap items-center gap-2 mt-3">
+                  <input aria-label="TDS amount" type="number" min="0" step="0.01" value={tds} onChange={(e) => setTds(e.target.value)}
+                    className={`${input} max-w-[170px] font-mono`} placeholder="TDS amount" />
+                  {invoice && [1, 2, 10].map((p) => (
+                    <button key={p} type="button" onClick={() => setTds(String(Math.round(invoice.original_amount * p) / 100))}
+                      className="px-2.5 py-1.5 rounded-md border border-border text-xs font-semibold hover:bg-surface">{p}%</button>
+                  ))}
+                  <span className="text-xs text-text-muted w-full">Goes to your TDS Receivable ledger; the invoice counts as paid.</span>
                 </div>
               )}
             </div>
-          )}
-          {mode === 'Cash' && (
-            <p className="text-2xs text-text-muted">Cash of ₹2,00,000 or more from one customer in a day is not allowed (Income Tax s.269ST).</p>
-          )}
 
-          <div className="rounded-lg border border-border p-3 space-y-2">
-            <label className="flex items-center gap-2 text-sm font-semibold text-text cursor-pointer">
-              <input type="checkbox" checked={hasTds} onChange={(e) => setHasTds(e.target.checked)} className="w-4 h-4" />
-              The customer deducted TDS
-            </label>
-            {hasTds && (
-              <div className="flex flex-wrap items-center gap-2">
-                <input aria-label="TDS amount" type="number" min="0" step="0.01" value={tds} onChange={(e) => setTds(e.target.value)}
-                  className={`${field} max-w-[180px] font-mono`} placeholder="TDS amount" />
-                {invoice && [1, 2, 10].map((p) => (
-                  <button key={p} type="button" onClick={() => setTds(String(Math.round(invoice.original_amount * p) / 100))}
-                    className="px-2 py-1 rounded border border-border text-2xs font-bold hover:bg-surface-raised">{p}% of invoice</button>
-                ))}
-                <span className="text-2xs text-text-muted w-full">Posted to the TDS Receivable ledger, so the invoice is settled in full.</span>
-              </div>
-            )}
-          </div>
-
-          <AttachmentPicker label="Payment proof" hint="Optional: UTR screenshot, cheque, bank advice (JPG, PNG or PDF, up to 10 MB)."
-            files={files} onChange={setFiles} />
+            <div className="mt-4">
+              <AttachmentPicker label="Payment proof" hint="Optional: UTR screenshot, cheque or bank advice (JPG, PNG or PDF, up to 10 MB)."
+                files={files} onChange={setFiles} />
+            </div>
+          </Step>
         </div>
 
         {/* Summary */}
-        <div className="bg-surface border border-border rounded-xl p-4 space-y-3 h-fit lg:sticky lg:top-4">
-          <h3 className="text-sm font-bold text-text">Summary</h3>
-          <dl className="text-sm space-y-1.5">
-            <div className="flex justify-between"><dt className="text-text-muted">Invoice</dt><dd className="font-bold">{invoice ? invoice.ref : 'Advance (no invoice)'}</dd></div>
-            {invoice && <div className="flex justify-between"><dt className="text-text-muted">To receive</dt><dd className="font-mono">{formatINR(invoice.amount)}</dd></div>}
-            <div className="flex justify-between"><dt className="text-text-muted">Received</dt><dd className="font-mono text-emerald-400">{formatINR(received)}</dd></div>
-            {tdsAmt > 0 && <div className="flex justify-between"><dt className="text-text-muted">TDS deducted</dt><dd className="font-mono">{formatINR(tdsAmt)}</dd></div>}
-            {wo > 0 && <div className="flex justify-between"><dt className="text-text-muted">Written off</dt><dd className="font-mono">{formatINR(wo)}</dd></div>}
-            {invoice && (
-              <div className="flex justify-between border-t border-border pt-1.5 font-bold">
-                <dt>Still to receive</dt>
-                <dd className={`font-mono ${left - wo > 0.004 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(Math.max(0, left - wo))}</dd>
-              </div>
-            )}
-          </dl>
-          {canWriteOff && (
-            <label className="flex items-start gap-2 text-xs text-text cursor-pointer rounded-md bg-amber-500/10 border border-amber-500/30 p-2">
-              <input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} className="mt-0.5" />
-              <span>Write off the small difference of <b>{formatINR(left)}</b> as discount (the invoice is then fully settled).</span>
-            </label>
-          )}
-          {problems.length > 0 && (
-            <ul className="text-2xs text-rose-400 space-y-0.5">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
-          )}
-          <button type="submit" disabled={problems.length > 0 || save.isPending}
-            className="w-full py-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50">
-            {save.isPending ? 'Saving to Tally...' : 'Save receipt in Tally'}
-          </button>
-        </div>
-      </form>
+        <aside className="space-y-4 lg:sticky lg:top-4 h-fit">
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
+            <dl className="text-sm space-y-2">
+              <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt><dd className="font-semibold text-right truncate">{known || '-'}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-semibold">{invoice ? invoice.ref : 'Advance'}</dd></div>
+              {invoice && <div className="flex justify-between"><dt className="text-text-muted">Due now</dt><dd className="font-mono">{formatINR(invoice.amount)}</dd></div>}
+              <div className="flex justify-between"><dt className="text-text-muted">Receiving</dt><dd className="font-mono text-emerald-400 font-bold">{formatINR(received)}</dd></div>
+              {tdsAmt > 0 && <div className="flex justify-between"><dt className="text-text-muted">TDS</dt><dd className="font-mono">{formatINR(tdsAmt)}</dd></div>}
+              {wo > 0 && <div className="flex justify-between"><dt className="text-text-muted">Written off</dt><dd className="font-mono">{formatINR(wo)}</dd></div>}
+              {invoice && (
+                <div className="flex justify-between border-t border-border pt-2 mt-1 font-bold">
+                  <dt>Left after this</dt>
+                  <dd className={`font-mono ${left - wo > 0.004 ? 'text-amber-400' : 'text-emerald-400'}`}>{formatINR(Math.max(0, left - wo))}</dd>
+                </div>
+              )}
+            </dl>
 
-      {done && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Receipt saved">
-          <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-text flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-400" /> Receipt saved</h3>
-              <button type="button" data-dialog-close onClick={() => setDone(null)} aria-label="Close"><X className="w-4 h-4" /></button>
-            </div>
-            <p className="text-sm text-text">{done.message}</p>
-            <div className="text-sm flex justify-between"><span className="text-text-muted">Tally Vch No.:</span><b className="font-mono text-primary">{done.vch || 'not read yet'}</b></div>
-            {done.left !== null && <div className="text-sm flex justify-between"><span className="text-text-muted">Still to receive on the invoice:</span><b className="font-mono">{formatINR(done.left)}</b></div>}
-            <button type="button" onClick={() => setDone(null)} className="w-full py-2 rounded-md bg-primary text-white text-sm font-bold">Done</button>
+            {canWriteOff && (
+              <label className="mt-3 flex items-start gap-2 text-xs text-text cursor-pointer rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
+                <input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} className="mt-0.5" />
+                <span>Write off the last <b>{formatINR(left)}</b> as discount and close the invoice.</span>
+              </label>
+            )}
+
+            {tried && problems.length > 0 && (
+              <ul className="mt-3 text-xs text-rose-400 space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
+            )}
+            <button type="submit" disabled={save.isPending}
+              className="mt-4 w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition">
+              {save.isPending ? 'Saving in Tally...' : `Save receipt${received > 0 ? ` of ${formatINR(received)}` : ''}`}
+            </button>
           </div>
-        </div>
-      )}
+
+          {invoice && (invoice.payments?.length || 0) > 0 && (
+            <div className="bg-surface border border-border rounded-xl p-5">
+              <h3 className="text-sm font-bold text-text mb-3">Already received for {invoice.ref}</h3>
+              <ol className="space-y-2 text-sm">
+                {invoice.payments!.map((p, idx) => (
+                  <li key={p.voucher_no + p.date} className="flex justify-between gap-2">
+                    <span className="text-text-muted">{idx + 1}. {dmy(p.date)} · Receipt {p.voucher_no}</span>
+                    <span className="font-mono text-emerald-400">{formatINR(p.amount)}</span>
+                  </li>
+                ))}
+                <li className="flex justify-between border-t border-border pt-2 font-bold">
+                  <span>Total received</span><span className="font-mono">{formatINR(invoice.paid_amount)}</span>
+                </li>
+              </ol>
+            </div>
+          )}
+        </aside>
+      </form>
     </div>
   );
 };
