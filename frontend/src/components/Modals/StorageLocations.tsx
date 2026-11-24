@@ -16,8 +16,8 @@ interface Location {
 const size = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 
 /** Settings (administrators): every folder TallyFlow saves to on this PC, with its size and an Open button. */
-export const StorageLocations: React.FC = () => {
-  const [open, setOpen] = useState(false);
+export const StorageLocations: React.FC<{ defaultOpen?: boolean; hideToggle?: boolean }> = ({ defaultOpen = false, hideToggle = false }) => {
+  const [open, setOpen] = useState(defaultOpen);
   const { data } = useQuery<{ root: string; items: Location[]; can_open: boolean }>({
     queryKey: ['settings-storage'],
     queryFn: async () => (await api.get('/settings/storage')).data,
@@ -27,8 +27,8 @@ export const StorageLocations: React.FC = () => {
   const openFolder = (key: string) => api.post('/settings/storage/open', { key }).catch(() => undefined);
 
   return (
-    <div className="pt-1 border-t border-border">
-      <button
+    <div className={hideToggle ? '' : 'pt-1 border-t border-border'}>
+      {!hideToggle && <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
@@ -38,7 +38,7 @@ export const StorageLocations: React.FC = () => {
           <HardDrive className="w-3.5 h-3.5 text-primary" /> Where your data is saved
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-      </button>
+      </button>}
       {open && (
         <div className="mt-1 space-y-2">
           {!data && <div className="text-2xs text-text-muted">Loading...</div>}

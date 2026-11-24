@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import List, Dict, Any
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from backend.app.models import User
 from backend.app.schemas import (
     VendorStatementResponse,
@@ -11,7 +11,7 @@ from backend.app.schemas import (
 )
 from backend.app.deps import require_permission, verify_company_scope
 from backend.app.services.statement_matching import match_bills_and_payments
-from backend.app.services.tally_gateway import fetch_vendor_statement, fetch_unpaid_bills
+from backend.app.services.tally_gateway import fetch_vendor_statement
 
 router = APIRouter(prefix="/api/vendors", tags=["Vendors & Statements"])
 
@@ -26,6 +26,8 @@ def get_vendor_statement(
     verify_company_scope(company, current_user)
     try:
         raw_stmt = fetch_vendor_statement(company, name)
+    except HTTPException:
+        raise  # Tally offline (503) or the company is not open (409): say so, never another company's data
     except Exception:
         raw_stmt = {}
 
@@ -71,43 +73,6 @@ def get_vendor_statement(
             bills_raw.append(v)
         elif float(v.get("paid_amount", 0.0)) > 0 or v_type.lower() in ["payment", "receipt"]:
             payments_raw.append(v)
-
-    # Check currently unpaid bills pool for this vendor
-    try:
-        open_bills_pool = fetch_unpaid_bills([company])
-        vendor_open_bills = [
-            b for b in open_bills_pool
-            if b.vendor.strip().lower() == name.strip().lower()
-        ]
-    except Exception:
-        vendor_open_bills = []
-
-    existing_bill_keys = set()
-    for b in bills_raw:
-        vno = str(b.get("voucher_no", "")).strip().lower()
-        r = str(b.get("ref", "")).strip().lower()
-        if vno:
-            existing_bill_keys.add(vno)
-        if r:
-            existing_bill_keys.add(r)
-
-    # Add any active open bills from pool that haven't been recorded in statement
-    for ob in vendor_open_bills:
-        ref_key = str(ob.ref).strip().lower()
-        if ref_key not in existing_bill_keys:
-            bills_raw.append({
-                "date": ob.date,
-                "type": "Journal",
-                "voucher_no": ob.ref,
-                "ref": ob.ref,
-                "item": ob.item or "Goods/Services",
-                "bill_amount": float(ob.amount),
-                "paid_amount": 0.0,
-                "narration": f"Open Purchase Invoice {ob.ref}",
-                "allocations": [],
-                "is_active_unpaid": True,
-            })
-            existing_bill_keys.add(ref_key)
 
     invoices, unlinked_payments = match_bills_and_payments(bills_raw, payments_raw)
 

@@ -28,7 +28,7 @@ import { DateRangePicker } from '../components/Common/DateRangePicker';
 export const UnpaidBillsPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { selectedCompany, hasPermission } = useAuth();
+  const { selectedCompany, setSelectedCompany, hasPermission } = useAuth();
   const { success } = useToast();
 
   const [page, setPage] = useState(1);
@@ -248,6 +248,7 @@ export const UnpaidBillsPage: React.FC = () => {
             value={filterCompany}
             onChange={(e) => {
               setFilterCompany(e.target.value);
+              if (e.target.value && e.target.value !== 'ALL' && !e.target.value.startsWith('🌐')) setSelectedCompany(e.target.value); // same company on every tab
               setPage(1);
             }}
             className="bg-surface-raised border border-border rounded-lg px-3 py-1.5 text-xs text-text font-bold focus:outline-none focus:border-primary cursor-pointer shadow-2xs"

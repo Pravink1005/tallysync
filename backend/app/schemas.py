@@ -15,6 +15,7 @@ class HealthResponse(BaseModel):
     tally_host: str
     tally_port: int
     environment: str
+    version: str = ""
 
 
 # ==============================================================================

@@ -48,12 +48,12 @@ def test_bills_view_paid_and_remaining_per_bill():
     assert set(bills) == {"BS-1", "BS-3", "K-9"}  # only bills dated in November
     assert (bills["BS-1"]["paid"], bills["BS-1"]["balance"], bills["BS-1"]["status_label"]) == (15000.0, 0.0, "Paid")
     # paid as of today: the December payment of 100 also counts
-    assert (bills["BS-3"]["paid"], bills["BS-3"]["balance"], bills["BS-3"]["status_label"]) == (500.0, 500.0, "Part paid")
+    assert (bills["BS-3"]["paid"], bills["BS-3"]["balance"], bills["BS-3"]["status_label"]) == (500.0, 500.0, "Partly paid")
     assert [p["vch_no"] for p in bills["BS-3"]["payments"]] == ["4", "5"]
     assert bills["BS-3"]["payments"][0] == {"vch_no": "4", "date": "2026-11-20", "amount": 400.0,
                                             "ref": "111122223333", "mode": "UPI"}
     assert bills["BS-3"]["age_days"] == 19 and bills["BS-1"]["age_days"] is None
-    assert (bills["K-9"]["paid"], bills["K-9"]["balance"], bills["K-9"]["status_label"]) == (0.0, 2500.0, "Unpaid")
+    assert (bills["K-9"]["paid"], bills["K-9"]["balance"], bills["K-9"]["status_label"]) == (0.0, 2500.0, "Not paid")
     assert [a["vch_no"] for a in rep["advances"]] == ["3"]
     assert [s["vendor"] for s in rep["suppliers"]] == ["Blue Star", "Kokila"]  # idle supplier left out
 
@@ -105,7 +105,7 @@ def test_exports_are_real_pdf_and_excel():
     assert pdf.startswith(b"%PDF") and len(pdf) > 2000
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(supplier_report.to_xlsx(rep)))
-    assert wb.sheetnames == ["Summary", "Bills", "Advances", "Not in Tally yet"]
+    assert wb.sheetnames == ["Summary", "Bills", "Not against a bill", "Not in Tally yet"]
     rows = [tuple(r) for r in wb["Bills"].iter_rows(values_only=True)]
     header = rows.index(next(r for r in rows if r and r[0] == "Bill date"))
     assert rows[header + 1][:9] == ("01-11-2026", "Blue Star", "BS-1", "Journal 2", "Course", 15000, 15000, 0, "Paid")

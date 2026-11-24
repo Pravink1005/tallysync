@@ -1,0 +1,75 @@
+"""Unpaid bills of a company (Unpaid Bills, Pay Bill, edit / delete checks).
+
+Built from ONE read of the company's vouchers in Tally and the same bill-to-payment
+matching as Supplier Statements, Reports and the Dashboard, so every screen agrees.
+(Before v2.0.12 this asked Tally about each supplier separately: 2+ requests per supplier.)
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from backend.app.services.statement_matching import match_bills_and_payments
+
+
+def _groups(company: str) -> Dict[str, str]:
+    """Tally group chosen for each bill number when it was entered in TallyFlow."""
+    from src.tally_service import get_ui_vouchers_log
+    out: Dict[str, str] = {}
+    clean = (company or "").strip().lower()
+    for entry in get_ui_vouchers_log():
+        comp = (entry.get("company") or "").strip().lower()
+        if comp and clean and comp != clean:
+            continue
+        r = str(entry.get("ref") or entry.get("invoice_no") or "").strip().lower()
+        if r and entry.get("group"):
+            out[r] = entry["group"]
+    return out
+
+
+def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
+                      groups: Dict[str, str] | None = None) -> List[Dict[str, Any]]:
+    """One row per bill that is not fully paid; per supplier, newest bill first."""
+    groups = groups if groups is not None else _groups(company)
+    rows: List[Dict[str, Any]] = []
+    for vendor in sorted(per_vendor, key=str.lower):
+        txs = per_vendor[vendor] or []
+        bills = [t for t in txs if float(t.get("bill_amount") or 0) > 0]
+        pays = [t for t in txs if float(t.get("bill_amount") or 0) <= 0 and float(t.get("paid_amount") or 0) > 0]
+        invoices, _advances = match_bills_and_payments(bills, pays)
+        open_bills = [i for i in invoices if i.balance_amount > 0.01]
+        open_bills.sort(key=lambda i: (str(i.bill_date), int(i.voucher_no) if str(i.voucher_no).isdigit() else 0), reverse=True)
+        for inv in open_bills:
+            amt = round(inv.balance_amount, 2)
+            orig = round(inv.bill_amount, 2)
+            paid = round(inv.paid_amount, 2)
+            part = f" (Partially Paid: ₹{amt:,.2f} of ₹{orig:,.2f})" if paid > 0.01 else ""
+            rows.append({
+                "company": company,
+                "vendor": vendor,
+                "ref": inv.bill_ref,
+                "date": inv.bill_date,
+                "amount": amt,
+                "original_amount": orig,
+                "paid_amount": paid,
+                "payments": [{"voucher_no": p.voucher_no, "date": p.date, "amount": round(p.amount, 2)} for p in inv.payments],
+                "item": inv.item_description,
+                "group": groups.get(str(inv.bill_ref).strip().lower()) or "Fixed Assets",
+                "outstanding": amt,
+                "voucher_no": inv.voucher_no,
+                "label": f"Bill #{inv.bill_ref} ({inv.bill_date}) — ₹{amt:,.2f}{part}",
+            })
+    return rows
+
+
+def change_problem(row: Dict[str, Any] | None, ref: str, action: str) -> str:
+    """Why a bill may not be edited / deleted (paid in Tally, or not found), '' if it may."""
+    if row is None:
+        return (f"Bill '{ref}' cannot be {action} because it is already paid or settled in Tally Prime, "
+                "or it is not in Tally.")
+    if float(row.get("paid_amount") or 0) > 0.01:
+        vchs = ", ".join(f"Payment {p['voucher_no']}" for p in row.get("payments") or [] if p.get("voucher_no"))
+        return (f"Bill '{ref}' cannot be {action}: Tally has payments against it "
+                f"(₹{row['paid_amount']:,.2f} of ₹{row['original_amount']:,.2f} paid{': ' + vchs if vchs else ''}). "
+                "Delete or change that payment in Tally first.")
+    return ""

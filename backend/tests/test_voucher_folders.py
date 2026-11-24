@@ -145,7 +145,7 @@ def test_refresh_is_admin_only(client, customer_a_headers, env):
 
 def test_deleted_bill_folder_is_kept_and_marked(client, superadmin_headers, env, monkeypatch):
     client.post("/api/bills", json=BILL, headers=superadmin_headers)
-    monkeypatch.setattr(bills_router, "fetch_unpaid_bills", lambda comps: [{"ref": "6489"}])
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: {"ref": "6489"})
     monkeypatch.setattr(bills_router, "delete_bill_transaction", lambda **kw: (True, "deleted"))
     client.request("DELETE", "/api/bills/6489", json={"company": "QA_Company_A", "reason": "entered twice"},
                    headers=superadmin_headers)
@@ -154,7 +154,7 @@ def test_deleted_bill_folder_is_kept_and_marked(client, superadmin_headers, env,
 
 def test_edited_bill_keeps_its_tag_and_folder_follows_new_number(client, superadmin_headers, env, monkeypatch):
     tag = client.post("/api/bills", json=BILL, headers=superadmin_headers).json()["tally_id"]
-    monkeypatch.setattr(bills_router, "fetch_unpaid_bills", lambda comps: [{"ref": "6489"}])
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: {"ref": "6489"})
 
     def fake_update(**kw):
         assert kw["narration_tag"] == tag  # the re-posted voucher carries the same tag

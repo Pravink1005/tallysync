@@ -22,7 +22,6 @@ def test_part_payment_goes_to_its_own_bill_not_one_with_a_similar_number(monkeyp
           _pay("4", "QV-33585", 400.0, "111122223333")]
     monkeypatch.setattr(vendors_router, "fetch_vendor_statement",
                         lambda c, v: {"transactions": tx, "total_paid": 400.0, "total_bills": 2000.0})
-    monkeypatch.setattr(vendors_router, "fetch_unpaid_bills", lambda *a, **k: [])
     res = client.get("/api/vendors/QA%20Blue%20Star/statement?company=QA_Company_A", headers=superadmin_headers)
     assert res.status_code == 200, res.text
     inv = {i["bill_ref"]: i for i in res.json()["invoices"]}

@@ -49,7 +49,7 @@ const getOrdinalPaymentLabel = (index: number, total: number): string => {
 
 export const SupplierStatementsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { selectedCompany, hasPermission } = useAuth();
+  const { selectedCompany, setSelectedCompany, hasPermission } = useAuth();
   const { addToast } = useToast();
 
   const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || '');
@@ -232,6 +232,7 @@ export const SupplierStatementsPage: React.FC = () => {
               onChange={(e) => {
                 const newComp = e.target.value;
                 setFilterCompany(newComp);
+                if (newComp) setSelectedCompany(newComp); // same company on every tab
                 setSelectedVendor('');
                 setPage(1);
               }}

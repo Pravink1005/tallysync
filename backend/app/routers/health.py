@@ -8,6 +8,8 @@ from backend.app.schemas import HealthResponse
 from backend.app.services.tally_gateway import is_tally_reachable
 from src import tally_connection
 
+from src.version import __version__  # noqa: E402
+
 router = APIRouter(prefix="/api/health", tags=["System Health"])
 
 
@@ -22,4 +24,5 @@ def get_health() -> HealthResponse:
         tally_host=host,
         tally_port=port,
         environment=settings.ENVIRONMENT,
+        version=__version__,
     )

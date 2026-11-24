@@ -519,10 +519,11 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
             "ledger_details": {},
         }
 
-    # Safety Guard: Ensure company is open in Tally Prime to prevent c0000005 memory access violation
+    # Never read another company instead: refuse when it is not open (asking Tally about a
+    # company that is not loaded can also crash it with c0000005).
     open_comps = get_open_companies(host, port)
-    if company not in open_comps and open_comps:
-        company = open_comps[0]
+    if open_comps and company not in open_comps:
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
 
     tdl_query = (
         f'<ENVELOPE>'
@@ -1007,10 +1008,6 @@ def post_single_bill(
             "narration": vch_narration,
             "company": company,
         })
-        try:
-            capture_tally_snapshot(company, host, port)
-        except Exception:
-            pass
     else:
         err = res.get("line_error") or "Tally rejected the bill entry."
         res["message"] = f"Failed to post bill to {company}: {err}"
@@ -1281,10 +1278,6 @@ def post_single_payment(
             "narration": final_narration,
             "company": company,
         })
-        try:
-            capture_tally_snapshot(company, host, port)
-        except Exception:
-            pass
     return res
 
 
@@ -1355,17 +1348,8 @@ def delete_bill_record(
     """Deletes an UNPAID bill from Tally Prime and local records.
     Strictly enforces the 'Unpaid Only' guarantee.
     """
-    paid_refs = set()
+    # Payments against the bill are checked in Tally by the caller (tally_gateway.open_bill_for_change).
     clean_company = (company or "").strip().lower()
-    for l in get_ui_vouchers_log():
-        log_comp = (l.get("company") or "").strip().lower()
-        if log_comp and clean_company and log_comp != clean_company:
-            continue
-        if l.get("against_bill") and "payment" in str(l.get("type", "")).lower():
-            paid_refs.add(str(l["against_bill"]).strip().lower())
-
-    if str(bill_ref).strip().lower() in paid_refs:
-        return False, "🔒 Cannot delete: This bill has already been settled or partially paid. Please remove the payment first."
 
     target_vch_no = vch_no or bill_ref
     res = delete_single_voucher(
@@ -1377,17 +1361,6 @@ def delete_bill_record(
         port=port
     )
 
-    if not res.get("deleted") and str(target_vch_no) != str(bill_ref):
-        res2 = delete_single_voucher(
-            company=company,
-            vch_date=vch_date,
-            vch_type="Journal",
-            vch_no=bill_ref,
-            host=host,
-            port=port
-        )
-        if res2.get("deleted"):
-            res = res2
 
     deleted_count = res.get("deleted", 0)
     if deleted_count < 1:
@@ -1412,13 +1385,6 @@ def delete_bill_record(
             except Exception:
                 pass
 
-    # Invalidate cache
-    snap_file = get_state_dir() / "tally_snapshot.json"
-    if snap_file.exists():
-        try:
-            snap_file.unlink()
-        except Exception:
-            pass
 
     return True, f"Bill #{bill_ref} deleted successfully from Tally Prime."
 
@@ -1442,17 +1408,8 @@ def update_bill_record(
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
     """
-    paid_refs = set()
+    # Payments against the bill are checked in Tally by the caller (tally_gateway.open_bill_for_change).
     clean_company = (company or "").strip().lower()
-    for l in get_ui_vouchers_log():
-        log_comp = (l.get("company") or "").strip().lower()
-        if log_comp and clean_company and log_comp != clean_company:
-            continue
-        if l.get("against_bill") and "payment" in str(l.get("type", "")).lower():
-            paid_refs.add(str(l["against_bill"]).strip().lower())
-
-    if str(old_bill_ref).strip().lower() in paid_refs:
-        return False, "🔒 Cannot edit: This bill has already been settled or partially paid. Please remove the payment first."
 
     target_vch_no = old_vch_no or old_bill_ref
     del_res = delete_single_voucher(
@@ -1463,17 +1420,6 @@ def update_bill_record(
         host=host,
         port=port
     )
-    if not del_res.get("deleted") and str(target_vch_no) != str(old_bill_ref):
-        del_res2 = delete_single_voucher(
-            company=company,
-            vch_date=old_vch_date,
-            vch_type="Journal",
-            vch_no=old_bill_ref,
-            host=host,
-            port=port
-        )
-        if del_res2.get("deleted"):
-            del_res = del_res2
 
     if del_res.get("deleted", 0) < 1:
         return False, del_res.get("line_error") or "Bill not found in Tally Prime"
@@ -1513,12 +1459,6 @@ def update_bill_record(
         credit_days=credit_days,
     )
 
-    snap_file = get_state_dir() / "tally_snapshot.json"
-    if snap_file.exists():
-        try:
-            snap_file.unlink()
-        except Exception:
-            pass
 
     if post_res.get("success"):
         return True, f"Bill #{ref_to_use} successfully updated in Tally Prime to ₹{new_amount:,.2f}!"
@@ -1678,10 +1618,11 @@ def get_vendor_statement(
             "is_settled": True,
         }
 
-    # Safety Guard: Ensure company is open in Tally Prime to prevent c0000005 memory access violation
+    # Never read another company instead: refuse when it is not open (asking Tally about a
+    # company that is not loaded can also crash it with c0000005).
     open_comps = get_open_companies(host, port)
-    if company not in open_comps and open_comps:
-        company = open_comps[0]
+    if open_comps and company not in open_comps:
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
 
     try:
         root = ET.fromstring(send_tally_xml(_vendor_vouchers_query(company), host, port))

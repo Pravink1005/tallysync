@@ -20,8 +20,6 @@ from src.tally_service import (
     check_tally_online,
     get_open_companies,
     get_master_ledgers,
-    get_all_unpaid_bills,
-    get_all_unpaid_bills_multicompany,
     post_single_bill,
     update_bill_record,
     delete_bill_record,
@@ -218,13 +216,60 @@ def fetch_open_companies() -> List[str]:
     return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=_tally_host(), port=_tally_port())
 
 
+def _not_open(company: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT,
+                         detail=f"Company '{company}' is not open in Tally Prime. Open it in Tally and try again.")
+
+
 def fetch_masters(company: str) -> Dict[str, Any]:
-    return execute_cached_read(f"masters_{company}", get_master_ledgers, ttl=10.0, company=company, host=_tally_host(), port=_tally_port())
+    try:
+        return execute_cached_read(f"masters_{company}", get_master_ledgers, ttl=10.0, company=company, host=_tally_host(), port=_tally_port())
+    except LookupError:
+        raise _not_open(company)
+
+
+def _company_unpaid(company: str) -> List[Dict[str, Any]]:
+    from backend.app.services import unpaid_bills
+    if company not in fetch_open_companies():
+        raise _not_open(company)
+    vendors = list(fetch_masters(company).get("vendors") or [])
+    if not vendors:
+        return []
+    try:
+        per_vendor = fetch_supplier_transactions(company, vendors)
+    except LookupError:
+        raise _not_open(company)
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Tally Prime is offline or unreachable. Open Tally Prime and try again.")
+    return unpaid_bills.from_transactions(company, per_vendor)
 
 
 def fetch_unpaid_bills(companies: List[str]) -> List[Dict[str, Any]]:
-    comps_tuple = tuple(sorted(companies))
-    return execute_cached_read(f"unpaid_bills_{comps_tuple}", get_all_unpaid_bills_multicompany, ttl=5.0, companies=companies, host=_tally_host(), port=_tally_port())
+    """Bills not fully paid, per company from ONE read of its vouchers (was 2+ requests per supplier)."""
+    out: List[Dict[str, Any]] = []
+    for company in companies:
+        out.extend(execute_cached_read(f"unpaid_bills_{company}", _company_unpaid, ttl=5.0, company=company))
+    return out
+
+
+def _forget_company_reads(company: str) -> None:
+    for key in [k for k in _read_cache if k == f"unpaid_bills_{company}" or k.startswith(f"supplier_tx_{company}_")
+                or k.startswith(f"statement_{company}_")]:
+        _read_cache.pop(key, None)
+
+
+def open_bill_for_change(company: str, ref: str, action: str) -> Dict[str, Any]:
+    """The bill as Tally has it now, if it may be edited / deleted: not paid at all.
+    Raises 409 when Tally has a payment against it (also one entered in Tally by hand)."""
+    from backend.app.services import unpaid_bills
+    _forget_company_reads(company)  # decide on a fresh read, never on a cached one
+    row = next((b for b in fetch_unpaid_bills([company])
+                if str(b.get("ref")).strip().lower() == ref.strip().lower()), None)
+    problem = unpaid_bills.change_problem(row, ref, action)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=problem)
+    return row
 
 
 def create_bill_transaction(
@@ -247,15 +292,12 @@ def create_bill_transaction(
         if open_comps:
             if company not in open_comps:
                 # Check case-insensitive match
+                # Same name ignoring case only: never a "similar" company ("TF Test Co" is not "TF Test Co 3").
                 matched = [c for c in open_comps if c.strip().lower() == company.strip().lower()]
                 if matched:
                     target_company = matched[0]
                 else:
-                    prefix_matched = [c for c in open_comps if c.strip().lower() in company.strip().lower() or company.strip().lower() in c.strip().lower()]
-                    if prefix_matched:
-                        target_company = prefix_matched[0]
-                    else:
-                        return False, f"Company '{company}' is not currently loaded in Tally Prime. Active companies: {', '.join(open_comps)}. Please open '{company}' in Tally Prime or select an active company."
+                    return False, f"Company '{company}' is not currently loaded in Tally Prime. Active companies: {', '.join(open_comps)}. Please open '{company}' in Tally Prime or select an active company."
 
         res = post_single_bill(
             company=target_company,
@@ -332,13 +374,17 @@ def update_bill_transaction(
     credit_days: Optional[int] = None,
 ) -> Tuple[bool, str]:
     def _call():
-        unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
-        matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == orig_ref.strip().lower()]
-        old_vch_date = matched[0].get("date", "") if matched else ""
-        old_vch_no = matched[0].get("voucher_no", orig_ref) if matched else orig_ref
-        old_amount = matched[0].get("amount", 0.0) if matched else 0.0
-        old_vendor = matched[0].get("vendor", "") if matched else ""
-        old_item = matched[0].get("item", "") if matched else ""
+        try:
+            bill = open_bill_for_change(company, orig_ref, "edited")
+        except HTTPException as exc:
+            return False, str(exc.detail)
+        old_vch_date = bill.get("date", "")
+        old_vch_no = bill.get("voucher_no", "")
+        old_amount = bill.get("amount", 0.0)
+        old_vendor = bill.get("vendor", "")
+        old_item = bill.get("item", "")
+        if not old_vch_no or old_vch_no == "N/A":
+            return False, f"Bill '{orig_ref}' has no voucher number in Tally; change it in Tally."
 
         success, msg = update_bill_record(
             company=company,
@@ -379,12 +425,16 @@ def delete_bill_transaction(
     role: str = "admin",
 ) -> Tuple[bool, str]:
     def _call():
-        unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
-        matched = [b for b in unpaid if str(b.get("ref")).strip().lower() == ref.strip().lower()]
-        vch_date = matched[0].get("date", "") if matched else ""
-        vch_no = matched[0].get("voucher_no", ref) if matched else ref
-        amt = matched[0].get("amount", 0.0) if matched else 0.0
-        vendor = matched[0].get("vendor", "") if matched else ""
+        try:
+            bill = open_bill_for_change(company, ref, "deleted")
+        except HTTPException as exc:
+            return False, str(exc.detail)
+        vch_date = bill.get("date", "")
+        vch_no = bill.get("voucher_no", "")
+        amt = bill.get("amount", 0.0)
+        vendor = bill.get("vendor", "")
+        if not vch_no or vch_no == "N/A":
+            return False, f"Bill '{ref}' has no voucher number in Tally; delete it in Tally."
 
         success, msg = delete_bill_record(
             company=company,
@@ -535,15 +585,18 @@ def create_group_transaction(company: str, group_name: str, parent_group: str, u
 
 
 def fetch_vendor_statement(company: str, vendor: str) -> Dict[str, Any]:
-    return execute_cached_read(
-        f"statement_{company}_{vendor}",
-        get_vendor_statement,
-        ttl=10.0,
-        company=company,
-        vendor_name=vendor,
-        host=_tally_host(),
-        port=_tally_port(),
-    )
+    try:
+        return execute_cached_read(
+            f"statement_{company}_{vendor}",
+            get_vendor_statement,
+            ttl=10.0,
+            company=company,
+            vendor_name=vendor,
+            host=_tally_host(),
+            port=_tally_port(),
+        )
+    except LookupError:
+        raise _not_open(company)
 
 
 def _norm_ref(ref: Any) -> str:

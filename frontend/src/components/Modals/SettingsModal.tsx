@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, KeyRound, Server, ShieldAlert, IndianRupee, CalendarClock } from 'lucide-react';
+import { X, KeyRound, Server, ShieldAlert, Scale, HardDrive, Settings as SettingsIcon, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
 import { TallyConnectionStatus } from '../../types';
+import { formatINR } from '../../utils/formatters';
 import { TallyPicker } from '../Tally/TallyPicker';
 import { CashLimitModal } from './CashLimitModal';
 import { StorageLocations } from './StorageLocations';
@@ -15,49 +16,86 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+type Section = 'tally' | 'rules' | 'data' | 'password';
+
+const Card: React.FC<{ title: string; icon?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }> = ({ title, icon, action, children }) => (
+  <section className="rounded-lg border border-border bg-surface-raised p-4">
+    <div className="flex items-start justify-between gap-3">
+      <h4 className="text-sm font-bold text-text flex items-center gap-2">{icon}{title}</h4>
+      {action}
+    </div>
+    <div className="mt-2 text-xs text-text-muted space-y-2">{children}</div>
+  </section>
+);
+
+const ActionButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ className = '', ...props }) => (
+  <button
+    type="button"
+    {...props}
+    className={`shrink-0 px-3 py-1.5 text-xs font-bold rounded-md border border-border text-text hover:bg-surface hover:border-primary/50 disabled:opacity-50 transition-colors ${className}`}
+  />
+);
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { user, updateUserPassword, isAdmin, selectedCompany } = useAuth();
+  const { success, error } = useToast();
+  const mustChange = !!user?.must_change_password;
+  const admin = !!user && !mustChange && isAdmin();
+  const [section, setSection] = useState<Section>(mustChange ? 'password' : 'tally');
   const [cashOpen, setCashOpen] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const { success, error } = useToast();
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) setSection(mustChange ? 'password' : 'tally');
+  }, [isOpen, mustChange]);
+
   const tallyQuery = useQuery<TallyConnectionStatus>({
     queryKey: ['tally-connection'],
     queryFn: async () => (await api.get<TallyConnectionStatus>('/tally/connection')).data,
-    enabled: isOpen && !!user && !user.must_change_password,
+    enabled: isOpen && !!user && !mustChange,
     staleTime: 0,
     retry: false,
   });
-
-  const adminTools = isOpen && !!user && !user.must_change_password && isAdmin();
+  const { data: health } = useQuery<{ version?: string }>({
+    queryKey: ['health-version'],
+    queryFn: async () => (await api.get('/health')).data,
+    enabled: isOpen,
+    staleTime: 300000,
+  });
+  const { data: cashRule } = useQuery<{ single_limit: number; day_notice: boolean; day_limit: number }>({
+    queryKey: ['cash-limit-rule'],
+    queryFn: async () => (await api.get('/settings/cash-limit')).data,
+    enabled: isOpen && admin && section === 'rules',
+    staleTime: 0,
+  });
+  const { data: credit } = useQuery<{ default: number; suppliers: Record<string, number> }>({
+    queryKey: ['credit-days', selectedCompany],
+    queryFn: async () => (await api.get('/settings/credit-days', { params: { company: selectedCompany } })).data,
+    enabled: isOpen && admin && section === 'rules' && !!selectedCompany,
+    staleTime: 0,
+  });
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     if (newPassword.length < 8) {
       error('Password Too Short', 'New password must be at least 8 characters long.');
       return;
     }
-
     if (newPassword !== confirmPassword) {
       error('Passwords Do Not Match', 'New password and confirmation must match exactly.');
       return;
     }
-
     setIsSubmitting(true);
     try {
-      await updateUserPassword({
-        old_password: oldPassword,
-        new_password: newPassword,
-      });
+      await updateUserPassword({ old_password: oldPassword, new_password: newPassword });
       success('Password Updated', 'Your password has been changed successfully.');
       setOldPassword('');
       setNewPassword('');
@@ -70,192 +108,169 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     }
   };
 
+  const refreshVch = async () => {
+    setRefreshing(true);
+    try {
+      const r = (await api.post('/vouchers/refresh', { company: selectedCompany })).data;
+      success('Vch numbers refreshed', `${r.changed.length} folder(s) renamed, ${r.unchanged} unchanged.`);
+    } catch {
+      // message shown by the api layer
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const nav: { id: Section; label: string; icon: React.ReactNode; show: boolean }[] = [
+    { id: 'tally', label: 'Tally connection', icon: <Server className="w-4 h-4" />, show: !mustChange },
+    { id: 'rules', label: 'Rules', icon: <Scale className="w-4 h-4" />, show: admin },
+    { id: 'data', label: 'Data & folders', icon: <HardDrive className="w-4 h-4" />, show: admin },
+    { id: 'password', label: 'My password', icon: <KeyRound className="w-4 h-4" />, show: true },
+  ];
+  const t = tallyQuery.data;
+  const input = 'w-full bg-background border border-border text-text text-sm rounded-md px-3 py-2 focus:outline-none focus:border-primary transition-colors';
+  const ownDays = credit ? Object.keys(credit.suppliers || {}).length : 0;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
-      <div className="bg-surface border border-border rounded-lg shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="bg-surface border border-border rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface-raised">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-primary" />
-            <h3 className="font-bold text-sm text-text">Settings & System Info</h3>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <div className="flex items-center gap-2.5">
+            <SettingsIcon className="w-5 h-5 text-primary" />
+            <h3 className="font-bold text-base text-text">Settings</h3>
+            {health?.version && <span className="text-2xs text-text-muted font-mono px-1.5 py-0.5 rounded border border-border">v{health.version}</span>}
           </div>
-          <button
-            data-dialog-close onClick={onClose}
-            className="text-text-muted hover:text-text p-1 transition-colors rounded"
-            aria-label="Close settings"
-          >
+          <button data-dialog-close onClick={onClose} className="text-text-muted hover:text-text p-1.5 rounded-md hover:bg-surface-raised" aria-label="Close settings">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-4 space-y-4 max-h-[80vh] overflow-y-auto">
-          {/* Tally Gateway Card */}
-          <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
-            <div className="text-xs font-semibold text-text flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-primary" />
-              <span>Tally Prime Connection</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-2xs">
-              <div>
-                <span className="text-text-muted block">Host / Address:</span>
-                <span className="font-mono text-text font-bold">{tallyQuery.data?.host ?? '127.0.0.1'}</span>
-              </div>
-              <div>
-                <span className="text-text-muted block">ODBC / XML Port:</span>
-                <span className="font-mono text-text font-bold">
-                  {tallyQuery.data?.port ?? '-'}
-                  {tallyQuery.data && (
-                    <span className={tallyQuery.data.online ? 'text-emerald-400' : 'text-rose-400'}>
-                      {tallyQuery.data.online ? ' (online)' : ' (offline)'}
+        <div className="flex flex-col sm:flex-row flex-1 min-h-0">
+          {/* Menu */}
+          <nav className="sm:w-48 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-2 flex sm:flex-col gap-1 overflow-x-auto" aria-label="Settings sections">
+            {nav.filter((n) => n.show).map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setSection(n.id)}
+                aria-current={section === n.id ? 'page' : undefined}
+                className={`flex items-center gap-2 px-3 py-2 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                  section === n.id ? 'bg-primary/10 text-primary' : 'text-text-muted hover:text-text hover:bg-surface-raised'
+                }`}
+              >
+                {n.icon}
+                {n.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Content */}
+          <div className="flex-1 min-w-0 p-5 overflow-y-auto space-y-4 sm:min-h-[420px]">
+            {section === 'tally' && (
+              <>
+                <Card
+                  title="Tally Prime"
+                  icon={<Server className="w-4 h-4 text-primary" />}
+                  action={
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${t?.online ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {t?.online ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                      {t ? (t.online ? 'Connected' : 'Not connected') : '...'}
                     </span>
-                  )}
-                </span>
-              </div>
-              <div>
-                <span className="text-text-muted block">Protocol:</span>
-                <span className="font-mono text-text font-bold">HTTP / XML</span>
-              </div>
-              <div>
-                <span className="text-text-muted block">Current User:</span>
-                <span className="font-mono text-text font-bold">{user?.username}</span>
-              </div>
-            </div>
-            {!user?.must_change_password && (
-              <div className="pt-2 border-t border-border">
-                <TallyPicker
-                  status={tallyQuery.data}
-                  isLoading={tallyQuery.isFetching}
-                  onRefresh={() => tallyQuery.refetch()}
-                />
-              </div>
+                  }
+                >
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <div className="text-2xs uppercase tracking-wider">Address</div>
+                      <div className="font-mono text-sm text-text font-bold">{t?.host ?? '127.0.0.1'}</div>
+                    </div>
+                    <div>
+                      <div className="text-2xs uppercase tracking-wider">Port</div>
+                      <div className="font-mono text-sm text-text font-bold">{t?.port ?? '-'}</div>
+                    </div>
+                    <div>
+                      <div className="text-2xs uppercase tracking-wider">Signed in as</div>
+                      <div className="text-sm text-text font-bold">{user?.username}</div>
+                    </div>
+                    <div>
+                      <div className="text-2xs uppercase tracking-wider">Company in use</div>
+                      <div className="text-sm text-text font-bold truncate">{selectedCompany || '-'}</div>
+                    </div>
+                  </div>
+                </Card>
+                <Card title="Choose the Tally to use" icon={<RefreshCw className="w-4 h-4 text-primary" />}>
+                  <TallyPicker status={t} isLoading={tallyQuery.isFetching} onRefresh={() => tallyQuery.refetch()} />
+                </Card>
+              </>
+            )}
+
+            {section === 'rules' && admin && (
+              <>
+                <Card title="Cash payments" icon={<Scale className="w-4 h-4 text-primary" />}
+                  action={<ActionButton onClick={() => setCashOpen(true)}>Change</ActionButton>}>
+                  {cashRule ? (
+                    <ul className="space-y-1">
+                      <li>One cash payment can be at most <b className="text-text">{formatINR(cashRule.single_limit)}</b> (no exceptions).</li>
+                      <li>{cashRule.day_notice
+                        ? <>A notice is shown when one supplier gets more than <b className="text-text">{formatINR(cashRule.day_limit)}</b> in cash on one day (Income Tax s.40A(3)).</>
+                        : 'Day notice is off.'}</li>
+                    </ul>
+                  ) : '...'}
+                </Card>
+                <Card title={`Credit days (due dates)${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
+                  action={<ActionButton disabled={!selectedCompany} onClick={() => setCreditOpen(true)}>Change</ActionButton>}>
+                  {!selectedCompany ? 'Choose a company first.' : credit ? (
+                    <ul className="space-y-1">
+                      <li>Bills are due <b className="text-text">{credit.default} days</b> after the bill date.</li>
+                      <li>{ownDays ? `${ownDays} supplier${ownDays === 1 ? ' has' : 's have'} their own days.` : 'No supplier has its own days.'}</li>
+                      <li>When a bill has a due date in Tally, that date is used.</li>
+                    </ul>
+                  ) : '...'}
+                </Card>
+              </>
+            )}
+
+            {section === 'data' && admin && (
+              <>
+                <Card title="Tally voucher numbers" icon={<RefreshCw className="w-4 h-4 text-primary" />}
+                  action={<ActionButton disabled={refreshing || !selectedCompany} onClick={refreshVch}>{refreshing ? 'Refreshing...' : 'Refresh'}</ActionButton>}>
+                  If Tally renumbered vouchers (for example after deleting one), refresh to rename the voucher folders of {selectedCompany || 'the current company'}.
+                </Card>
+                <Card title="Where your data is saved" icon={<HardDrive className="w-4 h-4 text-primary" />}>
+                  <StorageLocations defaultOpen hideToggle />
+                </Card>
+              </>
+            )}
+
+            {section === 'password' && (
+              <form onSubmit={handleSubmit} className="max-w-sm space-y-3">
+                <h4 className="text-sm font-bold text-text flex items-center gap-2"><KeyRound className="w-4 h-4 text-primary" />Change my password</h4>
+                {mustChange && (
+                  <div className="p-3 bg-accent/10 border border-accent/30 rounded-md text-xs text-text flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <span>You are using the first-time password. Please choose your own password to continue.</span>
+                  </div>
+                )}
+                <label className="block text-xs font-semibold text-text-muted">Current password
+                  <input type="password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} className={`mt-1 ${input}`} />
+                </label>
+                <label className="block text-xs font-semibold text-text-muted">New password (at least 8 characters)
+                  <input type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={`mt-1 ${input}`} />
+                </label>
+                <label className="block text-xs font-semibold text-text-muted">Type the new password again
+                  <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className={`mt-1 ${input}`} />
+                </label>
+                <div className="pt-1 flex gap-2">
+                  <button type="submit" disabled={isSubmitting}
+                    className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-md disabled:opacity-50">
+                    {isSubmitting ? 'Saving...' : 'Save new password'}
+                  </button>
+                </div>
+              </form>
             )}
           </div>
-
-          {adminTools && (
-            <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-text flex items-center gap-1.5">
-                  <IndianRupee className="w-3.5 h-3.5 text-primary" /> Cash rules (single payment limit, day notice)
-                </div>
-                <button type="button" onClick={() => setCashOpen(true)}
-                  className="px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface">
-                  Change rule
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
-                <div className="text-xs font-semibold text-text flex items-center gap-1.5">
-                  <CalendarClock className="w-3.5 h-3.5 text-primary" /> Credit days (due dates){selectedCompany ? ` - ${selectedCompany}` : ''}
-                </div>
-                <button type="button" disabled={!selectedCompany} onClick={() => setCreditOpen(true)}
-                  className="shrink-0 px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface disabled:opacity-50">
-                  Change days
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
-                <div className="text-2xs text-text-muted">
-                  Voucher folders follow Tally's Vch No. If Tally renumbered vouchers, refresh them for the current company.
-                </div>
-                <button type="button" disabled={refreshing}
-                  onClick={async () => {
-                    setRefreshing(true);
-                    try {
-                      const r = (await api.post('/vouchers/refresh', { company: selectedCompany })).data;
-                      success('Vch numbers refreshed', `${r.changed.length} folder(s) renamed, ${r.unchanged} unchanged.`);
-                    } catch {
-                      // message shown by the api layer
-                    } finally {
-                      setRefreshing(false);
-                    }
-                  }}
-                  className="shrink-0 px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface disabled:opacity-50">
-                  {refreshing ? 'Refreshing...' : 'Refresh Vch numbers'}
-                </button>
-              </div>
-              <StorageLocations />
-            </div>
-          )}
-          {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
-          {creditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} onClose={() => setCreditOpen(false)} />}
-
-          {/* Change Password Form */}
-          <form onSubmit={handleSubmit} className="space-y-3 pt-1">
-            <div className="text-xs font-semibold text-text flex items-center gap-1.5 border-b border-border pb-1">
-              <KeyRound className="w-3.5 h-3.5 text-accent" />
-              <span>Change Account Password</span>
-            </div>
-
-            {user?.must_change_password && (
-              <div className="p-2.5 bg-accent/10 border border-accent/30 rounded text-2xs text-text flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                <span>
-                  <strong>Security Requirement:</strong> You are currently using the default system password. You must update your password before accessing operational ERP workflows.
-                </span>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                Current Password
-              </label>
-              <input
-                type="password"
-                required
-                value={oldPassword}
-                onChange={(e) => setOldPassword(e.target.value)}
-                placeholder="Enter current password"
-                className="w-full bg-background border border-border text-text text-xs rounded px-2.5 py-1.5 focus:outline-none focus:border-primary transition-colors"
-              />
-            </div>
-
-            <div>
-              <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                New Password (min 8 characters)
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new strong password"
-                className="w-full bg-background border border-border text-text text-xs rounded px-2.5 py-1.5 focus:outline-none focus:border-primary transition-colors"
-              />
-            </div>
-
-            <div>
-              <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                Confirm New Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Confirm new password"
-                className="w-full bg-background border border-border text-text text-xs rounded px-2.5 py-1.5 focus:outline-none focus:border-primary transition-colors"
-              />
-            </div>
-
-            <div className="pt-2 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 text-xs text-text-muted hover:text-text rounded border border-border hover:bg-surface-raised transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded shadow transition-colors disabled:opacity-50"
-              >
-                {isSubmitting ? 'Updating...' : 'Update Password'}
-              </button>
-            </div>
-          </form>
         </div>
+        {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
+        {creditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} onClose={() => setCreditOpen(false)} />}
       </div>
     </div>
   );

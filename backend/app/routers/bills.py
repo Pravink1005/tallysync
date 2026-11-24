@@ -24,8 +24,8 @@ from backend.app.deps import (
 from backend.app.services import attachments, credit_terms, pending_queue, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
-    fetch_unpaid_bills,
     fetch_unpaid_bills_or_last_known,
+    open_bill_for_change,
     is_tally_reachable,
     find_existing_bill,
     create_bill_transaction,
@@ -323,14 +323,9 @@ def edit_bill(
     """Modify an existing unpaid bill in Tally Prime (Invoice reference is audit-locked)."""
     verify_company_scope(req.company, current_user)
 
-    # Paid-bill protection: Check that bill is still open and unpaid
-    unpaid = fetch_unpaid_bills([req.company])
-    open_refs = {str(b.get("ref")).strip().lower() for b in unpaid}
-    if bill_ref.strip().lower() not in open_refs:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Bill '{bill_ref}' cannot be modified because it is already paid, settled, or does not exist in Tally Prime.",
-        )
+    # Paid-bill protection, read fresh from Tally: any payment against the bill
+    # (also one entered in Tally by hand) blocks the edit (409 with the reason).
+    open_bill_for_change(req.company, bill_ref, "edited")
 
     from backend.app.models import VoucherRecord
     old_rec = next((r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all()
@@ -370,14 +365,8 @@ def delete_bill(
     """Delete an open purchase bill from Tally Prime (Paid-bill protection enforced)."""
     verify_company_scope(req.company, current_user)
 
-    # Paid-bill check: verify bill is unpaid in Tally Prime
-    unpaid = fetch_unpaid_bills([req.company])
-    open_refs = {str(b.get("ref")).strip().lower() for b in unpaid}
-    if bill_ref.strip().lower() not in open_refs:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Bill '{bill_ref}' cannot be deleted because it is already paid or settled in Tally Prime.",
-        )
+    # Paid-bill protection, read fresh from Tally (see edit_bill).
+    open_bill_for_change(req.company, bill_ref, "deleted")
 
     success, msg = delete_bill_transaction(
         company=req.company,

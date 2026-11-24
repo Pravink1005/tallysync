@@ -17,7 +17,9 @@ from typing import Any, Dict, List, Optional
 from backend.app.services import credit_terms
 from backend.app.services.statement_matching import match_bills_and_payments
 
-STATUS_LABEL = {"SETTLED": "Paid", "PARTIALLY_PAID": "Part paid", "UNPAID": "Unpaid"}
+STATUS_LABEL = {"SETTLED": "Paid", "PARTIALLY_PAID": "Partly paid", "UNPAID": "Not paid"}
+SHOW_LABEL = {"all": "All bills", "paid": "Fully paid", "part": "Partly paid", "unpaid": "Not paid",
+              "open": "Still to pay (not paid + partly paid)"}
 STATUS_FILTER = {"all": None, "paid": "SETTLED", "part": "PARTIALLY_PAID", "unpaid": "UNPAID",
                  "open": ("PARTIALLY_PAID", "UNPAID")}
 
@@ -136,6 +138,8 @@ def compute(
             "balance_on_bills": _r(sum(r["balance"] for r in rows)),
             "unpaid_count": sum(1 for r in rows if r["balance"] > 0.01),
             "oldest_unpaid_days": max(open_ages) if open_ages else None,
+            "late_amount": _r(sum(r["balance"] for r in rows if r.get("overdue_days"))),
+            "late_count": sum(1 for r in rows if r.get("overdue_days")),
             "advances": _r(sum(a["amount"] for a in advances)),
             "opening_due": _r(opening),
             "billed_in_period": _r(billed_p),
@@ -147,9 +151,9 @@ def compute(
         advances_out += advances
 
     keys = ("bills_count", "bills_amount", "paid_on_bills", "balance_on_bills", "unpaid_count", "advances",
-            "opening_due", "billed_in_period", "paid_in_period", "closing_due")
-    totals = {k: _r(sum(s[k] for s in suppliers)) if k != "bills_count" and k != "unpaid_count"
-              else sum(s[k] for s in suppliers) for k in keys}
+            "opening_due", "billed_in_period", "paid_in_period", "closing_due", "late_amount", "late_count")
+    counts = ("bills_count", "unpaid_count", "late_count")
+    totals = {k: sum(s[k] for s in suppliers) if k in counts else _r(sum(s[k] for s in suppliers)) for k in keys}
     return {
         "company": company, "date_from": date_from, "date_to": date_to, "status": status, "as_of": today,
         "suppliers": suppliers, "bills": bills_out, "advances": advances_out, "totals": totals,
@@ -206,8 +210,8 @@ def _title(rep: Dict[str, Any], vendor: Optional[str]) -> List[str]:
         "Bills & Payments Report",
         f"Company: {rep['company']}  ·  Supplier: {vendor or 'All suppliers'}  ·  "
         f"Period: {ddmmyyyy(rep['date_from'])} to {ddmmyyyy(rep['date_to'])}  ·  "
-        f"Bills: {dict(all='All', paid='Paid', part='Part paid', unpaid='Unpaid', open='Not fully paid')[rep['status']]}",
-        f"Read from Tally Prime. Paid and balance are as of {ddmmyyyy(rep['as_of'])}.",
+        f"Show: {SHOW_LABEL[rep['status']]}",
+        f"Bills dated in this period, read from Tally Prime. 'Paid' counts payments made up to {ddmmyyyy(rep['as_of'])}.",
     ]
 
 
@@ -243,14 +247,11 @@ def to_xlsx(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
     t = rep["totals"]
     ws = wb.active
     ws.title = "Summary"
-    sheet(ws, ["Supplier", "Bills", "Bill amount", "Paid on these bills", "Remaining", "Unpaid bills",
-               "Oldest unpaid (days)", "Opening due", "Paid in period", "Closing due", "Advances in period"],
-          [[s["vendor"], s["bills_count"], s["bills_amount"], s["paid_on_bills"], s["balance_on_bills"],
-            s["unpaid_count"], s["oldest_unpaid_days"] if s["oldest_unpaid_days"] is not None else "",
-            s["opening_due"], s["paid_in_period"], s["closing_due"], s["advances"]] for s in rep["suppliers"]]
-          + [["Total", t["bills_count"], t["bills_amount"], t["paid_on_bills"], t["balance_on_bills"],
-              t["unpaid_count"], "", t["opening_due"], t["paid_in_period"], t["closing_due"], t["advances"]]],
-          {3, 4, 5, 8, 9, 10, 11}, (32, 8, 15, 18, 15, 12, 18, 15, 15, 15, 17))
+    sheet(ws, ["Supplier", "Bills", "Bill amount", "Paid", "Still to pay", "Late (past due date)"],
+          [[s["vendor"], s["bills_count"], s["bills_amount"], s["paid_on_bills"], s["balance_on_bills"], s["late_amount"]]
+           for s in rep["suppliers"]]
+          + [["Total", t["bills_count"], t["bills_amount"], t["paid_on_bills"], t["balance_on_bills"], t["late_amount"]]],
+          {3, 4, 5, 6}, (34, 8, 16, 16, 16, 20))
 
     bill_rows = []
     for b in rep["bills"]:
@@ -262,11 +263,11 @@ def to_xlsx(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
                           ddmmyyyy(b.get("due_date") or ""), b.get("overdue_days") or "", paid_on])
     bill_rows.append(["Total", "", "", "", "", t["bills_amount"], t["paid_on_bills"], t["balance_on_bills"]])
     sheet(wb.create_sheet("Bills"), ["Bill date", "Supplier", "Bill no", "Tally Vch", "Item", "Amount", "Paid",
-                                     "Remaining", "Status", "Due date", "Days overdue", "Paid on (Tally Vch, mode, UTR / Ref)"],
+                                     "Still to pay", "Status", "Due date", "Days late", "How it was paid (date, Tally Vch, amount, mode, UTR / Ref)"],
           bill_rows, {6, 7, 8}, (12, 28, 16, 14, 24, 14, 14, 14, 11, 12, 13, 70))
 
     if rep["advances"]:
-        sheet(wb.create_sheet("Advances"), ["Date", "Supplier", "Tally Vch", "Amount", "Mode", "Ref"],
+        sheet(wb.create_sheet("Not against a bill"), ["Date", "Supplier", "Tally Vch", "Amount", "Mode", "Ref"],
               [[ddmmyyyy(a["date"]), a["vendor"], f"Payment {a['vch_no']}", a["amount"], a["mode"], a["ref"]]
                for a in rep["advances"]], {4}, (12, 28, 14, 14, 12, 24))
     if rep["pending"]:
@@ -310,26 +311,23 @@ def to_pdf(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
         return tb
 
     t = rep["totals"]
-    story.append(Paragraph("<b>Summary by supplier</b>", styles["Heading4"]))
-    data = [["Supplier", "Bills", "Bill amount", "Paid on bills", "Remaining", "Oldest unpaid",
-             "Opening due", "Paid in period", "Closing due"]]
+    story.append(Paragraph("<b>By supplier</b>", styles["Heading4"]))
+    data = [["Supplier", "Bills", "Bill amount", "Paid", "Still to pay", "Late (past due date)"]]
     for s in rep["suppliers"]:
         data.append([Paragraph(s["vendor"], small), s["bills_count"], m(s["bills_amount"]), m(s["paid_on_bills"]),
-                     m(s["balance_on_bills"]),
-                     f"{s['oldest_unpaid_days']} days" if s["oldest_unpaid_days"] is not None else "-",
-                     m(s["opening_due"]), m(s["paid_in_period"]), m(s["closing_due"])])
+                     m(s["balance_on_bills"]), m(s["late_amount"]) if s["late_amount"] else "-"])
     data.append(["Total", t["bills_count"], m(t["bills_amount"]), m(t["paid_on_bills"]), m(t["balance_on_bills"]),
-                 "", m(t["opening_due"]), m(t["paid_in_period"]), m(t["closing_due"])])
-    story += [table(data, (70, 14, 28, 28, 28, 24, 28, 28, 25), (1, 2, 3, 4, 5, 6, 7, 8)), Spacer(1, 5 * mm)]
+                 m(t["late_amount"]) if t["late_amount"] else "-"])
+    story += [table(data, (95, 18, 38, 38, 38, 38), (1, 2, 3, 4, 5)), Spacer(1, 5 * mm)]
 
-    story.append(Paragraph("<b>Bills in the period</b>", styles["Heading4"]))
-    data = [["Bill date", "Supplier", "Bill no", "Tally Vch", "Amount", "Paid", "Remaining", "Status",
-             "Paid on (Tally Vch, mode, ref)"]]
+    story.append(Paragraph("<b>Bills</b>", styles["Heading4"]))
+    data = [["Bill date", "Supplier", "Bill no", "Tally Vch", "Amount", "Paid", "Still to pay", "Status",
+             "How it was paid"]]
     for b in rep["bills"]:
         paid_on = "<br/>".join(f"{ddmmyyyy(p['date'])} Payment {p['vch_no']} {m(p['amount'])}"
                                + (f" {p['mode']}" if p["mode"] else "") + (f" {p['ref']}" if p["ref"] else "")
                                for p in b["payments"]) or "-"
-        status = b["status_label"] + (f"<br/>due {ddmmyyyy(b['due_date'])}" if b.get("due_date") and b["balance"] > 0.01 else "")             + (f" ({b['overdue_days']} d late)" if b.get("overdue_days") else "")
+        status = b["status_label"] + (f"<br/>due {ddmmyyyy(b['due_date'])}" if b.get("due_date") and b["balance"] > 0.01 else "")             + (f" ({b['overdue_days']} days late)" if b.get("overdue_days") else "")
         data.append([ddmmyyyy(b["date"]), Paragraph(b["vendor"], small), Paragraph(b["bill_ref"], small),
                      f"{b['vch_type']} {b['vch_no']}", m(b["amount"]), m(b["paid"]), m(b["balance"]),
                      Paragraph(status, small), Paragraph(paid_on, small)])
@@ -337,7 +335,7 @@ def to_pdf(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
     story.append(table(data, (19, 46, 26, 22, 23, 23, 23, 25, 66), (4, 5, 6)))
 
     if rep["advances"]:
-        story += [Spacer(1, 5 * mm), Paragraph("<b>Advance / on-account payments in the period</b>", styles["Heading4"])]
+        story += [Spacer(1, 5 * mm), Paragraph("<b>Payments not against a bill (advance / on account)</b>", styles["Heading4"])]
         data = [["Date", "Supplier", "Tally Vch", "Amount", "Mode", "Ref"]]
         data += [[ddmmyyyy(a["date"]), Paragraph(a["vendor"], small), f"Payment {a['vch_no']}", m(a["amount"]),
                   a["mode"], a["ref"]] for a in rep["advances"]]
