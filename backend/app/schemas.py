@@ -184,6 +184,7 @@ class BillCreateRequest(BaseModel):
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense (Fixed Assets, Indirect Expenses, Direct Expenses, Duties & Taxes, Purchase Accounts)")
     allow_duplicate: bool = Field(default=False, description="Post even if this supplier already has a bill with this number in Tally")
     attachment_ids: List[str] = Field(default_factory=list, description="Uploaded bill images / PDFs (POST /api/attachments first)")
+    credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days (due date = bill date + days). Omit: the supplier's / company's default (Settings > Credit days)")
 
 
 class BillEditRequest(BaseModel):
@@ -193,6 +194,7 @@ class BillEditRequest(BaseModel):
     amount: float = Field(..., gt=0)
     item: str = Field(..., min_length=2)
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense")
+    credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days; omit for the default")
 
 
 class BillDeleteRequest(BaseModel):

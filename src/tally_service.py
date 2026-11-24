@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -857,8 +857,11 @@ def post_single_bill(
     port: int | None = None,
     narration_tag: str = "",
     extra_narration: str = "",
+    credit_days: int | None = None,
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
+
+    `credit_days` sets the bill's Credit Period in Tally (due date = bill date + days).
 
     `narration_tag` (e.g. "TF-1A2B3C4D") is appended to the narration so an
     entry saved while Tally was offline can be found again (no double posting).
@@ -942,6 +945,10 @@ def post_single_bill(
     b_alloc = ET.SubElement(cr_entry, "BILLALLOCATIONS.LIST")
     ET.SubElement(b_alloc, "NAME").text = invoice_no.strip() if invoice_no.strip() else ref_id
     ET.SubElement(b_alloc, "BILLTYPE").text = "New Ref"
+    if credit_days is not None and int(credit_days) > 0:
+        # Tally keeps it only in this form: JD = bill date as a Tally day number, P = the period.
+        period = f"{int(credit_days)} Days"
+        ET.SubElement(b_alloc, "BILLCREDITPERIOD", {"JD": str(tally_day_number(tally_date)), "P": period}).text = period
     ET.SubElement(b_alloc, "AMOUNT").text = format(dec_amount, ".2f")
 
     xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
@@ -1430,6 +1437,7 @@ def update_bill_record(
     host: str | None = None,
     port: int | None = None,
     narration_tag: str = "",
+    credit_days: int | None = None,
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1502,6 +1510,7 @@ def update_bill_record(
         host=host,
         port=port,
         narration_tag=narration_tag,
+        credit_days=credit_days,
     )
 
     snap_file = get_state_dir() / "tally_snapshot.json"
@@ -1531,6 +1540,127 @@ def extract_clean_item_name(raw_name: str) -> str:
     return s
 
 
+_TALLY_DAY_ZERO = date(1899, 12, 31)  # Tally's day numbers (JD) count from here
+
+
+def tally_day_number(yyyymmdd: str) -> int:
+    return (datetime.strptime(yyyymmdd[:8], "%Y%m%d").date() - _TALLY_DAY_ZERO).days
+
+
+def credit_period_due_date(el: "ET.Element | None", bill_date: str) -> str:
+    """Due date (YYYY-MM-DD) from a bill allocation's BILLCREDITPERIOD, '' when none is set.
+
+    Tally exports e.g. <BILLCREDITPERIOD JD="46326" P="45 Days">45 Days</BILLCREDITPERIOD>
+    (JD = the date the period runs from) or a fixed date in P ("16-Dec-2026").
+    """
+    if el is None:
+        return ""
+    period = (el.get("P") or el.text or "").strip()
+    if not period:
+        return ""
+    for fmt in ("%d-%b-%Y", "%d-%b-%y", "%d-%m-%Y", "%Y%m%d"):
+        try:
+            return datetime.strptime(period, fmt).date().isoformat()
+        except ValueError:
+            pass
+    m = re.match(r"^(\d+)\s*(day|days)?$", period, re.IGNORECASE)
+    if not m:
+        return ""
+    try:
+        start = _TALLY_DAY_ZERO + timedelta(days=int(el.get("JD"))) if el.get("JD") else \
+            datetime.strptime(str(bill_date)[:8], "%Y%m%d").date()
+    except (TypeError, ValueError):
+        return ""
+    return (start + timedelta(days=int(m.group(1)))).isoformat()
+
+
+def _vendor_vouchers_query(company: str) -> bytes:
+    """All vouchers of `company` with ledger entries and bill-wise allocations."""
+    return (
+        f'<ENVELOPE>'
+        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VendorVouchers</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount,AllLedgerEntries.BillAllocations.BillCreditPeriod</FETCH>'
+        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+
+def _party_transactions(root: ET.Element, names_lower: set[str]) -> dict[str, list[dict]]:
+    """Bills (credit) and payments (debit) of the given party ledgers, keyed by lower-case
+    ledger name, each sorted by date."""
+    out: dict[str, list[dict]] = defaultdict(list)
+    for v in root.findall(".//VOUCHER"):
+        v_date = v.findtext("DATE")
+        v_type = v.findtext("VOUCHERTYPENAME")
+        v_num = v.findtext("VOUCHERNUMBER")
+        v_narr = v.findtext("NARRATION") or ""
+        v_ref = v.findtext("REFERENCE") or ""
+        if not v_date or not v_type:
+            continue
+        entries = v.findall(".//ALLLEDGERENTRIES.LIST")
+        ledgers = [(e.findtext("LEDGERNAME") or "").strip() for e in entries]
+        for entry, lname in zip(entries, ledgers):
+            party = lname.lower()
+            if party not in names_lower:
+                continue
+            other_item = ""
+            for other in ledgers:
+                if other.lower() != party and other.lower() not in ["cash", "bank accounts"]:
+                    if len(other) > 1 and other.lower() not in ["b", "a", "c", "x", "y", "z"]:
+                        other_item = other
+                        break
+            if not other_item and v_narr:
+                other_item = extract_clean_item_name(v_narr)
+            amt = Decimal(entry.findtext("AMOUNT") or "0.00")
+            # Bill (Journal): party credited (positive). Payment: party debited (negative).
+            is_bill = v_type.lower() == "journal" or amt > 0
+            allocations = []
+            for ba in entry.findall(".//BILLALLOCATIONS.LIST"):
+                b_name = (ba.findtext("NAME") or "").strip()
+                try:
+                    b_amt_val = abs(float(ba.findtext("AMOUNT") or "0.00"))
+                except Exception:
+                    b_amt_val = 0.0
+                if b_name and b_amt_val > 0:
+                    allocations.append({"name": b_name, "type": (ba.findtext("BILLTYPE") or "").strip(), "amount": b_amt_val,
+                                        "due_date": credit_period_due_date(ba.find("BILLCREDITPERIOD"), v_date)})
+            out[party].append({
+                "date": v_date,
+                "type": v_type,
+                "voucher_no": v_num or "N/A",
+                "ref": v_ref,
+                "ledgers": ledgers,
+                "narration": v_narr,
+                "item": other_item or "Goods/Services",
+                "bill_amount": float(abs(amt)) if is_bill else 0.0,
+                "paid_amount": 0.0 if is_bill else float(abs(amt)),
+                "allocations": allocations,
+            })
+    for txs in out.values():
+        txs.sort(key=lambda t: t["date"])
+    return out
+
+
+def get_supplier_transactions(
+    company: str,
+    vendors: list[str],
+    host: str | None = None,
+    port: int | None = None,
+) -> dict[str, list[dict]]:
+    """Every bill and payment of the given suppliers in ONE request to Tally (for reports),
+    keyed by supplier name as given. Unlike the statement it never switches company:
+    raises ConnectionError if Tally is offline, LookupError if the company is not open."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    root = ET.fromstring(send_tally_xml(_vendor_vouchers_query(company), host, port, timeout=60))
+    by_lower = _party_transactions(root, {v.strip().lower() for v in vendors if v.strip()})
+    return {v: by_lower.get(v.strip().lower(), []) for v in vendors if v.strip()}
+
+
 def get_vendor_statement(
     company: str = "Demo",
     vendor_name: str = "",
@@ -1553,19 +1683,8 @@ def get_vendor_statement(
     if company not in open_comps and open_comps:
         company = open_comps[0]
 
-    tdl_query = (
-        f'<ENVELOPE>'
-        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VendorVouchers</ID></HEADER>'
-        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
-        f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
-        f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount</FETCH>'
-        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
-    ).encode("utf-8")
-
     try:
-        raw_text = send_tally_xml(tdl_query, host, port)
-        root = ET.fromstring(raw_text)
+        root = ET.fromstring(send_tally_xml(_vendor_vouchers_query(company), host, port))
     except Exception:
         return {
             "vendor": vendor_name,
@@ -1576,79 +1695,9 @@ def get_vendor_statement(
             "is_settled": True,
         }
 
-    transactions = []
-    total_bills = Decimal("0.00")
-    total_paid = Decimal("0.00")
-    target_v_lower = vendor_name.strip().lower()
-
-    for v in root.findall(".//VOUCHER"):
-        v_date = v.findtext("DATE")
-        v_type = v.findtext("VOUCHERTYPENAME")
-        v_num = v.findtext("VOUCHERNUMBER")
-        v_narr = v.findtext("NARRATION") or ""
-        v_ref = v.findtext("REFERENCE") or ""
-
-        if not v_date or not v_type:
-            continue
-
-        other_item = ""
-        for entry in v.findall(".//ALLLEDGERENTRIES.LIST"):
-            lname = (entry.findtext("LEDGERNAME") or "").strip()
-            if lname.lower() != target_v_lower and lname.lower() not in ["cash", "bank accounts"]:
-                if len(lname) > 1 and lname.lower() not in ["b", "a", "c", "x", "y", "z"]:
-                    other_item = lname
-                    break
-        if not other_item and v_narr:
-            other_item = extract_clean_item_name(v_narr)
-
-        for entry in v.findall(".//ALLLEDGERENTRIES.LIST"):
-            lname = entry.findtext("LEDGERNAME") or ""
-            amt_str = entry.findtext("AMOUNT") or "0.00"
-            if lname.strip().lower() == target_v_lower:
-                amt = Decimal(amt_str)
-                # In Tally:
-                # For Journal Bill: Vendor is Credited (positive amount in Credit) -> increases liability
-                # For Payment: Vendor is Debited (negative amount in Ledger entry / or Debit) -> decreases liability
-                is_bill = v_type.lower() == "journal" or amt > 0
-                abs_amt = abs(amt)
-
-                allocations = []
-                for ba in entry.findall(".//BILLALLOCATIONS.LIST"):
-                    b_name = (ba.findtext("NAME") or "").strip()
-                    b_type = (ba.findtext("BILLTYPE") or "").strip()
-                    b_amt_str = ba.findtext("AMOUNT") or "0.00"
-                    try:
-                        b_amt_val = abs(float(b_amt_str))
-                    except Exception:
-                        b_amt_val = 0.0
-                    if b_name and b_amt_val > 0:
-                        allocations.append({
-                            "name": b_name,
-                            "type": b_type,
-                            "amount": b_amt_val,
-                        })
-
-                if is_bill:
-                    bill_amt = abs_amt
-                    paid_amt = Decimal("0.00")
-                    total_bills += bill_amt
-                else:
-                    bill_amt = Decimal("0.00")
-                    paid_amt = abs_amt
-                    total_paid += paid_amt
-
-                transactions.append({
-                    "date": v_date,
-                    "type": v_type,
-                    "voucher_no": v_num or "N/A",
-                    "ref": v_ref,
-                    "ledgers": [(e.findtext("LEDGERNAME") or "").strip() for e in v.findall(".//ALLLEDGERENTRIES.LIST")],
-                    "narration": v_narr,
-                    "item": other_item or "Goods/Services",
-                    "bill_amount": float(bill_amt),
-                    "paid_amount": float(paid_amt),
-                    "allocations": allocations,
-                })
+    transactions = _party_transactions(root, {vendor_name.strip().lower()}).get(vendor_name.strip().lower(), [])
+    total_bills = sum((Decimal(str(t["bill_amount"])) for t in transactions), Decimal("0.00"))
+    total_paid = sum((Decimal(str(t["paid_amount"])) for t in transactions), Decimal("0.00"))
 
     transactions.sort(key=lambda t: t["date"])
 

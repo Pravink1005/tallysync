@@ -1622,7 +1622,7 @@ export const PayBillPage: React.FC = () => {
                 <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-primary">{paymentResult.company}</span>
               </div>
-              <VoucherInfo vchType={paymentResult.vchType} vchNo={paymentResult.voucherNo} tallyId={paymentResult.tallyId} folder={paymentResult.folder} />
+              <VoucherInfo vchType={paymentResult.vchType} vchNo={paymentResult.voucherNo} tallyId={paymentResult.tallyId}/>
               <div className="flex justify-between">
                 <span className="text-text-muted">Supplier:</span>
                 <span className="font-bold text-text">{paymentResult.vendor}</span>

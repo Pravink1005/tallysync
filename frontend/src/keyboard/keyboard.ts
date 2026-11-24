@@ -20,12 +20,14 @@ export interface NavShortcut {
 
 /** Screen shortcuts. F9/F5 follow Tally (F9 Purchase, F5 Payment). */
 export const NAV_SHORTCUTS: NavShortcut[] = [
+  { to: '/dashboard', label: 'Dashboard', keys: [{ key: '0', alt: true }], hint: 'Alt+0' },
   { to: '/add-bill', label: 'Add Bill', keys: [{ key: 'F9' }, { key: '1', alt: true }], hint: 'F9' },
   { to: '/pay-bill', label: 'Pay Bill', keys: [{ key: 'F5' }, { key: '2', alt: true }], hint: 'F5' },
   { to: '/unpaid-bills', label: 'Unpaid Bills', keys: [{ key: '3', alt: true }], hint: 'Alt+3' },
   { to: '/suppliers', label: 'Supplier Statements', keys: [{ key: '4', alt: true }], hint: 'Alt+4' },
   { to: '/audit-logs', label: 'Audit Log', keys: [{ key: '5', alt: true }], hint: 'Alt+5' },
   { to: '/pending', label: 'Pending (saved offline)', keys: [{ key: '6', alt: true }], hint: 'Alt+6' },
+  { to: '/reports', label: 'Bills & Payments Report', keys: [{ key: '7', alt: true }], hint: 'Alt+7' },
 ];
 
 export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [

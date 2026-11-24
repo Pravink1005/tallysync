@@ -203,6 +203,7 @@ export const AddBillPage: React.FC = () => {
   const [group, setGroup] = useState('Fixed Assets');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayStr);
+  const [creditDays, setCreditDays] = useState('');
 
   const [touched, setTouched] = useState({
     vendor: false,
@@ -296,6 +297,27 @@ export const AddBillPage: React.FC = () => {
     staleTime: 15000,
   });
 
+  // Credit days (Settings > Credit days): the supplier's own, else the company default
+  const { data: creditTerms } = useQuery<{ default: number; suppliers: Record<string, number> }>({
+    queryKey: ['credit-days', selectedCompany],
+    queryFn: async () => (await api.get('/settings/credit-days', { params: { company: selectedCompany } })).data,
+    enabled: !!selectedCompany,
+    staleTime: 60000,
+  });
+  const defaultCreditDays = useMemo(() => {
+    if (!creditTerms) return null;
+    const v = vendor.trim().toLowerCase();
+    const own = Object.entries(creditTerms.suppliers || {}).find(([n]) => n.toLowerCase() === v);
+    return own ? own[1] : creditTerms.default;
+  }, [creditTerms, vendor]);
+  const effectiveCreditDays = creditDays.trim() !== '' ? parseInt(creditDays, 10) : defaultCreditDays;
+  const dueDateLabel = useMemo(() => {
+    if (effectiveCreditDays == null || Number.isNaN(effectiveCreditDays) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+    const [y, m, d] = date.split('-').map(Number);
+    const due = new Date(y, m - 1, d + effectiveCreditDays);
+    return `${String(due.getDate()).padStart(2, '0')}-${String(due.getMonth() + 1).padStart(2, '0')}-${due.getFullYear()}`;
+  }, [effectiveCreditDays, date]);
+
   // Memoized available groups list combining standard groups and masters groups
   const allAvailableGroups = useMemo(() => {
     const list = [...defaultGroups];
@@ -324,6 +346,7 @@ export const AddBillPage: React.FC = () => {
         group: group,
         amount: numAmount,
         date,
+        ...(creditDays.trim() !== '' ? { credit_days: parseInt(creditDays, 10) } : {}),
       });
     },
     onSuccess: (res) => {
@@ -356,6 +379,7 @@ export const AddBillPage: React.FC = () => {
       setGroup('Fixed Assets');
       setAmount('');
       setDate(todayStr);
+      setCreditDays('');
       setTouched({ vendor: false, ref: false, item: false, group: false, amount: false });
       if (queued) success('Saved, waiting for Tally', 'Tally Prime is offline. The bill will be posted when it is back (see Pending).');
       else success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
@@ -381,6 +405,10 @@ export const AddBillPage: React.FC = () => {
     }
     if (!vendor.trim()) {
       error('Supplier Required', 'Please enter a Supplier / Vendor Name.');
+      return;
+    }
+    if (creditDays.trim() !== '' && parseInt(creditDays, 10) > 365) {
+      error('Credit days', 'Credit days can be 0 to 365.');
       return;
     }
     if (!ref.trim()) {
@@ -607,7 +635,8 @@ export const AddBillPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bill Amount */}
+              {/* Bill Amount + Credit days */}
+              <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-4">
               <div>
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                   Bill Amount (₹) <span className="text-error">*</span>
@@ -630,6 +659,29 @@ export const AddBillPage: React.FC = () => {
                 <span className="text-2xs text-text-muted mt-1 block">
                   Total amount on the bill.
                 </span>
+              </div>
+              <div>
+                <label htmlFor="credit-days" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                  Credit days
+                </label>
+                <input
+                  id="credit-days"
+                  type="number"
+                  min="0"
+                  max="365"
+                  step="1"
+                  value={creditDays}
+                  onChange={(e) => setCreditDays(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+                  placeholder={defaultCreditDays != null ? String(defaultCreditDays) : '30'}
+                  className={`w-full bg-background border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none transition-colors ${
+                    creditDays && parseInt(creditDays, 10) > 365 ? 'border-error' : 'border-border focus:border-primary'
+                  }`}
+                />
+                <span className="text-2xs text-text-muted mt-1 block" data-testid="due-date">
+                  {dueDateLabel ? `Due ${dueDateLabel}` : 'Due date = bill date + days'}
+                  {creditDays.trim() === '' && defaultCreditDays != null ? ' (default)' : ''}
+                </span>
+              </div>
               </div>
 
               {/* Bill image / PDF (optional) */}
@@ -862,7 +914,7 @@ export const AddBillPage: React.FC = () => {
                   </span>
                 </span>
               </div>
-              <VoucherInfo vchType={savedBillInfo.vchType} vchNo={savedBillInfo.vchNo} tallyId={savedBillInfo.tallyId} folder={savedBillInfo.folder} />
+              <VoucherInfo vchType={savedBillInfo.vchType} vchNo={savedBillInfo.vchNo} tallyId={savedBillInfo.tallyId}/>
               <div className="flex justify-between border-t border-border pt-2">
                 <span className="text-text-muted">Amount Recorded:</span>
                 <span className="font-mono font-bold text-success text-base">

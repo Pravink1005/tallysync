@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, KeyRound, Server, ShieldAlert, IndianRupee, Paperclip } from 'lucide-react';
+import { X, KeyRound, Server, ShieldAlert, IndianRupee, CalendarClock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
 import { TallyConnectionStatus } from '../../types';
 import { TallyPicker } from '../Tally/TallyPicker';
 import { CashLimitModal } from './CashLimitModal';
+import { StorageLocations } from './StorageLocations';
+import { CreditDaysModal } from './CreditDaysModal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -16,6 +18,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { user, updateUserPassword, isAdmin, selectedCompany } = useAuth();
   const [cashOpen, setCashOpen] = useState(false);
+  const [creditOpen, setCreditOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const { success, error } = useToast();
 
@@ -33,12 +36,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   });
 
   const adminTools = isOpen && !!user && !user.must_change_password && isAdmin();
-  const { data: usage } = useQuery<{ files: number; bytes: number }>({
-    queryKey: ['attachments-usage'],
-    queryFn: async () => (await api.get('/attachments/usage')).data,
-    enabled: adminTools,
-    staleTime: 0,
-  });
 
   if (!isOpen) return null;
 
@@ -92,7 +89,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-4">
+        <div className="p-4 space-y-4 max-h-[80vh] overflow-y-auto">
           {/* Tally Gateway Card */}
           <div className="p-3 bg-surface-raised rounded border border-border space-y-2">
             <div className="text-xs font-semibold text-text flex items-center gap-1.5">
@@ -147,6 +144,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
+                <div className="text-xs font-semibold text-text flex items-center gap-1.5">
+                  <CalendarClock className="w-3.5 h-3.5 text-primary" /> Credit days (due dates){selectedCompany ? ` - ${selectedCompany}` : ''}
+                </div>
+                <button type="button" disabled={!selectedCompany} onClick={() => setCreditOpen(true)}
+                  className="shrink-0 px-2.5 py-1 text-2xs font-bold rounded border border-border hover:bg-surface disabled:opacity-50">
+                  Change days
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
                 <div className="text-2xs text-text-muted">
                   Voucher folders follow Tally's Vch No. If Tally renumbered vouchers, refresh them for the current company.
                 </div>
@@ -166,13 +172,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   {refreshing ? 'Refreshing...' : 'Refresh Vch numbers'}
                 </button>
               </div>
-              <div className="text-2xs text-text-muted flex items-center gap-1.5">
-                <Paperclip className="w-3 h-3" /> Attached bills &amp; proofs:{' '}
-                {usage ? `${usage.files} files, ${(usage.bytes / 1048576).toFixed(1)} MB` : '...'}
-              </div>
+              <StorageLocations />
             </div>
           )}
           {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
+          {creditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} onClose={() => setCreditOpen(false)} />}
 
           {/* Change Password Form */}
           <form onSubmit={handleSubmit} className="space-y-3 pt-1">

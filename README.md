@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.10%20Universal%20Windows-blue" alt="Release v2.0.10" />
+  <img src="https://img.shields.io/badge/Release-v2.0.11%20Universal%20Windows-blue" alt="Release v2.0.11" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
@@ -70,9 +70,16 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.0.11
+* **New Dashboard (Alt + 0).** Four numbers for the chosen company: **total unpaid**, **due this week**, **overdue** and **cash paid this month** (with a s.40A(3) warning), plus the **top 5 suppliers** by unpaid amount and the **bills due next**. Click a tile or supplier to open the matching report, or a due bill to pay it. See [Dashboard](#-dashboard).
+* **Due dates (credit days).** A bill's due date is its **Credit Period in Tally** when it has one, otherwise **bill date + credit days**. Set the days per company (a default and per supplier) in **Settings ⚙️ → Credit days**; Add Bill shows the due date and lets you change the days for one bill. TallyFlow now writes the credit period into Tally with every bill, so Tally's own *Bills Payable* shows the same due dates. Reports show each bill's due date and how many days late it is. See [Credit days](#-credit-days-and-due-dates).
+* **New Reports tab (Alt + 7): Bills & Payments Report.** Pick a period (this month, last month, quarter, financial year or any dates) and one supplier or all: every bill with what is **paid** and what is **remaining**, who paid it (Tally Payment Vch, date, UPI / NEFT / cheque, UTR), a summary per supplier, and a **Ledger view** (due at start, billed, paid, due at end, exactly as in Tally). **PDF** and **Excel** download. See [Reports](#-reports-bills--payments).
+* **After posting, only the Tally Vch No. is shown.** The folder path and **Open folder** button are gone from the Add Bill / Pay Bill success message. All the places TallyFlow saves to (voucher folders, attached files, database, backups, logs) are now in **Settings ⚙️ → Where your data is saved** (administrators), each with its size and an **Open** button.
+* **New permission: Reports.** Given once, on the first start of v2.0.11, to every user who can see Supplier Statements.
+
 ### v2.0.10
 * **Tally voucher numbers in TallyFlow.** After posting, TallyFlow reads the real **Vch No.** from Tally and shows it in the success message (e.g. *Tally Vch No.: Payment 12*), in Pay Bill's bill list and *Matched Unpaid Bill* line, and on Unpaid Bills. Find the same entry in Tally's Day Book by that number.
-* **One folder per voucher.** Every bill and payment gets a folder **Company → Date → VoucherType_Vch-No** (e.g. `PK\2026-11-23\Payment_Vch-12`) with a one-page **details PDF** and the attached invoice / payment proof. **Open folder** opens it in Windows Explorer. See [Voucher folders](#-voucher-folders-tally-vch-no).
+* **One folder per voucher.** Every bill and payment gets a folder **Company → Date → VoucherType_Vch-No** (e.g. `PK\2026-11-23\Payment_Vch-12`) with a one-page **details PDF** and the attached invoice / payment proof. See [Voucher folders](#-voucher-folders-tally-vch-no).
 * **Downloads work in the desktop app.** *PDF* and *Excel* on the Audit Log (and the Cash report, files in the viewer) now open Windows' **Save As** window. Before, the desktop window silently dropped them.
 * **Supplier Statements: part payments and proofs.** A part payment is now shown under its own bill (it was sometimes shown under a bill with a similar number, e.g. `QV-3` vs `QV-33585`). The *Payment Settlement* box has a 📎 to view or add the payment proof, and a part-paid bill has a **Pay balance ₹…** button that opens Pay Bill with the bill and the balance filled in.
 * **New permission: Pending.** **Users → Feature Access Permissions** now has **Pending (saved while Tally offline)**. Without it a user does not see the Pending tab. On the first start of v2.0.10 it is given once to every user who can add or pay bills, so nobody loses access; after that administrators decide.
@@ -117,9 +124,10 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 
 | Key | What it does |
 | :--- | :--- |
+| **Alt + 0** | Dashboard |
 | **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
 | **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
-| **Alt + 3 / 4 / 5 / 6** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) |
+| **Alt + 3 / 4 / 5 / 6 / 7** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) / Reports |
 | **Enter** | Next field. On the last field it moves to the **Save / Post** button; press Enter again to post. Enter in a field never posts by itself. |
 | **Shift + Enter** | Previous field |
 | **↑ / ↓** | Move through the supplier, item, group or bill list |
@@ -323,7 +331,10 @@ Every bill and payment posted through TallyFlow gets its own folder named after 
 **How the number is found:** every voucher TallyFlow posts carries a tag such as `[TF-1A2B3C4D]` in its Tally narration. Right after posting, TallyFlow asks Tally for the voucher with that tag and reads its **type, Vch No. and date** as Tally has them.
 
 **Where you see it**
-* **Add Bill / Pay Bill** success message: *Tally Vch No.: Journal 4* / *Payment 3*, with the folder path and **Open folder**.
+* **Add Bill / Pay Bill** success message: *Tally Vch No.: Journal 4* / *Payment 3*.
+* **Reports:** the *Tally Vch* column for every bill and payment.
+
+**Opening the folders:** **Settings ⚙️ → Where your data is saved → Voucher folders → Open** (administrators), or **Win + R ➔ `%APPDATA%\TallyFlow\vouchers` ➔ Enter**.
 * **Pay Bill:** each bill in the list (*#6489 · Vch 1 · Blue Star*), the *Unpaid bills* card and the *Matched Unpaid Bill* line.
 * **Unpaid Bills:** under the bill number. These numbers come straight from Tally, so they are always current.
 
@@ -338,6 +349,63 @@ Every bill and payment posted through TallyFlow gets its own folder named after 
 | Tally renumbered vouchers (e.g. after deleting one with automatic numbering) | **Settings ⚙️ → Refresh Vch numbers** (administrators) re-reads the numbers and renames changed folders; each rename is in the audit log (*Tally voucher renumbered*) |
 
 The `tallyflow.json` file in each folder keeps the TallyFlow id, so the link to Tally is never lost, even if numbers change. Nothing in these folders is ever deleted by TallyFlow.
+
+---
+
+## 🏠 Dashboard
+
+**Dashboard** tab (**Alt + 0**), for users with the **Reports & Dashboard** permission. Add Bill stays the page TallyFlow opens on.
+
+```
+┌ TOTAL UNPAID ┐┌ DUE THIS WEEK ┐┌ OVERDUE ┐┌ CASH PAID (NOV 2026) ┐
+ Top suppliers (unpaid)            Due next (overdue and next 7 days)
+```
+
+| Part | What it shows | Click |
+| :--- | :--- | :--- |
+| Total unpaid | Every bill not fully paid (amount still due, number of bills) | Reports, *Not fully paid* |
+| Due this week | Bills due from today to 6 days ahead | |
+| Overdue | Bills past their due date | |
+| Cash paid (this month) | Payments to suppliers from a Cash ledger this month; warns about days where one supplier got more than the day limit in cash (s.40A(3)) | Audit Log ➔ Cash report (administrators) |
+| Top suppliers | The 5 suppliers you owe most, with a bar and how much of it is overdue | That supplier's unpaid bills in Reports |
+| Due next | Overdue bills first, then bills due in the next 7 days (at most 5; bills due this week always get a place) | Pay Bill with the bill and the balance filled in |
+
+The numbers come from one read of the company in Tally, matched the same way as Reports and Supplier Statements, so all three agree. The dashboard keeps that read for one minute; **Refresh** reads Tally again. The company must be open in Tally Prime.
+
+---
+
+## 📅 Credit days and due dates
+
+**Due date of a bill** = the bill's **Credit Period in Tally** (if it has one), otherwise **bill date + credit days**.
+
+* **Settings ⚙️ → Credit days** (administrators, per company): a **default** (30 days to start with) and **suppliers with their own days** (e.g. Blue Star 45). Changes are in the audit log (*Credit days changed*).
+* **Add Bill** has a **Credit days** box next to the amount. Left empty, it uses the supplier's days (shown as the hint, e.g. *Due 11-12-2026 (default)*); type a number to change it for this bill only.
+* **In Tally:** TallyFlow writes the credit period into the bill (bill-wise details), so Tally's *Bills Payable* / *Ledger Outstandings* show the same due date. Bills entered in Tally with a credit period keep Tally's date; older bills without one use the credit days.
+* Bills saved while Tally was offline get their credit days when they are posted.
+
+---
+
+## 📊 Reports: Bills & Payments
+
+**Reports** tab (**Alt + 7**). Needs the **Reports & Dashboard** permission (Users → Feature Access Permissions).
+
+**Choose:** company · supplier (**All suppliers** or one) · period (*This month, Last month, This quarter, This financial year, Last financial year* or any dates; the financial year is April to March) · which bills (*All, Paid, Part paid, Unpaid, Not fully paid*).
+
+**Bills of the period** (default): bills **dated in the period**, and for each one what is paid and what is remaining **as of today** (so a November bill paid in December shows as paid).
+
+| Shown | |
+| :--- | :--- |
+| Totals | Bills (count, amount), paid on these bills, remaining (and how many bills), advance / on-account payments in the period |
+| Summary by supplier | Bills, amount, paid, remaining, oldest unpaid bill (days), advance. Click a supplier to see only their bills. |
+| Bills | Bill date, supplier, bill no., Tally Vch, amount, paid, remaining, status (*Paid / Part paid / Unpaid*) with the **due date** or **days late**, and **paid on**: each payment's date, Tally Payment Vch, amount, UPI / NEFT / cheque / cash and UTR or cheque number |
+| Advance / on-account | Payments in the period not made against a bill |
+| Not in Tally yet | Bills and payments saved in TallyFlow while Tally was offline, in the period (not in the totals) |
+
+**Ledger view:** like Tally's ledger for the period: **due at start** (bills minus payments before the period), **billed** and **paid** in the period, **due at end**. With one supplier chosen, every voucher in the period is listed with the running amount due. A negative amount means you paid in advance.
+
+**PDF / Excel:** the report as shown (summary, bills, advances, not in Tally yet), with totals, ready for your CA or the supplier. The Excel file has one sheet for each.
+
+**How it is read:** all bills and payments of the company come from Tally in **one** request, and each payment is matched to its bill by Tally's bill-wise allocation (*Agst Ref*), the same way as Supplier Statements, so both always agree. The company must be **open in Tally Prime**. Each user sees only their own companies.
 
 ---
 
@@ -412,7 +480,7 @@ Users see the entries they saved; administrators see everyone's. The Pending tab
 
 ## 📂 Data and Log Files
 
-Everything TallyFlow stores is in **`%APPDATA%\TallyFlow`** (`C:\Users\<your Windows user name>\AppData\Roaming\TallyFlow`). Open it with **Win + R ➔ `%APPDATA%\TallyFlow` ➔ Enter**. The installer and updates never delete it.
+Everything TallyFlow stores is in **`%APPDATA%\TallyFlow`** (`C:\Users\<your Windows user name>\AppData\Roaming\TallyFlow`). Open it with **Win + R ➔ `%APPDATA%\TallyFlow` ➔ Enter**, or (administrators) **Settings ⚙️ → Where your data is saved**, which lists every folder below with its size and an **Open** button. The installer and updates never delete it.
 
 | File / folder | What it is |
 | :--- | :--- |
@@ -537,7 +605,12 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | The 📎 icon is grey | No file is attached yet. Click it to **Add file** (Unpaid Bills). |
 | A voucher folder is named `Unnumbered_TF-...` or the message says *Vch No. not read yet* | TallyFlow could not read the number from Tally right after posting. Open **Settings ⚙️ → Refresh Vch numbers** (administrators). |
 | Folder Vch No. differs from Tally's Day Book | Tally renumbered vouchers (automatic numbering after a delete / insert). Click **Settings ⚙️ → Refresh Vch numbers**. |
-| **Open folder** does nothing | The folder opens on the PC where TallyFlow runs. Check `%APPDATA%\TallyFlow\vouchers\` there. |
+| Where is the voucher folder / **Open folder** button? | Since v2.0.11 it is not shown after posting. Use **Settings ⚙️ → Where your data is saved → Voucher folders → Open** (administrators). It opens on the PC where TallyFlow runs. |
+| **Reports** says the company is not open in Tally Prime | Open that company in Tally (F3: Company) and click **Refresh**. |
+| A user does not see the **Reports** or **Dashboard** tab | Give them **Reports & Dashboard** under **Users → Feature Access Permissions**. |
+| A due date looks wrong | If the bill has a Credit Period in Tally, that date is used. Otherwise check **Settings ⚙️ → Credit days** for that supplier (and the default). |
+| The dashboard does not show a bill I just entered | It keeps Tally's figures for one minute. Click **Refresh**. |
+| A bill in Reports shows as unpaid although it was paid | The payment in Tally is not against that bill (*On Account* or another bill). It is listed under *Advance / on-account*. Correct the bill-wise details in Tally if needed. |
 | Update dialog never appears | Check `%APPDATA%\TallyFlow\updates\update.log`. Installs older than v2.0.2 have no updater and need the new installer once. The GitHub repository must be public. |
 
 ---
@@ -571,7 +644,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **205 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **242 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
@@ -600,6 +673,8 @@ Current result: **40 passed**.
 python production_smoke_test.py
 ```
 Checks SPA delivery, health, sign-in, company masters, paginated bills and user management on a running TallyFlow server.
+
+**Checked for v2.0.11 against a real TallyPrime EDU (test company):** credit days written to Tally and read back (45 days typed → due 16-12-2026; supplier's 10 days → 11-11-2026; a bill from the Add Bill form with 25 days → 26-11-2026); Dashboard totals equal to Reports (₹3,750 unpaid in 8 bills, ₹150 due this week, ₹3,350 overdue, ₹5,000 cash in November); clicking a supplier, a due bill (→ Pay Bill) and Settings → Credit days; Reports for November, all suppliers and one supplier: every bill, paid and remaining, matched the Supplier Statement and Tally's closing balance; *Not fully paid* filter, Ledger view (due at end = Tally), PDF and Excel downloads, a company that is not open (clear message), a user without access to a company (refused); a bill posted from Add Bill showed *Tally Vch No.: Journal 8* with no folder path and appeared in the report; Settings listed all data folders.
 
 **Checked for v2.0.10 against a real TallyPrime EDU (test company):** bill → Journal Vch 1, UPI payment → Payment Vch 1, cash advance → Payment Vch 2, folders and details PDFs match Tally's Day Book exactly; delete and refresh behave as described. Also: a part payment shows under its own bill with its 📎 proof and **Pay balance ₹600**, the *Pending* permission is listed under Users, and the company list refreshes on its own.
 

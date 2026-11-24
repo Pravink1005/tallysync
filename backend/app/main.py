@@ -32,6 +32,7 @@ from backend.app.routers import (
     settings as settings_router,
     reports,
     vouchers,
+    dashboard,
 )
 
 # Configure logging
@@ -118,20 +119,32 @@ app.include_router(attachments.router)
 app.include_router(settings_router.router)
 app.include_router(reports.router)
 app.include_router(vouchers.router)
+app.include_router(dashboard.router)
 
 
-def _grant_pending_permission_once(db) -> None:
-    """v2.0.10 added the "pending" permission (Pending screen). Users with limited
-    permissions who could add or pay bills had it implicitly; grant it once."""
+def _grant_permission_once(db, perm: str, if_any: set) -> None:
+    """A newly added permission is granted once to limited users who already had
+    `if_any` of the related permissions, so nobody loses access on update."""
     from backend.app.models import AppSetting, User
-    if db.get(AppSetting, "perm_pending_granted"):
+    key = f"perm_{perm}_granted"
+    if db.get(AppSetting, key):
         return
     for u in db.query(User).all():
         perms = [p.strip() for p in (u.permissions or "").split(",") if p.strip()]
-        if (u.permissions or "ALL") != "ALL" and "pending" not in perms and ({"add_bill", "pay_bill"} & set(perms)):
-            u.permissions = ",".join(perms + ["pending"])
-    db.add(AppSetting(key="perm_pending_granted", value="true"))
+        if (u.permissions or "ALL") != "ALL" and perm not in perms and (if_any & set(perms)):
+            u.permissions = ",".join(perms + [perm])
+    db.add(AppSetting(key=key, value="true"))
     db.commit()
+
+
+def _grant_pending_permission_once(db) -> None:
+    """v2.0.10: Pending screen, for users who could add or pay bills."""
+    _grant_permission_once(db, "pending", {"add_bill", "pay_bill"})
+
+
+def _grant_reports_permission_once(db) -> None:
+    """v2.0.11: Reports, for users who could already see supplier statements."""
+    _grant_permission_once(db, "reports", {"all_suppliers"})
 
 
 def init_system_database() -> None:
@@ -147,6 +160,7 @@ def init_system_database() -> None:
 
         with SessionLocal() as db:
             _grant_pending_permission_once(db)
+            _grant_reports_permission_once(db)
             admin_user = db.query(User).filter(User.username == "admin").first()
             if not admin_user:
                 admin_user = User(

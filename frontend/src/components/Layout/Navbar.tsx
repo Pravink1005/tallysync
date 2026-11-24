@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload } from 'lucide-react';
+import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
 import { Kbd } from '../../keyboard/KeyboardShortcuts';
@@ -13,6 +13,13 @@ export const Navbar: React.FC = () => {
   const pendingCount = pending?.total_open ?? 0;
 
   const navItems = [
+    {
+      to: '/dashboard',
+      label: 'Dashboard',
+      icon: LayoutDashboard,
+      visible: hasPermission('reports'),
+      accentColor: 'text-primary',
+    },
     {
       to: '/add-bill',
       label: 'Add Bill',
@@ -55,6 +62,13 @@ export const Navbar: React.FC = () => {
       // Always there while something is waiting; otherwise only for users who save entries.
       visible: canUsePending,
       accentColor: 'text-primary',
+    },
+    {
+      to: '/reports',
+      label: 'Reports',
+      icon: BarChart3,
+      visible: hasPermission('reports'),
+      accentColor: 'text-violet-400',
     },
   ];
 

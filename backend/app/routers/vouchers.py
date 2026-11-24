@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import sys
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -51,17 +49,3 @@ def refresh(req: RefreshRequest, current_user: User = Depends(require_admin), db
     ensure_tally_online()
     return voucher_folders.refresh(db, req.company, current_user)
 
-
-@router.post("/{tally_id}/open")
-def open_folder(tally_id: str, current_user: User = Depends(get_current_active_user), db: Session = Depends(get_db)) -> Dict[str, Any]:
-    """Open the voucher's folder in Windows Explorer on this PC."""
-    rec = db.get(VoucherRecord, tally_id)
-    if rec is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Voucher not found.")
-    verify_company_scope(rec.company, current_user)
-    path = voucher_folders.folder_path(rec)
-    if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"The folder is missing: {path}")
-    if sys.platform == "win32":
-        os.startfile(str(path))  # noqa: S606 - local desktop app, path is our own folder
-    return {"opened": str(path)}

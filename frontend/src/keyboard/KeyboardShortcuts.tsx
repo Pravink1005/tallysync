@@ -12,6 +12,8 @@ const PERMISSION_FOR: Record<string, Permission | null> = {
   '/suppliers': 'all_suppliers',
   '/audit-logs': null, // admin only
   '/pending': 'pending',
+  '/reports': 'reports',
+  '/dashboard': 'reports',
 };
 
 export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (

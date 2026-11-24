@@ -18,6 +18,8 @@ const SupplierStatementsPage = lazy(() =>
   import('./pages/SupplierStatementsPage').then((m) => ({ default: m.SupplierStatementsPage })),
 );
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const PendingPage = lazy(() => import('./pages/PendingPage').then((m) => ({ default: m.PendingPage })));
 
 const PageLoading: React.FC = () => (
@@ -112,6 +114,8 @@ export default function App() {
                     <Route path="suppliers" element={<SupplierStatementsPage />} />
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
+                    <Route path="reports" element={<ReportsPage />} />
+                    <Route path="dashboard" element={<DashboardPage />} />
                   </Route>
 
                   <Route path="*" element={<Navigate to="/" replace />} />

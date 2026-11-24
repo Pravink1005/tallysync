@@ -239,6 +239,7 @@ def create_bill_transaction(
     item_group: str = "Fixed Assets",
     narration_tag: str = "",
     extra_narration: str = "",
+    credit_days: Optional[int] = None,
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -269,6 +270,7 @@ def create_bill_transaction(
             port=_tally_port(),
             narration_tag=narration_tag,
             extra_narration=extra_narration,
+            credit_days=credit_days,
         )
         success = bool(res.get("success"))
         if success:
@@ -285,6 +287,7 @@ def create_bill_transaction(
                     "amount": float(amount),
                     "item": item,
                     "date": date,
+                    **({"credit_days": int(credit_days)} if credit_days else {}),
                 },
                 diff_summary=f"Created Bill #{ref} for Rs. {float(amount):,.2f} ({vendor})",
             )
@@ -326,6 +329,7 @@ def update_bill_transaction(
     role: str = "admin",
     item_group: str = "Fixed Assets",
     narration_tag: str = "",
+    credit_days: Optional[int] = None,
 ) -> Tuple[bool, str]:
     def _call():
         unpaid = get_all_unpaid_bills(company=company, host=_tally_host(), port=_tally_port())
@@ -350,6 +354,7 @@ def update_bill_transaction(
             host=_tally_host(),
             port=_tally_port(),
             narration_tag=narration_tag,
+            credit_days=credit_days,
         )
         if success:
             log_activity(
@@ -563,3 +568,11 @@ def find_existing_bill(company: str, vendor: str, ref: str) -> Optional[Dict[str
             return {"date": t.get("date"), "amount": float(t.get("bill_amount") or 0),
                     "voucher_no": t.get("voucher_no"), "ref": t.get("ref") or ref}
     return None
+
+
+def fetch_supplier_transactions(company: str, vendors: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """All bills and payments of these suppliers, one Tally request (Reports)."""
+    from src.tally_service import get_supplier_transactions
+    key = f"supplier_tx_{company}_{hash(tuple(sorted(vendors)))}"
+    return execute_cached_read(key, get_supplier_transactions, ttl=10.0, company=company, vendors=vendors,
+                               host=_tally_host(), port=_tally_port())

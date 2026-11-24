@@ -1,10 +1,13 @@
-"""Administrator settings (cash limit rule)."""
+"""Administrator settings (cash limit rule, where data is saved)."""
 
 from __future__ import annotations
 
-from typing import Any, Dict
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -32,3 +35,92 @@ def put_cash_limit(rule: CashRule, current_user: User = Depends(require_admin),
                    db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Change the cash rules (administrators only; recorded in the audit log)."""
     return cash_limit.save_rule(db, rule.model_dump(), current_user)
+
+
+# Fixed list: the browser names a key, never a path.
+_LOCATIONS = [
+    ("vouchers", "Voucher folders", "vouchers", "One folder per bill / payment: Company > Date > Type_Vch-No, with a details PDF and the attached files"),
+    ("attachments", "Bill images and payment proofs", "attachments", "Every file attached to a bill or payment (never deleted)"),
+    ("excel", "Excel copy of bills and payments", "data/input", "Per company"),
+    ("database", "Database", ".state", "Users, audit log, entries saved while Tally was offline, settings (tallyflow_system.db)"),
+    ("backups", "Backups", "backups", "Database backup before each update (last 5) and a copy of every attached file"),
+    ("logs", "Logs", "logs", "errors.log and app.log, for support"),
+    ("updates", "Update logs", "updates", "Update checks and installer runs"),
+]
+
+
+def _usage(path: Path) -> Dict[str, int]:
+    files = size = 0
+    for root, _dirs, names in os.walk(path):
+        for n in names:
+            try:
+                size += os.path.getsize(os.path.join(root, n))
+                files += 1
+            except OSError:
+                pass
+    return {"files": files, "bytes": size}
+
+
+@router.get("/storage")
+def get_storage(current_user: User = Depends(require_admin)) -> Dict[str, Any]:
+    """Where TallyFlow saves everything on this PC (administrators)."""
+    from src.app_paths import get_data_dir
+    root = get_data_dir()
+    items: List[Dict[str, Any]] = []
+    for key, label, rel, what in _LOCATIONS:
+        path = root / rel
+        items.append({"key": key, "label": label, "path": str(path), "what": what, "exists": path.exists(),
+                      **(_usage(path) if path.exists() else {"files": 0, "bytes": 0})})
+    return {"root": str(root), "items": items, "can_open": sys.platform == "win32"}
+
+
+class OpenRequest(BaseModel):
+    key: str
+
+
+@router.post("/storage/open")
+def open_storage(req: OpenRequest, current_user: User = Depends(require_admin)) -> Dict[str, Any]:
+    """Open one of the folders above in Windows Explorer on the TallyFlow PC."""
+    from src.app_paths import get_data_dir
+    root = get_data_dir()
+    rel = "." if req.key == "root" else next((r for k, _l, r, _w in _LOCATIONS if k == req.key), None)
+    if rel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown folder.")
+    path = (root / rel).resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, f"Open it on the TallyFlow PC: {path}")
+    os.startfile(str(path))  # noqa: S606 - local desktop app, path is one of our own folders
+    return {"opened": str(path)}
+
+
+class CreditTerms(BaseModel):
+    company: str
+    default: int = Field(30, ge=0, le=365, description="Days for suppliers without their own")
+    suppliers: Dict[str, int] = Field(default_factory=dict, description="Supplier name -> credit days")
+
+
+@router.get("/credit-days")
+def get_credit_days(company: str, current_user: User = Depends(get_current_active_user),
+                    db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Credit days for due dates: company default and per-supplier days (Add Bill fills them in)."""
+    from backend.app.deps import verify_company_scope
+    from backend.app.services import credit_terms
+    verify_company_scope(company, current_user)
+    return {"company": company, **credit_terms.get_terms(db, company)}
+
+
+@router.put("/credit-days")
+def put_credit_days(req: CreditTerms, current_user: User = Depends(require_admin),
+                    db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Change credit days (administrators; recorded in the audit log)."""
+    from backend.app.deps import verify_company_scope
+    from backend.app.routers import dashboard
+    from backend.app.services import credit_terms
+    verify_company_scope(req.company, current_user)
+    for name, days in req.suppliers.items():
+        if not 0 <= int(days) <= 365:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{name}: credit days must be 0 to 365.")
+    saved = credit_terms.save_terms(db, req.company, req.model_dump(exclude={"company"}), current_user)
+    dashboard.clear_cache()
+    return {"company": req.company, **saved}

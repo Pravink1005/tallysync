@@ -21,7 +21,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import attachments, pending_queue, voucher_folders
+from backend.app.services import attachments, credit_terms, pending_queue, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills,
@@ -294,6 +294,7 @@ def create_bill(
         username=current_user.username,
         role=current_user.role,
         extra_narration=attachments.narration_note(atts),
+        credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
     )
 
     if not success:
@@ -347,6 +348,7 @@ def edit_bill(
         item_group=req.group or "Fixed Assets",
         username=current_user.username,
         role=current_user.role,
+        credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
     )
 
     if not success:

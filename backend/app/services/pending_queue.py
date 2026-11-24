@@ -237,7 +237,15 @@ def _active_tally_matches(entry: PendingEntry) -> bool:
     return (entry.tally_host, entry.tally_port) == tally_connection.get_active()
 
 
-def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
+def _credit_days(db: Session, entry: PendingEntry) -> Optional[int]:
+    if entry.kind != "bill":
+        return None
+    from backend.app.services import credit_terms
+    p = payload_of(entry)
+    return credit_terms.resolve(db, entry.company, p.get("vendor", ""), p.get("credit_days"))
+
+
+def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None) -> Tuple[bool, str]:
     """Send one entry to Tally using the normal bill/payment path."""
     p = payload_of(entry)
     tag = tag_of(entry)
@@ -263,6 +271,7 @@ def _post_to_tally(entry: PendingEntry) -> Tuple[bool, str]:
             role=entry.created_role,
             narration_tag=tag,
             extra_narration=doc_note,
+            credit_days=credit_days,
         )
     mode = p["payment_mode"]
     ok, msg, _meta = tally_gateway.create_payment_transaction(
@@ -311,7 +320,7 @@ def post_entry(db: Session, entry: PendingEntry, actor: User) -> Dict[str, Any]:
     entry.error = None
     db.commit()
     try:
-        ok, msg = _post_to_tally(entry)
+        ok, msg = _post_to_tally(entry, _credit_days(db, entry))
     except HTTPException as exc:
         if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
             entry.status = WAITING  # attempts > 0, so the next try first checks whether Tally got it
