@@ -29,7 +29,9 @@ const AVAILABLE_PERMISSIONS = [
   { id: 'unpaid_bills', label: '🔴 Unpaid Bills' },
   { id: 'all_suppliers', label: '🟢 All Suppliers' },
   { id: 'pending', label: '🕒 Pending (saved while Tally offline)' },
-  { id: 'reports', label: '📊 Reports & Dashboard (bills, payments, dues)' },
+  { id: 'reports', label: '📊 Reports' },
+  { id: 'receive_payment', label: '🧾 Receive Payment (customers)' },
+  { id: 'customers', label: '👥 Customers (unpaid invoices, statements)' },
 ];
 
 export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen, onClose }) => {

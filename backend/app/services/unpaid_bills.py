@@ -1,7 +1,7 @@
 """Unpaid bills of a company (Unpaid Bills, Pay Bill, edit / delete checks).
 
 Built from ONE read of the company's vouchers in Tally and the same bill-to-payment
-matching as Supplier Statements, Reports and the Dashboard, so every screen agrees.
+matching as Supplier Statements and Reports, so every screen agrees.
 (Before v2.0.12 this asked Tally about each supplier separately: 2+ requests per supplier.)
 """
 
@@ -40,6 +40,7 @@ def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
         open_bills = [i for i in invoices if i.balance_amount > 0.01]
         open_bills.sort(key=lambda i: (str(i.bill_date), int(i.voucher_no) if str(i.voucher_no).isdigit() else 0), reverse=True)
         for inv in open_bills:
+            raw = _raw_bill(bills, inv)
             amt = round(inv.balance_amount, 2)
             orig = round(inv.bill_amount, 2)
             paid = round(inv.paid_amount, 2)
@@ -57,9 +58,51 @@ def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
                 "group": groups.get(str(inv.bill_ref).strip().lower()) or "Fixed Assets",
                 "outstanding": amt,
                 "voucher_no": inv.voucher_no,
+                "master_id": str(raw.get("master_id") or ""),
+                "tally_due": _tally_due(bills, inv),
                 "label": f"Bill #{inv.bill_ref} ({inv.bill_date}) — ₹{amt:,.2f}{part}",
             })
     return rows
+
+
+def _tally_due(bills: List[Dict[str, Any]], inv) -> str:
+    from backend.app.services.supplier_report import _tally_due as due
+    return due(bills, inv)
+
+
+def add_due(rows: List[Dict[str, Any]], terms_for, today: str | None = None) -> List[Dict[str, Any]]:
+    """Due date of each row (Tally's own, else bill date + credit days) and how late / how soon.
+    `terms_for(company)` gives that company's credit days."""
+    from datetime import date as _date
+    from backend.app.services import credit_terms, supplier_report
+    today = today or _date.today().isoformat()
+    for r in rows:
+        d = supplier_report.iso(r.get("date"))
+        due, source = credit_terms.due_date(d, r.get("tally_due") or "", terms_for(r.get("company") or ""), r.get("vendor") or "")
+        r["due_date"], r["due_source"] = due, source
+        days = (_date.fromisoformat(due) - _date.fromisoformat(today)).days if due else None
+        r["days_to_due"] = days
+        r["overdue_days"] = -days if days is not None and days < 0 else None
+    return rows
+
+
+def due_filter(rows: List[Dict[str, Any]], due: str) -> List[Dict[str, Any]]:
+    """'late': past the due date; 'week': due from today to 6 days ahead. Soonest first."""
+    if due == "late":
+        rows = [r for r in rows if r.get("overdue_days")]
+    elif due == "week":
+        rows = [r for r in rows if r.get("days_to_due") is not None and 0 <= r["days_to_due"] <= 6]
+    else:
+        return rows
+    return sorted(rows, key=lambda r: (r.get("due_date") or "9999", str(r.get("vendor", "")).lower()))
+
+
+def _raw_bill(bills: List[Dict[str, Any]], inv) -> Dict[str, Any]:
+    """The Tally transaction a matched bill came from (same order as passed to the matching)."""
+    try:
+        return bills[int(str(inv.bill_id).rsplit("-", 1)[1])]
+    except (IndexError, ValueError):
+        return {}
 
 
 def change_problem(row: Dict[str, Any] | None, ref: str, action: str) -> str:

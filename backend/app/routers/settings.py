@@ -96,18 +96,20 @@ def open_storage(req: OpenRequest, current_user: User = Depends(require_admin)) 
 
 class CreditTerms(BaseModel):
     company: str
+    side: str = Field("supplier", pattern="^(supplier|customer)$", description="supplier: bills you pay; customer: invoices you collect")
     default: int = Field(30, ge=0, le=365, description="Days for suppliers without their own")
     suppliers: Dict[str, int] = Field(default_factory=dict, description="Supplier name -> credit days")
 
 
 @router.get("/credit-days")
-def get_credit_days(company: str, current_user: User = Depends(get_current_active_user),
+def get_credit_days(company: str, side: str = "supplier", current_user: User = Depends(get_current_active_user),
                     db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Credit days for due dates: company default and per-supplier days (Add Bill fills them in)."""
     from backend.app.deps import verify_company_scope
     from backend.app.services import credit_terms
     verify_company_scope(company, current_user)
-    return {"company": company, **credit_terms.get_terms(db, company)}
+    side = side if side in credit_terms.SIDES else "supplier"
+    return {"company": company, "side": side, **credit_terms.get_terms(db, company, side)}
 
 
 @router.put("/credit-days")
@@ -115,12 +117,28 @@ def put_credit_days(req: CreditTerms, current_user: User = Depends(require_admin
                     db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Change credit days (administrators; recorded in the audit log)."""
     from backend.app.deps import verify_company_scope
-    from backend.app.routers import dashboard
     from backend.app.services import credit_terms
     verify_company_scope(req.company, current_user)
     for name, days in req.suppliers.items():
         if not 0 <= int(days) <= 365:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{name}: credit days must be 0 to 365.")
-    saved = credit_terms.save_terms(db, req.company, req.model_dump(exclude={"company"}), current_user)
-    dashboard.clear_cache()
-    return {"company": req.company, **saved}
+    saved = credit_terms.save_terms(db, req.company, req.model_dump(exclude={"company", "side"}), current_user, req.side)
+    return {"company": req.company, "side": req.side, **saved}
+
+
+class ReceiptRules(BaseModel):
+    writeoff_limit: float = Field(100.0, ge=0, le=10000, description="Small difference that may be written off on a receipt")
+
+
+@router.get("/receipt-rules")
+def get_receipt_rules(current_user: User = Depends(get_current_active_user), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    from backend.app.services import receipts
+    return receipts.get_rules(db)
+
+
+@router.put("/receipt-rules")
+def put_receipt_rules(req: ReceiptRules, current_user: User = Depends(require_admin),
+                      db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Change the write-off limit (administrators; in the audit log). The cash limit is the law (s.269ST)."""
+    from backend.app.services import receipts
+    return receipts.save_rules(db, req.writeoff_limit, current_user)

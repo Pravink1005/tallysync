@@ -58,7 +58,7 @@ def folder_name(rec: VoucherRecord) -> str:
     if rec.status == "pending":
         name = f"Pending_{rec.id}"
     elif rec.vch_no:
-        name = f"{_safe(rec.vch_type or ('Journal' if rec.kind == 'bill' else 'Payment'), 30)}_Vch-{_safe(rec.vch_no, 30)}"
+        name = f"{_safe(rec.vch_type or DEFAULT_TYPE.get(rec.kind, 'Payment'), 30)}_Vch-{_safe(rec.vch_no, 30)}"
     else:
         name = f"Unnumbered_{rec.id}"
     if rec.status == "deleted":
@@ -83,7 +83,13 @@ LABELS = {
                 ("ref", "Against bill"), ("mode", "Payment method"), ("account", "Paid from"),
                 ("instrument_ref", "UTR / cheque no."), ("instrument_date", "Cheque date"), ("amount", "Amount"),
                 ("cleared", "Bill amount cleared"), ("advance", "Advance"), ("cash_notice", "Cash notice (s.40A(3))")],
+    "receipt": [("company", "Company"), ("vch", "Tally voucher"), ("date", "Receipt date"), ("vendor", "Received from"),
+                ("ref", "Against invoice"), ("mode", "Received by"), ("account", "Received into"),
+                ("instrument_ref", "UTR / cheque no."), ("instrument_date", "Cheque date"), ("amount", "Amount received"),
+                ("tds", "TDS deducted by customer"), ("writeoff", "Small difference written off"),
+                ("settled", "Invoice amount settled")],
 }
+DEFAULT_TYPE = {"bill": "Journal", "payment": "Payment", "receipt": "Receipt"}
 
 
 def _money(v: Any) -> str:
@@ -107,7 +113,7 @@ def write_details_pdf(rec: VoucherRecord, path: Path) -> None:
 
     d = json.loads(rec.details or "{}")
     styles = getSampleStyleSheet()
-    title = "Bill details" if rec.kind == "bill" else "Payment details"
+    title = {"bill": "Bill details", "receipt": "Receipt details"}.get(rec.kind, "Payment details")
     rows = []
     shown = dict(d)
     shown["vch"] = (f"{rec.vch_type or ''} Vch No. {rec.vch_no}" if rec.vch_no
@@ -164,7 +170,7 @@ def _write_folder(rec: VoucherRecord, atts: Iterable[Attachment]) -> None:
         except OSError as exc:
             _log.warning("Could not copy %s into %s: %s", src, folder, exc)
     try:
-        write_details_pdf(rec, folder / ("bill_details.pdf" if rec.kind == "bill" else "payment_details.pdf"))
+        write_details_pdf(rec, folder / f"{rec.kind if rec.kind in LABELS else 'payment'}_details.pdf")
     except Exception as exc:  # never fail the posting because of the PDF
         _log.warning("Could not write details PDF for %s: %s", rec.id, exc)
     (folder / "tallyflow.json").write_text(json.dumps({
@@ -231,7 +237,7 @@ def record(db: Session, *, tag: str, company: str, kind: str, details: Dict[str,
         found = lookup(company, details.get("date", ""), tag)
         if found:
             rec.vch_no, rec.vch_type, rec.vch_date = found["voucher_no"] or None, found["type"] or rec.vch_type, found["date"]
-        rec.vch_type = rec.vch_type or ("Journal" if kind == "bill" else "Payment")
+        rec.vch_type = rec.vch_type or DEFAULT_TYPE.get(kind, "Payment")
     else:
         rec.status = "pending"
     if not rec.folder:

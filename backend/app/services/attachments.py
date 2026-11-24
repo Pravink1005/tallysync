@@ -166,7 +166,7 @@ def link(db: Session, atts: List[Attachment], *, kind: str, ref: str, vendor: st
     root = attachments_root()
     for a in atts:
         old = root / a.stored_path
-        new_rel = Path(a.stored_path).parent / f"{'BILL' if kind == 'bill' else 'PAY'}_{_safe(ref, 30)}_{Path(a.stored_path).name}"
+        new_rel = Path(a.stored_path).parent / f"{ {'bill': 'BILL', 'receipt': 'RCPT'}.get(kind, 'PAY')}_{_safe(ref, 30)}_{Path(a.stored_path).name}"
         try:
             if old.exists():
                 old.rename(root / new_rel)

@@ -507,6 +507,7 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         return {
             "all_ledgers": all_l,
             "vendors": sorted(fb_vendors),
+            "customers": [],
             "items": sorted(fb_items),
             "banks": sorted(fb_banks),
             "cash": ["Cash"],
@@ -700,6 +701,8 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "duties_and_taxes": sorted(set(duties_and_taxes)),
         "debit_ledgers": sorted(debit_ledgers, key=lambda x: (x["group"], x["name"])),
         "ledger_details": details,
+        "customers": sorted({n for n, d in details.items() if "sundry debtor" in str(d.get("parent", "")).lower()}),
+        "bank_ledgers": sorted({n for n, d in details.items() if "bank" in str(d.get("parent", "")).lower()}),
     }
 
 
@@ -1281,6 +1284,69 @@ def post_single_payment(
     return res
 
 
+def post_single_receipt(
+    company: str,
+    date_str: str,
+    customer: str,
+    received: float,
+    account_ledger: str,
+    invoice_ref: str = "",
+    tds_amount: float = 0.0,
+    tds_ledger: str = "",
+    writeoff_amount: float = 0.0,
+    writeoff_ledger: str = "",
+    narration: str = "",
+    narration_tag: str = "",
+    host: str | None = None,
+    port: int | None = None,
+) -> dict:
+    """Post a Receipt: the customer is credited with received + TDS + write-off against the
+    invoice (Agst Ref) or On Account; the bank / cash, TDS and write-off ledgers are debited.
+    Format checked against a real TallyPrime."""
+    clean = date_str.replace("-", "").replace("/", "")
+    tally_date = clean if len(clean) == 8 and clean[:4].isdigit() else (
+        f"{clean[4:]}{clean[2:4]}{clean[:2]}" if len(clean) == 8 else datetime.now().strftime("%Y%m%d"))
+    rec = Decimal(str(received)).quantize(Decimal("0.01"))
+    tds = Decimal(str(tds_amount or 0)).quantize(Decimal("0.01"))
+    wo = Decimal(str(writeoff_amount or 0)).quantize(Decimal("0.01"))
+    total = rec + tds + wo
+    if rec <= 0 or tds < 0 or wo < 0:
+        return {"success": False, "message": "Amounts must be positive."}
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    for tag, text in (("VERSION", "1"), ("TALLYREQUEST", "Import"), ("TYPE", "Data"), ("ID", "Vouchers")):
+        ET.SubElement(header, tag).text = text
+    body = ET.SubElement(envelope, "BODY")
+    ET.SubElement(ET.SubElement(ET.SubElement(body, "DESC"), "STATICVARIABLES"), "SVCURRENTCOMPANY").text = company
+    voucher = ET.SubElement(ET.SubElement(ET.SubElement(body, "DATA"), "TALLYMESSAGE"), "VOUCHER",
+                            {"VCHTYPE": "Receipt", "ACTION": "Create", "OBJVIEW": "Accounting Voucher View"})
+    ET.SubElement(voucher, "DATE").text = tally_date
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = "Receipt"
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    text = narration.strip() or f"Received from {customer}" + (f" [Against Invoice: {invoice_ref}]" if invoice_ref else " [On Account]")
+    ET.SubElement(voucher, "NARRATION").text = text + (f" [{narration_tag}]" if narration_tag else "")
+
+    party = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(party, "LEDGERNAME").text = customer
+    ET.SubElement(party, "ISDEEMEDPOSITIVE").text = "No"
+    ET.SubElement(party, "AMOUNT").text = format(total, ".2f")
+    alloc = ET.SubElement(party, "BILLALLOCATIONS.LIST")
+    ET.SubElement(alloc, "NAME").text = invoice_ref or "On Account"
+    ET.SubElement(alloc, "BILLTYPE").text = "Agst Ref" if invoice_ref else "On Account"
+    ET.SubElement(alloc, "AMOUNT").text = format(total, ".2f")
+    for ledger, amt in ((account_ledger, rec), (tds_ledger, tds), (writeoff_ledger, wo)):
+        if amt > 0:
+            e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+            ET.SubElement(e, "LEDGERNAME").text = ledger
+            ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "Yes"
+            ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
+    res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
+    res["date"] = tally_date
+    res["total_settled"] = float(total)
+    return res
+
+
 def delete_single_voucher(
     company: str,
     vch_date: str,
@@ -1288,8 +1354,14 @@ def delete_single_voucher(
     vch_no: str,
     host: str | None = None,
     port: int | None = None,
+    master_id: str = "",
 ) -> dict:
-    """Delete a specific voucher from Tally Prime by Date, Type, and Voucher Number."""
+    """Delete one voucher from Tally Prime.
+
+    With `master_id` (Tally's unique id) exactly that voucher is deleted. Without it Tally
+    matches date + number only and IGNORES the voucher type (checked: "Receipt 1 of 02-11"
+    deleted Payment 1 of 02-11), so TallyFlow always passes master_id.
+    """
     if not check_tally_online(host, port):
         ensure_tally_running(host, port)
 
@@ -1311,7 +1383,7 @@ def delete_single_voucher(
     ET.SubElement(header, "VERSION").text = "1"
     ET.SubElement(header, "TALLYREQUEST").text = "Import"
     ET.SubElement(header, "TYPE").text = "Data"
-    ET.SubElement(header, "ID").text = "All Masters"
+    ET.SubElement(header, "ID").text = "Vouchers" if master_id else "All Masters"
     body = ET.SubElement(envelope, "BODY")
     desc = ET.SubElement(body, "DESC")
     static_vars = ET.SubElement(desc, "STATICVARIABLES")
@@ -1324,8 +1396,8 @@ def delete_single_voucher(
         "VOUCHER",
         {
             "DATE": tally_date,
-            "TAGNAME": "Voucher Number",
-            "TAGVALUE": str(vch_no),
+            "TAGNAME": "MasterID" if master_id else "Voucher Number",
+            "TAGVALUE": str(master_id).strip() if master_id else str(vch_no),
             "VCHTYPE": vch_type,
             "ACTION": "Delete",
         },
@@ -1344,6 +1416,7 @@ def delete_bill_record(
     vch_no: str = "",
     host: str | None = None,
     port: int | None = None,
+    master_id: str = "",
 ) -> tuple[bool, str]:
     """Deletes an UNPAID bill from Tally Prime and local records.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1358,7 +1431,8 @@ def delete_bill_record(
         vch_type="Journal",
         vch_no=target_vch_no,
         host=host,
-        port=port
+        port=port,
+        master_id=master_id,
     )
 
 
@@ -1404,6 +1478,7 @@ def update_bill_record(
     port: int | None = None,
     narration_tag: str = "",
     credit_days: int | None = None,
+    old_master_id: str = "",
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1418,7 +1493,8 @@ def update_bill_record(
         vch_type="Journal",
         vch_no=target_vch_no,
         host=host,
-        port=port
+        port=port,
+        master_id=old_master_id,
     )
 
     if del_res.get("deleted", 0) < 1:
@@ -1522,14 +1598,18 @@ def _vendor_vouchers_query(company: str) -> bytes:
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount,AllLedgerEntries.BillAllocations.BillCreditPeriod</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount,AllLedgerEntries.BillAllocations.BillCreditPeriod</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
 
-def _party_transactions(root: ET.Element, names_lower: set[str]) -> dict[str, list[dict]]:
-    """Bills (credit) and payments (debit) of the given party ledgers, keyed by lower-case
-    ledger name, each sorted by date."""
+def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "supplier") -> dict[str, list[dict]]:
+    """Bills and payments of the given party ledgers, keyed by lower-case ledger name, by date.
+
+    supplier: a bill credits the party (Journal / Purchase), a payment debits it.
+    customer: an invoice debits the party (Sales), a receipt credits it. Either way the
+    result uses bill_amount (invoice) and paid_amount (receipt) so the matching is shared.
+    """
     out: dict[str, list[dict]] = defaultdict(list)
     for v in root.findall(".//VOUCHER"):
         v_date = v.findtext("DATE")
@@ -1537,6 +1617,7 @@ def _party_transactions(root: ET.Element, names_lower: set[str]) -> dict[str, li
         v_num = v.findtext("VOUCHERNUMBER")
         v_narr = v.findtext("NARRATION") or ""
         v_ref = v.findtext("REFERENCE") or ""
+        v_mid = (v.findtext("MASTERID") or "").strip()
         if not v_date or not v_type:
             continue
         entries = v.findall(".//ALLLEDGERENTRIES.LIST")
@@ -1554,8 +1635,10 @@ def _party_transactions(root: ET.Element, names_lower: set[str]) -> dict[str, li
             if not other_item and v_narr:
                 other_item = extract_clean_item_name(v_narr)
             amt = Decimal(entry.findtext("AMOUNT") or "0.00")
-            # Bill (Journal): party credited (positive). Payment: party debited (negative).
-            is_bill = v_type.lower() == "journal" or amt > 0
+            if side == "customer":  # Sales invoice: party debited (negative). Receipt: credited (positive).
+                is_bill = v_type.lower() == "sales" or amt < 0
+            else:  # Bill (Journal): party credited (positive). Payment: party debited (negative).
+                is_bill = v_type.lower() == "journal" or amt > 0
             allocations = []
             for ba in entry.findall(".//BILLALLOCATIONS.LIST"):
                 b_name = (ba.findtext("NAME") or "").strip()
@@ -1570,6 +1653,7 @@ def _party_transactions(root: ET.Element, names_lower: set[str]) -> dict[str, li
                 "date": v_date,
                 "type": v_type,
                 "voucher_no": v_num or "N/A",
+                "master_id": v_mid,
                 "ref": v_ref,
                 "ledgers": ledgers,
                 "narration": v_narr,
@@ -1588,6 +1672,7 @@ def get_supplier_transactions(
     vendors: list[str],
     host: str | None = None,
     port: int | None = None,
+    side: str = "supplier",
 ) -> dict[str, list[dict]]:
     """Every bill and payment of the given suppliers in ONE request to Tally (for reports),
     keyed by supplier name as given. Unlike the statement it never switches company:
@@ -1597,7 +1682,7 @@ def get_supplier_transactions(
     if company not in get_open_companies(host, port):
         raise LookupError(f"Company '{company}' is not open in Tally Prime")
     root = ET.fromstring(send_tally_xml(_vendor_vouchers_query(company), host, port, timeout=60))
-    by_lower = _party_transactions(root, {v.strip().lower() for v in vendors if v.strip()})
+    by_lower = _party_transactions(root, {v.strip().lower() for v in vendors if v.strip()}, side)
     return {v: by_lower.get(v.strip().lower(), []) for v in vendors if v.strip()}
 
 

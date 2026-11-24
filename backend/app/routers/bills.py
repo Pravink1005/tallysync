@@ -21,7 +21,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import attachments, credit_terms, pending_queue, voucher_folders
+from backend.app.services import attachments, credit_terms, pending_queue, unpaid_bills, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills_or_last_known,
@@ -89,6 +89,7 @@ def get_unpaid_bills(
     end_date: Optional[str] = Query(None, description="Filter bills to date (YYYY-MM-DD, DD-MM-YYYY or YYYYMMDD)"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=2000, description="Items per page"),
+    due: Optional[str] = Query(None, pattern="^(late|week)?$", description="late: past the due date; week: due in the next 7 days"),
     current_user: User = Depends(require_permission("unpaid_bills")),
     db: Session = Depends(get_db),
 ) -> PagedBillsResponse:
@@ -159,6 +160,12 @@ def get_unpaid_bills(
                 if _normalize_date_for_filter(b.get("date")) <= e_norm
             ]
 
+    # Due date / late (Tally's own due date, else bill date + credit days) and the Late / This week filter
+    terms_cache: dict = {}
+    unpaid_bills.add_due(all_unpaid, lambda c: terms_cache.setdefault(c, credit_terms.get_terms(db, c)))
+    if due:
+        all_unpaid = unpaid_bills.due_filter(all_unpaid, due)
+
     total_amount = sum(float(b.get("amount", 0.0)) for b in all_unpaid)
     total_count = len(all_unpaid)
     total_pages = max(1, math.ceil(total_count / page_size))
@@ -208,6 +215,9 @@ def get_unpaid_bills(
                 time=formatted_time,
                 pending=bool(b.get("pending")),
                 voucher_no=(str(b.get("voucher_no")) if b.get("voucher_no") and not b.get("pending") else None),
+                due_date=b.get("due_date") or None,
+                overdue_days=b.get("overdue_days"),
+                days_to_due=b.get("days_to_due"),
             )
         )
 

@@ -25,6 +25,8 @@ AVAILABLE_PERMISSIONS = {
     "pay_bill": "💵 Pay Bill (Settle bills & record payments)",
     "unpaid_bills": "🔴 Unpaid Bills (View pending unpaid bills)",
     "all_suppliers": "🟢 All Supplier Statements (View supplier statements & history)",
+    "receive_payment": "🧾 Receive Payment (customers: record money received against sales invoices)",
+    "customers": "👥 Customers (unpaid invoices and customer statements)",
     "pending": "🕒 Pending (bills / payments saved while Tally was offline: view, post, edit, delete)",
     "reports": "📊 Reports & Dashboard (bills and payments by date and supplier, paid and remaining, dues, PDF / Excel)",
 }

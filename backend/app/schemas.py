@@ -117,6 +117,8 @@ class DebitLedgerItem(BaseModel):
 class MastersResponse(BaseModel):
     company: str
     vendors: List[str]
+    customers: List[str] = []
+    bank_ledgers: List[str] = []  # bank ledgers that really exist in Tally
     items: List[str]
     banks: List[str]
     cash_ledgers: List[str]
@@ -163,6 +165,9 @@ class BillItem(BaseModel):
     time: Optional[str] = None
     pending: bool = False  # saved while Tally was offline, not in Tally yet
     voucher_no: Optional[str] = None  # Tally Vch No. of the bill
+    due_date: Optional[str] = None  # YYYY-MM-DD: Tally's own due date, else bill date + credit days
+    overdue_days: Optional[int] = None  # days past the due date (None when not late)
+    days_to_due: Optional[int] = None
 
 
 class PagedBillsResponse(BaseModel):

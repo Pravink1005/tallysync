@@ -20,8 +20,12 @@ DEFAULT_DAYS = 30
 MAX_DAYS = 365
 
 
-def _key(company: str) -> str:
-    return f"credit_days|{(company or '').strip().lower()}"
+SIDES = ("supplier", "customer")
+
+
+def _key(company: str, side: str = "supplier") -> str:
+    prefix = "credit_days" if side == "supplier" else "credit_days_customers"
+    return f"{prefix}|{(company or '').strip().lower()}"
 
 
 def _clean(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -39,8 +43,8 @@ def _clean(raw: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def get_terms(db: Session, company: str) -> Dict[str, Any]:
-    row = db.get(AppSetting, _key(company))
+def get_terms(db: Session, company: str, side: str = "supplier") -> Dict[str, Any]:
+    row = db.get(AppSetting, _key(company, side))
     try:
         return _clean(json.loads(row.value) if row else {})
     except (TypeError, ValueError):
@@ -72,12 +76,12 @@ def due_date(bill_date: str, tally_due: str, terms: Dict[str, Any], vendor: str)
         return "", ""
 
 
-def save_terms(db: Session, company: str, raw: Dict[str, Any], user: User) -> Dict[str, Any]:
-    old = get_terms(db, company)
+def save_terms(db: Session, company: str, raw: Dict[str, Any], user: User, side: str = "supplier") -> Dict[str, Any]:
+    old = get_terms(db, company, side)
     new = _clean(raw)
-    row = db.get(AppSetting, _key(company))
+    row = db.get(AppSetting, _key(company, side))
     if row is None:
-        row = AppSetting(key=_key(company), value="{}")
+        row = AppSetting(key=_key(company, side), value="{}")
         db.add(row)
     row.value = json.dumps(new)
     row.updated_at = datetime.now()
@@ -94,7 +98,8 @@ def save_terms(db: Session, company: str, raw: Dict[str, Any], user: User) -> Di
         log_activity(
             username=user.username, role=user.role, action="CREDIT_DAYS_CHANGED", company=company,
             target_ref="credit days", old_values=old, new_values=new,
-            diff_summary="Credit days: " + ("; ".join(changes) if changes else "saved (no change)"),
+            diff_summary=("Credit days" if side == "supplier" else "Customer credit days") + ": "
+            + ("; ".join(changes) if changes else "saved (no change)"),
             status="SUCCESS",
         )
     except Exception:

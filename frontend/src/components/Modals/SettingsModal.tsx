@@ -44,6 +44,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [section, setSection] = useState<Section>(mustChange ? 'password' : 'tally');
   const [cashOpen, setCashOpen] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
+  const [custCreditOpen, setCustCreditOpen] = useState(false);
+  const [woDraft, setWoDraft] = useState<string | null>(null);
+  const [woSaving, setWoSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const [oldPassword, setOldPassword] = useState('');
@@ -81,7 +84,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     staleTime: 0,
   });
 
+  const { data: custCredit } = useQuery<{ default: number; suppliers: Record<string, number> }>({
+    queryKey: ['credit-days', selectedCompany, 'customer'],
+    queryFn: async () => (await api.get('/settings/credit-days', { params: { company: selectedCompany, side: 'customer' } })).data,
+    enabled: isOpen && admin && section === 'rules' && !!selectedCompany,
+    staleTime: 0,
+  });
+  const receiptRules = useQuery<{ writeoff_limit: number; cash_limit: number }>({
+    queryKey: ['receipt-rules-settings'],
+    queryFn: async () => (await api.get('/settings/receipt-rules')).data,
+    enabled: isOpen && admin && section === 'rules',
+    staleTime: 0,
+  });
+
   if (!isOpen) return null;
+
+  const saveWriteOff = async () => {
+    const v = parseFloat(woDraft ?? '');
+    if (Number.isNaN(v) || v < 0 || v > 10000) {
+      error('Write-off limit', 'Enter an amount from 0 to 10,000.');
+      return;
+    }
+    setWoSaving(true);
+    try {
+      await api.put('/settings/receipt-rules', { writeoff_limit: v });
+      await receiptRules.refetch();
+      setWoDraft(null);
+      success('Saved', `Up to ${formatINR(v)} can now be written off on a receipt.`);
+    } catch {
+      // message shown by the api layer
+    } finally {
+      setWoSaving(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,7 +251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     </ul>
                   ) : '...'}
                 </Card>
-                <Card title={`Credit days (due dates)${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
+                <Card title={`Supplier credit days${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
                   action={<ActionButton disabled={!selectedCompany} onClick={() => setCreditOpen(true)}>Change</ActionButton>}>
                   {!selectedCompany ? 'Choose a company first.' : credit ? (
                     <ul className="space-y-1">
@@ -225,6 +260,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       <li>When a bill has a due date in Tally, that date is used.</li>
                     </ul>
                   ) : '...'}
+                </Card>
+                <Card title={`Customer credit days${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
+                  action={<ActionButton disabled={!selectedCompany} onClick={() => setCustCreditOpen(true)}>Change</ActionButton>}>
+                  {!selectedCompany ? 'Choose a company first.' : custCredit ? (
+                    <ul className="space-y-1">
+                      <li>Customers should pay <b className="text-text">{custCredit.default} days</b> after the invoice date.</li>
+                      <li>{Object.keys(custCredit.suppliers || {}).length
+                        ? `${Object.keys(custCredit.suppliers).length} customer(s) have their own days.` : 'No customer has its own days.'}</li>
+                      <li>When an invoice has a due date in Tally, that date is used.</li>
+                    </ul>
+                  ) : '...'}
+                </Card>
+                <Card title="Receiving money from customers" icon={<Scale className="w-4 h-4 text-primary" />}>
+                  <ul className="space-y-1">
+                    <li>Cash of <b className="text-text">₹2,00,000 or more</b> from one customer in a day is blocked (Income Tax s.269ST, no exceptions).</li>
+                    <li className="flex flex-wrap items-center gap-2">
+                      <span>A small difference of up to</span>
+                      <input aria-label="Write-off limit" type="number" min="0" max="10000" step="1"
+                        value={woDraft ?? String(receiptRules.data?.writeoff_limit ?? '')}
+                        onChange={(e) => setWoDraft(e.target.value)}
+                        className="w-24 bg-background border border-border rounded px-2 py-1 text-xs font-mono text-text focus:outline-none focus:border-primary" />
+                      <span>can be written off as discount.</span>
+                      {woDraft !== null && <ActionButton disabled={woSaving} onClick={saveWriteOff}>{woSaving ? 'Saving...' : 'Save'}</ActionButton>}
+                    </li>
+                  </ul>
                 </Card>
               </>
             )}
@@ -271,6 +331,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         </div>
         {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
         {creditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} onClose={() => setCreditOpen(false)} />}
+        {custCreditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} side="customer" onClose={() => setCustCreditOpen(false)} />}
       </div>
     </div>
   );

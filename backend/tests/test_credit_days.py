@@ -1,4 +1,4 @@
-"""Credit days / due dates (Tally's credit period first) and the Dashboard."""
+"""Credit days / due dates (Tally's credit period first)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ import pytest
 
 from backend.app.models import AppSetting, User
 from backend.app.routers import bills as bills_router
-from backend.app.routers import dashboard as dashboard_router
-from backend.app.services import credit_terms, dashboard, supplier_report, tally_gateway
+from backend.app.services import credit_terms, supplier_report, tally_gateway
 from backend.tests.test_voucher_folders import BILL, env  # noqa: F401  (fixture)
 from src import tally_service
 
@@ -62,11 +61,13 @@ def clean_terms(TestingSessionLocal):
 def test_credit_days_settings(client, superadmin_headers, customer_a_headers, clean_terms):
     url = "/api/settings/credit-days"
     assert client.get(url + "?company=QA_Company_A", headers=customer_a_headers).json() == {
-        "company": "QA_Company_A", "default": 30, "suppliers": {}}
+        "company": "QA_Company_A", "side": "supplier", "default": 30, "suppliers": {}}
     body = {"company": "QA_Company_A", "default": 45, "suppliers": {"Blue Star": 60, "Kokila": 0}}
     assert client.put(url, json=body, headers=customer_a_headers).status_code == 403  # admins only
     saved = client.put(url, json=body, headers=superadmin_headers).json()
-    assert saved == {"company": "QA_Company_A", "default": 45, "suppliers": {"Blue Star": 60, "Kokila": 0}}
+    assert saved == {"company": "QA_Company_A", "side": "supplier", "default": 45, "suppliers": {"Blue Star": 60, "Kokila": 0}}
+    # customers have their own days
+    assert client.get(url + "?company=QA_Company_A&side=customer", headers=customer_a_headers).json()["default"] == 30
     assert client.get(url + "?company=QA_Company_A", headers=customer_a_headers).json()["default"] == 45
     assert client.get(url + "?company=QA_Company_B", headers=superadmin_headers).json()["default"] == 30  # per company
     assert client.get(url + "?company=QA_Company_B", headers=customer_a_headers).status_code == 403
@@ -162,78 +163,3 @@ def test_report_rows_have_due_dates():
     assert (b["BS-1"]["due_date"], b["BS-1"]["due_source"], b["BS-1"]["overdue_days"]) == ("2026-11-10", "tally", 14)
     assert (b["BS-2"]["due_date"], b["BS-2"]["due_source"], b["BS-2"]["overdue_days"]) == ("2026-12-31", "credit days", None)
     assert b["K-3"]["overdue_days"] is None  # paid
-
-
-def test_dashboard_tiles_and_lists():
-    d = dashboard.compute("PK", DATA, TERMS, {"cash"}, 10000.0, today=TODAY)
-    assert d["total_unpaid"] == {"amount": 4000.0 + 3000.0 + 2500.0 + 600.0, "count": 4}
-    assert d["overdue"] == {"amount": 4000.0, "count": 1}
-    assert d["due_this_week"] == {"amount": 2500.0 + 600.0, "count": 2}  # 24-Nov (today) and 27-Nov
-    assert [(s["vendor"], s["unpaid"], s["overdue"], s["bills"]) for s in d["top_suppliers"]] == [
-        ("Blue Star", 7000.0, 4000.0, 2), ("Kokila", 3100.0, 0.0, 2)]
-    assert [(r["bill_ref"], r["due_date"], r["days"]) for r in d["due_next"]] == [
-        ("BS-1", "2026-11-10", -14), ("K-2", "2026-11-24", 0), ("K-1", "2026-11-27", 3)]
-    # cash to suppliers in November: 9,000 + 400 + 200; one supplier-day above Rs. 10,000? no (9,000)
-    assert d["cash_this_month"] == {"amount": 9600.0, "count": 3, "days_above_limit": 0, "day_limit": 10000.0}
-    assert dashboard.compute("PK", DATA, TERMS, {"cash"}, 5000.0, today=TODAY)["cash_this_month"]["days_above_limit"] == 1
-    assert d["advances"] == 9000.0 and d["month"] == "Nov 2026"
-
-
-def test_due_next_keeps_room_for_bills_due_this_week():
-    many_late = {"Blue Star": [_bill(str(i), f"L-{i}", "20261001", 100.0, "2026-11-01") for i in range(1, 8)]
-                 + [_bill("20", "SOON", "20261101", 50.0, "2026-11-26")]}
-    d = dashboard.compute("PK", many_late, TERMS, {"cash"}, 10000.0, today=TODAY)
-    refs = [r["bill_ref"] for r in d["due_next"]]
-    assert len(refs) == 5 and "SOON" in refs and refs[-1] == "SOON"
-    assert d["more_due"] == 3  # 7 overdue + 1 soon, 5 shown
-    only_late = {"Blue Star": many_late["Blue Star"][:7]}
-    assert len(dashboard.compute("PK", only_late, TERMS, {"cash"}, 10000.0, today=TODAY)["due_next"]) == 5
-
-
-def test_dashboard_with_nothing_due():
-    d = dashboard.compute("PK", {"Paid Co": DATA["Paid Co"]}, TERMS, {"cash"}, 10000.0, today=TODAY)
-    assert d["total_unpaid"] == {"amount": 0, "count": 0} and d["top_suppliers"] == [] and d["due_next"] == []
-
-
-@pytest.fixture
-def fake_tally(monkeypatch):
-    reads = []
-    dashboard_router.clear_cache()
-    monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
-    monkeypatch.setattr(tally_gateway, "fetch_open_companies", lambda: ["QA_Company_A"])
-    monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: {"vendors": list(DATA), "cash": ["Cash"]})
-
-    def tx(company, vendors):
-        reads.append(company)
-        return {v: DATA.get(v, []) for v in vendors}
-    monkeypatch.setattr(tally_gateway, "fetch_supplier_transactions", tx)
-    yield reads
-    dashboard_router.clear_cache()
-
-
-def test_dashboard_api_cache_refresh_and_permission(client, superadmin_headers, customer_a_headers, fake_tally,
-                                                    clean_terms, TestingSessionLocal):
-    url = "/api/dashboard?company=QA_Company_A"
-    d = client.get(url, headers=superadmin_headers)
-    assert d.status_code == 200, d.text
-    assert d.json()["total_unpaid"]["count"] == 4 and d.json()["updated_at"]
-    client.get(url, headers=superadmin_headers)
-    assert len(fake_tally) == 1  # second look within a minute: no new Tally read
-    client.get(url + "&refresh=true", headers=superadmin_headers)
-    assert len(fake_tally) == 2
-    assert client.get("/api/dashboard?company=Not_Open", headers=superadmin_headers).status_code == 409
-    with TestingSessionLocal() as db:
-        u = db.query(User).filter(User.username == "qa_customer_a").first()
-        old, u.permissions = u.permissions, "add_bill"
-        db.commit()
-    try:
-        assert client.get(url, headers=customer_a_headers).status_code == 403
-    finally:
-        with TestingSessionLocal() as db:
-            db.query(User).filter(User.username == "qa_customer_a").first().permissions = old
-            db.commit()
-    # changing credit days clears the cached dashboard
-    client.put("/api/settings/credit-days", json={"company": "QA_Company_A", "default": 10, "suppliers": {}},
-               headers=superadmin_headers)
-    assert client.get(url, headers=superadmin_headers).json()["credit_days_default"] == 10
-    assert len(fake_tally) == 3

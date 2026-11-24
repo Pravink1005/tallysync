@@ -20,7 +20,6 @@ export interface NavShortcut {
 
 /** Screen shortcuts. F9/F5 follow Tally (F9 Purchase, F5 Payment). */
 export const NAV_SHORTCUTS: NavShortcut[] = [
-  { to: '/dashboard', label: 'Dashboard', keys: [{ key: '0', alt: true }], hint: 'Alt+0' },
   { to: '/add-bill', label: 'Add Bill', keys: [{ key: 'F9' }, { key: '1', alt: true }], hint: 'F9' },
   { to: '/pay-bill', label: 'Pay Bill', keys: [{ key: 'F5' }, { key: '2', alt: true }], hint: 'F5' },
   { to: '/unpaid-bills', label: 'Unpaid Bills', keys: [{ key: '3', alt: true }], hint: 'Alt+3' },
@@ -28,6 +27,9 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { to: '/audit-logs', label: 'Audit Log', keys: [{ key: '5', alt: true }], hint: 'Alt+5' },
   { to: '/pending', label: 'Pending (saved offline)', keys: [{ key: '6', alt: true }], hint: 'Alt+6' },
   { to: '/reports', label: 'Bills & Payments Report', keys: [{ key: '7', alt: true }], hint: 'Alt+7' },
+  { to: '/receive-payment', label: 'Receive Payment (customers)', keys: [{ key: 'F6' }, { key: '8', alt: true }], hint: 'F6' },
+  { to: '/unpaid-invoices', label: 'Unpaid Invoices', keys: [{ key: '9', alt: true }], hint: 'Alt+9' },
+  { to: '/customers', label: 'Customer Statements', keys: [{ key: '0', alt: true }], hint: 'Alt+0' },
 ];
 
 export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
@@ -37,7 +39,8 @@ export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'Enter (in a list)', action: 'Pick the highlighted suggestion' },
   { keys: 'Esc', action: 'Close a list or a dialog' },
   { keys: 'Ctrl + S  or  Ctrl + Enter', action: 'Save / post the current form' },
-  { keys: 'Alt + 1 … 6', action: 'Open a screen (Add Bill, Pay Bill, Unpaid, Suppliers, Audit, Pending)' },
+  { keys: 'Alt + 1 … 7', action: 'Suppliers: Add Bill, Pay Bill, Unpaid Bills, Statements; Audit Log, Pending, Reports' },
+  { keys: 'Alt + 8 / 9 / 0 (or F6)', action: 'Customers: Receive Payment, Unpaid Invoices, Customer Statements' },
   { keys: 'Ctrl + /', action: 'Show this list' },
 ];
 

@@ -8,16 +8,18 @@ import type { MastersData } from '../../types';
 interface Terms { company: string; default: number; suppliers: Record<string, number> }
 
 /** Settings (administrators): credit days for due dates, per company. Tally's own credit period wins when a bill has one. */
-export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }> = ({ company, onClose }) => {
+export const CreditDaysModal: React.FC<{ company: string; side?: 'supplier' | 'customer'; onClose: () => void }> = ({ company, side = 'supplier', onClose }) => {
+  const who = side === 'customer' ? 'customer' : 'supplier';
+  const key = side === 'customer' ? ['credit-days', company, 'customer'] : ['credit-days', company];
   const { success } = useToast();
   const qc = useQueryClient();
   const { data } = useQuery<Terms>({
-    queryKey: ['credit-days', company],
-    queryFn: async () => (await api.get('/settings/credit-days', { params: { company } })).data,
+    queryKey: key,
+    queryFn: async () => (await api.get('/settings/credit-days', { params: { company, side } })).data,
     enabled: !!company,
     staleTime: 0,
   });
-  const { data: masters } = useQuery<MastersData>({
+  const { data: masters } = useQuery<MastersData & { customers?: string[] }>({
     queryKey: ['masters', company],
     queryFn: async () => (await api.get<MastersData>('/masters', { params: { company } })).data,
     enabled: !!company,
@@ -32,8 +34,8 @@ export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }>
     }
   }, [data]);
   const free = useMemo(
-    () => (masters?.vendors || []).filter((v) => !rows.some((r) => r.name.toLowerCase() === v.toLowerCase())),
-    [masters?.vendors, rows],
+    () => ((side === 'customer' ? masters?.customers : masters?.vendors) || []).filter((v) => !rows.some((r) => r.name.toLowerCase() === v.toLowerCase())),
+    [masters?.vendors, masters?.customers, side, rows],
   );
   const bad = (v: string) => v.trim() === '' || Number.isNaN(parseInt(v, 10)) || parseInt(v, 10) < 0 || parseInt(v, 10) > 365;
   const invalid = bad(def) || rows.some((r) => bad(r.days));
@@ -42,13 +44,14 @@ export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }>
     mutationFn: async () =>
       (await api.put('/settings/credit-days', {
         company,
+        side,
         default: parseInt(def, 10),
         suppliers: Object.fromEntries(rows.map((r) => [r.name, parseInt(r.days, 10)])),
       })).data,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['credit-days', company] });
+      qc.invalidateQueries({ queryKey: key });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      success('Credit days saved', `Due dates for ${company} now use these days.`);
+      success('Credit days saved', `Due dates of ${who} ${side === 'customer' ? 'invoices' : 'bills'} in ${company} now use these days.`);
       onClose();
     },
   });
@@ -59,7 +62,7 @@ export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }>
       <div className="bg-surface border border-border rounded-lg shadow-2xl max-w-md w-full overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface-raised">
           <h3 className="font-bold text-sm text-text flex items-center gap-2">
-            <CalendarClock className="w-4 h-4 text-primary" /> Credit days - {company}
+            <CalendarClock className="w-4 h-4 text-primary" /> {side === 'customer' ? 'Customer' : 'Supplier'} credit days - {company}
           </h3>
           <button type="button" data-dialog-close onClick={onClose} aria-label="Close" className="text-text-muted hover:text-text p-1 rounded">
             <X className="w-4 h-4" />
@@ -67,19 +70,20 @@ export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }>
         </div>
         <div className="p-4 space-y-3 max-h-[75vh] overflow-y-auto text-xs">
           <p className="text-2xs text-text-muted">
-            Due date = bill date + credit days. When a bill has its own Credit Period in Tally, that date is used.
-            TallyFlow writes these days into Tally with every new bill (Add Bill can change them for one bill).
+            {side === 'customer'
+              ? 'Due date = invoice date + credit days. When the invoice has its own Credit Period in Tally, that date is used.'
+              : 'Due date = bill date + credit days. When a bill has its own Credit Period in Tally, that date is used. TallyFlow writes these days into Tally with every new bill (Add Bill can change them for one bill).'}
           </p>
           <label className="flex items-center justify-between gap-2 font-bold text-text">
-            Default for all suppliers
+            Default for all {who}s
             <span className="flex items-center gap-1.5">
               <input aria-label="Default credit days" className={input} inputMode="numeric" value={def}
                 onChange={(e) => setDef(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))} /> days
             </span>
           </label>
           <div className="border-t border-border pt-2 space-y-1.5">
-            <div className="font-bold text-text">Suppliers with their own days</div>
-            {rows.length === 0 && <div className="text-2xs text-text-muted">None: every supplier uses the default.</div>}
+            <div className="font-bold text-text">{side === 'customer' ? 'Customers' : 'Suppliers'} with their own days</div>
+            {rows.length === 0 && <div className="text-2xs text-text-muted">None: every {who} uses the default.</div>}
             {rows.map((r, i) => (
               <div key={r.name} className="flex items-center justify-between gap-2">
                 <span className="truncate">{r.name}</span>
@@ -93,9 +97,9 @@ export const CreditDaysModal: React.FC<{ company: string; onClose: () => void }>
               </div>
             ))}
             <div className="flex items-center gap-2 pt-1">
-              <select aria-label="Supplier" value={pick} onChange={(e) => setPick(e.target.value)}
+              <select aria-label={side === 'customer' ? 'Customer' : 'Supplier'} value={pick} onChange={(e) => setPick(e.target.value)}
                 className="flex-1 bg-background border border-border rounded px-2 py-1 text-xs focus:outline-none focus:border-primary">
-                <option value="">Choose a supplier...</option>
+                <option value="">Choose a {who}...</option>
                 {free.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
               <button type="button" disabled={!pick}

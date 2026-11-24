@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'customer';
 
-export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports';
+export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers';
 
 export interface User {
   id?: number;
@@ -94,6 +94,9 @@ export interface BillItem {
   pending?: boolean;
   /** Tally Vch No. of the bill (Journal). */
   voucher_no?: string | null;
+  due_date?: string | null;
+  overdue_days?: number | null;
+  days_to_due?: number | null;
 }
 
 export interface PagedBillsResponse {

@@ -70,6 +70,15 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.0.13 (next release)
+* **Customers (debtors).** A **Suppliers | Customers** switch at the top. On the Customers side: **Receive Payment** (F6, as in Tally), **Unpaid Invoices** and **Customer Statements**. Sales invoices stay in Tally (GST, e-invoice); TallyFlow reads them and records the money received as a Tally **Receipt** set against the invoice. See [Customers](#-customers-money-to-collect).
+  * **TDS deducted by the customer** is posted to the TDS Receivable ledger, so the invoice is fully settled.
+  * **Cash of ₹2,00,000 or more** from one customer in a day is blocked (Income Tax s.269ST), also counting cash already received that day in Tally.
+  * A **small difference** (up to ₹100, set in Settings) can be written off as discount to close an invoice.
+  * Customers have their own **credit days** (Settings → Rules); unpaid invoices show *Due* or *Late N days*.
+* **Dashboard removed.** Reports shows the same totals. Instead, **Unpaid Bills** shows *Due 01-12-2026* or *Late 8 days* on every bill and has **All · Late · Due this week** buttons.
+* **Important fix: Edit / Delete could remove the wrong voucher.** Tally deletes by date + voucher number and ignores the voucher type, so deleting a bill could remove a *payment or receipt with the same number on the same date*. TallyFlow now deletes only by Tally's unique voucher id (MasterID), and refuses if it cannot identify the voucher exactly.
+
 ### v2.0.12 (required update)
 * **One company on every tab.** The company you choose on any screen (Dashboard, Reports, Supplier Statements, Unpaid Bills, Add Bill, Pay Bill) stays chosen when you move to another tab. *All Companies* on Unpaid Bills stays on that screen only.
 * **Simpler Reports.** Choose **From** and **To** dates (no more *This month / Last month* buttons) and what to **Show** from one list (*All bills, Still to pay, Not paid, Partly paid, Fully paid*). Three plain numbers: **Bills**, **Paid**, **Still to pay** (with how much is late), a short *By supplier* table and the bills with *Not paid / Partly paid / Paid*, the due date or *Late by N days*, and how each bill was paid. The *Ledger view* is gone; PDF and Excel follow the same simple layout.
@@ -134,10 +143,11 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 
 | Key | What it does |
 | :--- | :--- |
-| **Alt + 0** | Dashboard |
 | **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
 | **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
 | **Alt + 3 / 4 / 5 / 6 / 7** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) / Reports |
+| **F6** or **Alt + 8** | Receive Payment (Receipt, as in Tally) |
+| **Alt + 9 / 0** | Unpaid Invoices / Customer Statements |
 | **Enter** | Next field. On the last field it moves to the **Save / Post** button; press Enter again to post. Enter in a field never posts by itself. |
 | **Shift + Enter** | Previous field |
 | **↑ / ↓** | Move through the supplier, item, group or bill list |
@@ -362,20 +372,25 @@ The `tallyflow.json` file in each folder keeps the TallyFlow id, so the link to 
 
 ---
 
-## 🏠 Dashboard
+## 👥 Customers (money to collect)
 
-**Dashboard** tab (**Alt + 0**), for users with the **Reports & Dashboard** permission. Add Bill stays the page TallyFlow opens on.
+Switch to **Customers** at the top left (**Suppliers | Customers**). Sales invoices are made in Tally as usual (GST, e-invoice, printing); TallyFlow reads them from Tally.
 
-| Part | What it means | Click |
+| Screen | What it does | Permission |
 | :--- | :--- | :--- |
-| **To pay** | Everything you still owe suppliers (bills not fully paid) | All those bills in Reports |
-| **Late** | Bills past their due date | |
-| **Due in the next 7 days** | Bills that fall due from today to 6 days ahead | |
-| **Cash paid this month** | Cash paid to suppliers this month; warns if one supplier got more than the day limit in cash on one day (s.40A(3)) | |
-| **Who you owe most** | The 5 suppliers you owe most, and how much of it is late | That supplier's bills in Reports |
-| **Pay soon** | Late bills first, then bills due in the next 7 days (bills due this week always get a place) | **Pay** opens Pay Bill with the bill and amount filled in |
+| **Receive Payment** (**F6**) | Record money received: customer → invoice (or *no invoice* = advance) → UPI / NEFT / cheque / cash, bank, UTR or cheque no., amount, optional TDS and proof. Posted to Tally as a **Receipt** set against the invoice (*Agst Ref*). | Receive Payment |
+| **Unpaid Invoices** (**Alt + 9**) | What customers still owe: amount, received, to collect, *Due* or *Late N days*; **All · Late · Due this week**; a **Receive** button on each invoice. | Customers |
+| **Customer Statements** (**Alt + 0**) | One customer: every invoice with the receipts against it (*Received / Partly received / Not received*), and receipts without an invoice. | Customers |
 
-The numbers come from one read of the company in Tally, matched the same way as Reports and Supplier Statements, so all three agree. The dashboard keeps that read for one minute; **Refresh** reads Tally again. The company must be open in Tally Prime.
+**Rules when receiving money**
+* **Cash:** ₹2,00,000 or more from one customer in a day is **blocked** (Income Tax s.269ST; the penalty is equal to the amount). Cash already received that day in Tally counts too.
+* **TDS:** tick *The customer deducted TDS* and enter the amount (quick 1% / 2% / 10% buttons). It is posted to your *TDS Receivable* ledger (created under Current Assets if you have none), so the invoice is settled in full.
+* **Small difference:** if a customer pays a little less, the difference up to the **write-off limit** (₹100 to start with, **Settings ⚙️ → Rules**) can be written off as *Discount Allowed* to close the invoice. More than that stays as balance due.
+* Received + TDS + write-off cannot be more than the invoice balance; record the extra as an advance (no invoice).
+* Only **bank ledgers that exist in Tally** are offered.
+* **Due dates:** the invoice's Credit Period in Tally if it has one, otherwise invoice date + the **customer credit days** (**Settings ⚙️ → Rules → Customer credit days**).
+* Each receipt gets a voucher folder (*Receipt_Vch-N*, with a details PDF and the proof) and an audit log entry (*Payment received (Receipt)*).
+* Receipts need Tally to be open (they are not saved offline).
 
 ---
 
@@ -392,7 +407,7 @@ The numbers come from one read of the company in Tally, matched the same way as 
 
 ## 📊 Reports: Bills & Payments
 
-**Reports** tab (**Alt + 7**). Needs the **Reports & Dashboard** permission (Users → Feature Access Permissions).
+**Reports** tab (**Alt + 7**). Needs the **Reports** permission (Users → Feature Access Permissions).
 
 **Choose:** Company · Supplier (**All suppliers** or one) · **From** and **To** dates · **Show**: *All bills*, *Still to pay* (not paid + partly paid), *Not paid*, *Partly paid* or *Fully paid*.
 
@@ -610,7 +625,11 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | Folder Vch No. differs from Tally's Day Book | Tally renumbered vouchers (automatic numbering after a delete / insert). Click **Settings ⚙️ → Data & folders → Tally voucher numbers → Refresh**. |
 | Where is the voucher folder / **Open folder** button? | Since v2.0.11 it is not shown after posting. Use **Settings ⚙️ → Data & folders → Where your data is saved → Voucher folders → Open** (administrators). It opens on the PC where TallyFlow runs. |
 | **Reports** says the company is not open in Tally Prime | Open that company in Tally (F3: Company) and click **Refresh**. |
-| A user does not see the **Reports** or **Dashboard** tab | Give them **Reports & Dashboard** under **Users → Feature Access Permissions**. |
+| A user does not see the **Reports** tab | Give them **Reports** under **Users → Feature Access Permissions**. |
+| A user does not see **Customers** | Give them **Receive Payment** and / or **Customers** under **Users → Feature Access Permissions**. |
+| A customer is not in the list | Only ledgers under **Sundry Debtors** in Tally are customers. Check the ledger's group in Tally. |
+| Receive Payment says *Rs. 2,00,000 or more in cash … s.269ST* | The law does not allow it. Take UPI, NEFT or cheque. |
+| Receive Payment says *… is not a bank ledger* | Create the bank ledger in Tally (under Bank Accounts) or choose another bank. |
 | A tab shows a different company than I chose | Since v2.0.12 every tab uses the company you chose last. Update TallyFlow. |
 | *Company '…' is not open in Tally Prime* | Open that company in Tally (F3: Company), then refresh. TallyFlow never shows or posts to another company instead. |
 | Edit / Delete says *Tally has payments against it* | A payment in Tally (also one entered by hand) is set against that bill. Delete or change that payment in Tally first, then edit the bill. |
@@ -650,7 +669,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **249 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **271 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
@@ -679,6 +698,8 @@ Current result: **40 passed**.
 python production_smoke_test.py
 ```
 Checks SPA delivery, health, sign-in, company masters, paginated bills and user management on a running TallyFlow server.
+
+**Checked for v2.0.13 against a real TallyPrime EDU (test company):** sales invoices entered in Tally are read with Tally's due dates (late 8 days shown); UPI 10,600 + TDS 1,180 + write-off 20 posted one Receipt that settles INV-QA-1 (Tally: customer credited 11,800 against the invoice; bank, TDS and discount debited); part receipt by NEFT; more than the balance refused; cash ₹2,00,000 refused and a second cash receipt the same day refused when the day total reaches ₹2,00,000; a receipt from the Receive Payment form (27,000 UPI + TDS 2,990 + write-off 10) settled INV-QA-2 as Receipt 5; Customer Statements, Unpaid Invoices with *Late*, Unpaid Bills with *Due / Late*; a bill deleted by its Tally MasterID with every payment kept; only real bank ledgers offered.
 
 **Checked for v2.0.12 against a real TallyPrime EDU (test company):** a company that is not open gives a clear message on Statements, ledgers and Unpaid Bills (no other company's data); the new unpaid list equals the old one bill for bill (TF QA Co 8 bills, PK 3); a part payment entered by hand in Tally (Payment 7) blocks Edit and Delete with the reason while an unpaid bill still edits; the company chosen on Dashboard, Statements, Unpaid Bills or Reports stays on every tab; Reports with From / To and *Still to pay* match the Dashboard (₹3,960 in 9 bills); the new Settings sections show the current cash rule and credit days.
 

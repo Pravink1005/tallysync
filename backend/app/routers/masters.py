@@ -54,6 +54,8 @@ def get_masters(
     return MastersResponse(
         company=company,
         vendors=sorted(raw_masters.get("vendors", [])),
+        customers=sorted(raw_masters.get("customers", []) or []),
+        bank_ledgers=sorted(raw_masters.get("bank_ledgers", []) or []),
         items=sorted(clean_items) if clean_items else ["Goods/Services"],
         banks=sorted(raw_masters.get("banks", [])),
         cash_ledgers=sorted(raw_masters.get("cash_ledgers", [])),

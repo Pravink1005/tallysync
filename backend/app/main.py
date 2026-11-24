@@ -32,7 +32,7 @@ from backend.app.routers import (
     settings as settings_router,
     reports,
     vouchers,
-    dashboard,
+    customers,
 )
 
 # Configure logging
@@ -119,7 +119,7 @@ app.include_router(attachments.router)
 app.include_router(settings_router.router)
 app.include_router(reports.router)
 app.include_router(vouchers.router)
-app.include_router(dashboard.router)
+app.include_router(customers.router)
 
 
 def _grant_permission_once(db, perm: str, if_any: set) -> None:

@@ -14,7 +14,7 @@ from src import tally_service
 
 
 def _bill(vno, ref, d, amt):
-    return {"type": "Journal", "voucher_no": vno, "ref": ref, "date": d, "bill_amount": amt, "paid_amount": 0.0,
+    return {"type": "Journal", "voucher_no": vno, "master_id": f"M{vno}", "ref": ref, "date": d, "bill_amount": amt, "paid_amount": 0.0,
             "narration": f"Bill {ref}", "item": "Course", "ledgers": ["Course", "X"],
             "allocations": [{"name": ref, "type": "New Ref", "amount": amt, "due_date": ""}]}
 
@@ -149,7 +149,7 @@ def test_gateway_edit_and_delete_refuse_paid_bills_and_use_tallys_voucher_number
                                                     amount=5, item="Course", username="u")
     assert not ok and "Payment 4" in msg and updated == []
     assert tally_gateway.delete_bill_transaction(company="PK", ref="K-1", reason="dup", username="u")[0]
-    assert deleted[0]["vch_no"] == "7" and deleted[0]["vch_date"] == "20261101"
+    assert deleted[0]["master_id"] == "M7" and deleted[0]["vch_date"] == "20261101"
 
 
 def test_api_edit_of_bill_paid_in_tally_is_refused(client, superadmin_headers, fake_reads, monkeypatch):
@@ -181,3 +181,33 @@ def test_posting_no_longer_rewrites_the_offline_snapshot(monkeypatch):
     monkeypatch.setattr(tally_service, "append_bill_to_excel", lambda **k: None, raising=False)
     res = tally_service.post_single_bill("PK", "2026-11-01", "Blue Star", item_name="Course", amount=10, invoice_no="X-1")
     assert res["success"] and captured == []
+
+
+def test_delete_is_by_masterid_never_by_number(monkeypatch):
+    """Tally ignores the voucher type when deleting by date + number: on a real TallyPrime
+    'Receipt 1 of 02-11' deleted Payment 1 of 02-11. TallyFlow deletes by MasterID."""
+    import xml.etree.ElementTree as ET
+    sent = []
+    monkeypatch.setattr(tally_service, "check_tally_online", lambda h=None, p=None, **k: True)
+    monkeypatch.setattr(tally_service, "send_tally_xml", lambda x, h=None, p=None, **k: sent.append(x) or
+                        "<ENVELOPE><BODY><DATA><IMPORTRESULT><DELETED>1</DELETED></IMPORTRESULT></DATA></BODY></ENVELOPE>")
+    tally_service.delete_bill_record(company="PK", bill_ref="B-1", vch_date="20261102", vch_no="3", master_id="36")
+    v = ET.fromstring(sent[-1]).find(".//VOUCHER")
+    assert v.attrib["TAGNAME"] == "MasterID" and v.attrib["TAGVALUE"] == "36" and v.attrib["VCHTYPE"] == "Journal"
+    assert ET.fromstring(sent[-1]).find(".//HEADER/ID").text == "Vouchers"
+
+
+def test_edit_delete_refused_without_an_exact_tally_id(fake_reads, monkeypatch):
+    deleted = []
+    monkeypatch.setattr(tally_gateway, "delete_bill_record", lambda **kw: deleted.append(kw) or (True, "deleted"))
+    for txs in DATA.values():
+        for t in txs:
+            t.pop("master_id", None)
+    try:
+        ok, msg = tally_gateway.delete_bill_transaction(company="PK", ref="K-1", reason="dup", username="u")
+        assert not ok and "Could not identify bill 'K-1' exactly" in msg and deleted == []
+    finally:
+        for txs in DATA.values():
+            for t in txs:
+                if t["type"] == "Journal":
+                    t["master_id"] = f"M{t['voucher_no']}"

@@ -254,8 +254,8 @@ def fetch_unpaid_bills(companies: List[str]) -> List[Dict[str, Any]]:
 
 
 def _forget_company_reads(company: str) -> None:
-    for key in [k for k in _read_cache if k == f"unpaid_bills_{company}" or k.startswith(f"supplier_tx_{company}_")
-                or k.startswith(f"statement_{company}_")]:
+    for key in [k for k in _read_cache if k in (f"unpaid_bills_{company}", f"unpaid_invoices_{company}")
+                or k.startswith((f"supplier_tx_{company}_", f"customer_tx_{company}_", f"statement_{company}_"))]:
         _read_cache.pop(key, None)
 
 
@@ -383,8 +383,8 @@ def update_bill_transaction(
         old_amount = bill.get("amount", 0.0)
         old_vendor = bill.get("vendor", "")
         old_item = bill.get("item", "")
-        if not old_vch_no or old_vch_no == "N/A":
-            return False, f"Bill '{orig_ref}' has no voucher number in Tally; change it in Tally."
+        if not bill.get("master_id"):
+            return False, f"Could not identify bill '{orig_ref}' exactly in Tally; change it in Tally."
 
         success, msg = update_bill_record(
             company=company,
@@ -401,6 +401,7 @@ def update_bill_transaction(
             port=_tally_port(),
             narration_tag=narration_tag,
             credit_days=credit_days,
+            old_master_id=bill["master_id"],
         )
         if success:
             log_activity(
@@ -433,8 +434,8 @@ def delete_bill_transaction(
         vch_no = bill.get("voucher_no", "")
         amt = bill.get("amount", 0.0)
         vendor = bill.get("vendor", "")
-        if not vch_no or vch_no == "N/A":
-            return False, f"Bill '{ref}' has no voucher number in Tally; delete it in Tally."
+        if not bill.get("master_id"):
+            return False, f"Could not identify bill '{ref}' exactly in Tally; delete it in Tally."
 
         success, msg = delete_bill_record(
             company=company,
@@ -443,6 +444,7 @@ def delete_bill_transaction(
             vch_no=vch_no,
             host=_tally_host(),
             port=_tally_port(),
+            master_id=bill["master_id"],
         )
         if success:
             log_activity(
@@ -629,3 +631,41 @@ def fetch_supplier_transactions(company: str, vendors: List[str]) -> Dict[str, L
     key = f"supplier_tx_{company}_{hash(tuple(sorted(vendors)))}"
     return execute_cached_read(key, get_supplier_transactions, ttl=10.0, company=company, vendors=vendors,
                                host=_tally_host(), port=_tally_port())
+
+
+# ---------------------------------------------------------------------------- customers (debtors)
+
+def fetch_customer_transactions(company: str, customers: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """All invoices and receipts of these customers, one Tally request."""
+    from src.tally_service import get_supplier_transactions
+    key = f"customer_tx_{company}_{hash(tuple(sorted(customers)))}"
+    try:
+        return execute_cached_read(key, get_supplier_transactions, ttl=10.0, company=company, vendors=customers,
+                                   host=_tally_host(), port=_tally_port(), side="customer")
+    except LookupError:
+        raise _not_open(company)
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Tally Prime is offline or unreachable. Open Tally Prime and try again.")
+
+
+def _company_unpaid_invoices(company: str) -> List[Dict[str, Any]]:
+    from backend.app.services import unpaid_bills
+    if company not in fetch_open_companies():
+        raise _not_open(company)
+    customers = list(fetch_masters(company).get("customers") or [])
+    if not customers:
+        return []
+    return unpaid_bills.from_transactions(company, fetch_customer_transactions(company, customers), groups={})
+
+
+def fetch_unpaid_invoices(companies: List[str]) -> List[Dict[str, Any]]:
+    """Sales invoices not fully received, per company from ONE read of its vouchers."""
+    out: List[Dict[str, Any]] = []
+    for company in companies:
+        out.extend(execute_cached_read(f"unpaid_invoices_{company}", _company_unpaid_invoices, ttl=5.0, company=company))
+    return out
+
+
+def forget_company_reads(company: str) -> None:
+    _forget_company_reads(company)

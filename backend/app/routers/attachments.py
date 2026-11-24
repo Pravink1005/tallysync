@@ -44,7 +44,7 @@ async def upload(
 def list_attachments(
     company: str = Query(...),
     ref: Optional[str] = Query(None),
-    kind: Optional[str] = Query(None, pattern="^(bill|payment)$"),
+    kind: Optional[str] = Query(None, pattern="^(bill|payment|receipt)$"),
     include_old: bool = Query(False),
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
@@ -86,7 +86,7 @@ def get_file(
 
 class LinkRequest(BaseModel):
     company: str
-    kind: str = Field(..., pattern="^(bill|payment)$")
+    kind: str = Field(..., pattern="^(bill|payment|receipt)$")
     ref: str = Field(..., min_length=1)
     vendor: str = ""
     ids: List[str] = Field(..., min_length=1)

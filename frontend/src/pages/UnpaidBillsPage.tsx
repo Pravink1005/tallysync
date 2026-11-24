@@ -33,6 +33,7 @@ export const UnpaidBillsPage: React.FC = () => {
 
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
+  const [dueFilter, setDueFilter] = useState<'' | 'late' | 'week'>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [filterCompany, setFilterCompany] = useState<string>(selectedCompany || 'ALL');
@@ -66,7 +67,7 @@ export const UnpaidBillsPage: React.FC = () => {
 
   // Fetch unpaid bills (15 per page)
   const { data: billsData, isLoading } = useQuery<PagedBillsResponse>({
-    queryKey: ['unpaid_bills', filterCompany, page, searchTerm, startDate, endDate],
+    queryKey: ['unpaid_bills', filterCompany, page, searchTerm, startDate, endDate, dueFilter],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: page.toString(),
@@ -84,6 +85,7 @@ export const UnpaidBillsPage: React.FC = () => {
       if (endDate) {
         params.set('end_date', endDate);
       }
+      if (dueFilter) params.set('due', dueFilter);
       const res = await api.get<PagedBillsResponse>(`/bills/unpaid?${params.toString()}`);
       return res.data;
     },
@@ -227,6 +229,17 @@ export const UnpaidBillsPage: React.FC = () => {
           />
         </div>
 
+        {/* Late / due this week */}
+        <div className="flex rounded-lg border border-border overflow-hidden shrink-0 text-xs" role="group" aria-label="Due">
+          {([['', 'All'], ['late', 'Late'], ['week', 'Due this week']] as ['' | 'late' | 'week', string][]).map(([k, label]) => (
+            <button key={k || 'all'} type="button" aria-pressed={dueFilter === k}
+              onClick={() => { setDueFilter(k); setPage(1); }}
+              className={`px-3 py-1.5 font-bold ${dueFilter === k ? (k === 'late' ? 'bg-rose-500 text-white' : 'bg-primary text-white') : 'text-text-muted hover:bg-surface-raised'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+
         {/* Single Unified Date Range Picker (1st to 14th full cover) */}
         <DateRangePicker
           startDate={startDate}
@@ -330,6 +343,11 @@ export const UnpaidBillsPage: React.FC = () => {
                     <td className="py-2.5 px-3.5 text-text">{b.item}</td>
                     <td className="py-2.5 px-3.5 text-right font-mono font-bold text-rose-500 text-xs">
                       {formatINR(b.amount)}
+                      {b.due_date && (
+                        <div className={`mt-0.5 font-sans text-3xs ${b.overdue_days ? 'text-rose-400 font-bold' : 'text-text-muted font-normal'}`}>
+                          {b.overdue_days ? `Late ${b.overdue_days} days` : `Due ${b.due_date.slice(8, 10)}-${b.due_date.slice(5, 7)}-${b.due_date.slice(0, 4)}`}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">

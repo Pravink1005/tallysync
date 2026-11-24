@@ -13,7 +13,9 @@ const PERMISSION_FOR: Record<string, Permission | null> = {
   '/audit-logs': null, // admin only
   '/pending': 'pending',
   '/reports': 'reports',
-  '/dashboard': 'reports',
+  '/receive-payment': 'receive_payment',
+  '/unpaid-invoices': 'customers',
+  '/customers': 'customers',
 };
 
 export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
@@ -26,7 +28,7 @@ export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = 
 
 /**
  * App-wide shortcuts (mounted once inside the logged-in layout):
- * F9 / F5 / Alt+1..5 switch screens, Ctrl+S or Ctrl+Enter save the current
+ * F9 / F5 / F6 / Alt+0..9 switch screens, Ctrl+S or Ctrl+Enter save the current
  * form, Esc closes the top dialog, Ctrl+/ shows the shortcut list.
  * The cursor is placed in the first field whenever the screen changes.
  */
