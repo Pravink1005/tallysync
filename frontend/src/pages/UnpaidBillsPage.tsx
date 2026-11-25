@@ -325,6 +325,7 @@ export const UnpaidBillsPage: React.FC = () => {
                     <td className="py-2.5 px-3.5 font-mono font-bold text-primary">
                       #{b.ref}
                       {b.voucher_no && <div className="mt-0.5 font-sans text-3xs text-text-muted">Vch {b.voucher_no}</div>}
+                      {b.is_opening && <div className="mt-0.5 font-sans text-3xs font-semibold text-amber-300">Opening balance</div>}
                       {b.pending && (
                         <div className="mt-0.5 font-sans text-3xs font-bold text-amber-300" title="Saved while Tally was offline">
                           Not in Tally yet
@@ -339,7 +340,8 @@ export const UnpaidBillsPage: React.FC = () => {
                         </span>
                       </td>
                     )}
-                    <td className="py-2.5 px-3.5 text-text font-bold">{b.vendor}</td>
+                    <td className="py-2.5 px-3.5 text-text font-bold">{b.vendor}
+                      {b.billwise_off && <div className="text-3xs font-normal text-amber-300" title="Bill-wise is off for this supplier in Tally: bill-wise amounts are a best guess">bill-wise off</div>}</td>
                     <td className="py-2.5 px-3.5 text-text">{b.item}</td>
                     <td className="py-2.5 px-3.5 text-right font-mono font-bold text-rose-500 text-xs">
                       {formatINR(b.amount)}

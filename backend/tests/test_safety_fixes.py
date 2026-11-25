@@ -88,7 +88,7 @@ def test_unpaid_rows_from_one_read():
     assert set(by) == {"BS-1", "BS-2", "K-1"}  # BS-3 fully paid
     bs1 = by["BS-1"]
     assert (bs1["amount"], bs1["original_amount"], bs1["paid_amount"], bs1["voucher_no"]) == (600.0, 1000.0, 400.0, "1")
-    assert bs1["payments"] == [{"voucher_no": "4", "date": "20261102", "amount": 400.0}]
+    assert bs1["payments"] == [{"voucher_no": "4", "date": "20261102", "amount": 400.0, "type": "Payment", "is_note": False}]
     assert bs1["label"] == "Bill #BS-1 (20261101) — ₹600.00 (Partially Paid: ₹600.00 of ₹1,000.00)"
     assert by["BS-2"]["group"] == "Indirect Expenses" and by["K-1"]["group"] == "Fixed Assets"
     assert [r["ref"] for r in rows][:2] == ["BS-2", "BS-1"]  # per supplier, newest voucher first
@@ -125,7 +125,7 @@ def test_bill_paid_in_tally_by_hand_cannot_be_edited_or_deleted(fake_reads):
     with pytest.raises(HTTPException) as e:
         tally_gateway.open_bill_for_change("PK", "BS-1", "edited")
     assert e.value.status_code == 409
-    assert "Tally has payments against it (₹400.00 of ₹1,000.00 paid: Payment 4)" in e.value.detail
+    assert "Tally has payments against it (₹400.00 of ₹1,000.00 settled: Payment 4)" in e.value.detail
     with pytest.raises(HTTPException) as e:
         tally_gateway.open_bill_for_change("PK", "bs-3", "deleted")  # fully paid
     assert "already paid or settled" in e.value.detail

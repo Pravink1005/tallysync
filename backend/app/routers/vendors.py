@@ -33,6 +33,15 @@ def get_vendor_statement(
 
     transactions = raw_stmt.get("transactions", []) if isinstance(raw_stmt, dict) else (raw_stmt or [])
     total_paid = float(raw_stmt.get("total_paid", 0.0)) if isinstance(raw_stmt, dict) else 0.0
+    # debit notes (purchase returns) settle bills but are not money paid
+    tx_all = raw_stmt.get("transactions", []) if isinstance(raw_stmt, dict) else []
+    total_notes = round(sum(float(t.get("paid_amount") or 0) for t in tx_all if t.get("is_note")), 2)
+    total_paid = round(total_paid - total_notes, 2)
+    try:
+        from backend.app.services.tally_gateway import fetch_masters
+        billwise_off = name in (fetch_masters(company).get("billwise_off") or [])
+    except Exception:
+        billwise_off = False
     total_bills = float(raw_stmt.get("total_bills", 0.0)) if isinstance(raw_stmt, dict) else 0.0
 
     bills_raw: List[Dict[str, Any]] = []
@@ -79,12 +88,14 @@ def get_vendor_statement(
     # Sort invoices newest first for clear auditing
     invoices.sort(key=lambda inv: str(inv.bill_date), reverse=True)
 
-    closing_balance = float(raw_stmt.get("closing_balance", 0.0)) if isinstance(raw_stmt, dict) else (total_bills - total_paid)
+    closing_balance = float(raw_stmt.get("closing_balance", 0.0)) if isinstance(raw_stmt, dict) else (total_bills - total_paid - total_notes)
 
     return VendorStatementResponse(
         company=company,
         vendor=name,
         total_paid=total_paid,
+        total_notes=total_notes,
+        billwise_off=billwise_off,
         total_bills=total_bills,
         closing_balance=closing_balance,
         invoices=invoices,

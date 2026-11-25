@@ -7,7 +7,7 @@ money received as Tally Receipt vouchers set against the invoice.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -59,9 +59,12 @@ def unpaid_invoices(
         rows = [r for r in rows if s in r["customer"].lower() or s in str(r["ref"]).lower()]
     if due:
         rows = unpaid_bills.due_filter(rows, due)
-    keep = ("company", "customer", "ref", "date", "amount", "original_amount", "paid_amount", "voucher_no",
-            "due_date", "due_source", "overdue_days", "days_to_due", "payments")
+    keep = ("company", "customer", "ref", "date", "amount", "original_amount", "paid_amount", "notes_amount", "voucher_no",
+            "due_date", "due_source", "overdue_days", "days_to_due", "payments", "is_opening")
     items = [{k: r.get(k) for k in keep} for r in rows]
+    off = set(tally_gateway.fetch_masters(company).get("billwise_off") or [])
+    for i in items:
+        i["billwise_off"] = i["customer"] in off
     for i in items:
         i["date"] = iso(i["date"])
     return {
@@ -97,14 +100,17 @@ def customer_statement(
             "status": {"SETTLED": "Received", "PARTIALLY_PAID": "Partly received"}.get(inv.status, "Not received"),
             "due_date": due if inv.balance_amount > 0.01 else "", "due_source": src,
             "receipts": [{"vch_no": p.voucher_no, "date": iso(p.date), "amount": round(p.amount, 2),
-                          "ref": p.reference or ""} for p in inv.payments],
+                          "ref": p.reference or "", "type": p.voucher_type, "is_note": p.is_note} for p in inv.payments],
+            "is_opening": bool(inv.is_opening),
         })
     return {
         "company": company, "customer": name, "invoices": rows,
-        "advances": [{"vch_no": a.voucher_no, "date": iso(a.date), "amount": round(a.amount, 2), "ref": a.reference or ""}
-                     for a in advances],
+        "advances": [{"vch_no": a.voucher_no, "date": iso(a.date), "amount": round(a.amount, 2), "ref": a.reference or "",
+                      "type": a.voucher_type, "is_note": a.is_note} for a in advances],
+        "billwise_off": name in set(tally_gateway.fetch_masters(company).get("billwise_off") or []),
+        "total_notes": round(sum(float(t.get("paid_amount") or 0) for t in recs if t.get("is_note")), 2),
         "total_invoiced": round(sum(r["amount"] for r in rows), 2),
-        "total_received": round(sum(float(t.get("paid_amount") or 0) for t in recs), 2),
+        "total_received": round(sum(float(t.get("paid_amount") or 0) for t in recs if not t.get("is_note")), 2),
         "balance": round(sum(float(t.get("bill_amount") or 0) - float(t.get("paid_amount") or 0) for t in txs), 2),
     }
 
@@ -201,6 +207,7 @@ def receive_payment(
             req.company, date_iso, customer, req.amount, account, invoice_ref=invoice["ref"] if invoice else "",
             tds_amount=req.tds_amount, tds_ledger=tds_ledger, writeoff_amount=req.writeoff_amount,
             writeoff_ledger=wo_ledger, narration=narration, narration_tag=tag,
+            billwise=customer not in set(masters.get("billwise_off") or []),
             host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
 
     res = tally_gateway.execute_tally_write(_post)
@@ -235,4 +242,179 @@ def receive_payment(
                    + (f" against invoice {invoice['ref']}" if invoice else " (advance / on account)") + ".",
         "voucher_no": rec.vch_no, "vch_type": rec.vch_type or "Receipt", "tally_id": tag,
         "settled": total, "invoice_balance_after": balance_after,
+    }
+
+
+# ---------------------------------------------------------------------------- Add Invoice
+
+class InvoiceRequest(BaseModel):
+    company: str
+    customer: str = Field(..., min_length=1, description="Existing customer, or a new name (created in Tally)")
+    customer_group: str = Field("Sundry Debtors", description="Group for a NEW customer (inside Sundry Debtors; created if new)")
+    invoice_no: str = Field("", description="Empty = next automatic number (INV/2026-27/001)")
+    invoice_date: str
+    sales_ledger: str = Field(..., min_length=1, description="Sales / income ledger (created under Sales Accounts if new)")
+    description: str = Field("", max_length=200)
+    amount: float = Field(..., gt=0, description="Amount before GST")
+    gst_rate: float = Field(0, ge=0, description="0 = no GST; else 5, 12, 18 or 28")
+    gst_kind: str = Field("intra", pattern="^(intra|inter)$", description="intra: CGST + SGST; inter: IGST")
+    credit_days: Optional[int] = Field(None, ge=0, le=365)
+
+
+def _all_customer_txs(company: str, customers: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    return tally_gateway.fetch_customer_transactions(company, customers) if customers else {}
+
+
+@router.get("/invoice-setup")
+def invoice_setup(
+    company: str = Query(...),
+    invoice_date: Optional[str] = Query(None),
+    current_user: User = Depends(require_permission("add_invoice")),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Everything the Add Invoice screen needs: next number, customers, groups, income ledgers, credit days."""
+    from datetime import date as _date
+    from backend.app.services import invoices
+    verify_company_scope(company, current_user)
+    _company_open(company)
+    d = iso(invoice_date) if invoice_date else _date.today().isoformat()
+    m = tally_gateway.fetch_masters(company)
+    customers = list(m.get("customers") or [])
+    refs = invoices.invoice_refs(_all_customer_txs(company, customers))
+    return {
+        "company": company,
+        "next_invoice_no": invoices.next_number(db, company, d, refs),
+        "customers": customers,
+        "customer_groups": list(m.get("debtor_groups") or ["Sundry Debtors"]),
+        "income_ledgers": list(m.get("income_ledgers") or []),
+        "gst_rates": list(invoices.GST_RATES),
+        "credit_days": credit_terms.get_terms(db, company, "customer"),
+    }
+
+
+@router.post("/invoices", status_code=status.HTTP_201_CREATED)
+def create_invoice(
+    req: InvoiceRequest,
+    current_user: User = Depends(require_permission("add_invoice")),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Post a sales invoice to Tally. A new customer / group / sales ledger is created first
+    (create only; existing ones are never changed)."""
+    from backend.app.services import invoices
+    from src.tally_service import create_master_if_new, post_sales_invoice
+
+    verify_company_scope(req.company, current_user)
+    d = iso(req.invoice_date)
+    if not d:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Invoice date is not valid.")
+    if req.gst_rate and req.gst_rate not in invoices.GST_RATES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "GST rate must be 5, 12, 18 or 28 %.")
+    _company_open(req.company)
+    tally_gateway.forget_company_reads(req.company)
+    tally_gateway.clear_read_cache()  # masters too: a ledger may have been added in Tally
+    m = tally_gateway.fetch_masters(req.company)
+    details = m.get("ledger_details") or {}
+    by_norm = {invoices.norm(n): n for n in details}
+
+    # customer: existing (any case / spacing) or new
+    customers = list(m.get("customers") or [])
+    customer = next((c for c in customers if invoices.norm(c) == invoices.norm(req.customer)), None)
+    new_customer = customer is None
+    if new_customer:
+        other = by_norm.get(invoices.norm(req.customer))
+        if other:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f"'{other}' already exists in Tally under '{details[other].get('parent')}', not as a customer. "
+                                "Use another name, or move that ledger under Sundry Debtors in Tally.")
+        customer = " ".join(req.customer.split())
+    groups = list(m.get("debtor_groups") or ["Sundry Debtors"])
+    group = next((g for g in groups if invoices.norm(g) == invoices.norm(req.customer_group)), None)
+    new_group = new_customer and group is None
+    if new_group:
+        group = " ".join(req.customer_group.split()) or "Sundry Debtors"
+
+    # sales / income ledger
+    income = list(m.get("income_ledgers") or [])
+    sales = next((x for x in income if invoices.norm(x) == invoices.norm(req.sales_ledger)), None)
+    new_sales = sales is None
+    if new_sales:
+        other = by_norm.get(invoices.norm(req.sales_ledger))
+        if other:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f"'{other}' is under '{details[other].get('parent')}' in Tally, not a sales / income ledger.")
+        sales = " ".join(req.sales_ledger.split())
+
+    # invoice number: automatic or typed, never twice
+    per_customer = _all_customer_txs(req.company, customers)
+    refs = invoices.invoice_refs(per_customer)
+    invoice_no = " ".join(req.invoice_no.split()) or invoices.next_number(db, req.company, d, refs)
+    if invoices.norm(invoice_no) in {invoices.norm(r) for r in refs}:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Invoice number {invoice_no} is already in Tally for {req.company}. Use another number.")
+
+    # GST
+    tax_amounts = invoices.gst_lines(req.amount, req.gst_rate, req.gst_kind) if req.gst_rate else []
+    tax_ledgers: List[Tuple[str, float, bool]] = []
+    for kind, amt in tax_amounts:
+        name, is_new = invoices.tax_ledger(kind, list(m.get("tax_ledgers") or []))
+        tax_ledgers.append((name, amt, is_new))
+    total = round(req.amount + sum(a for _k, a in tax_amounts), 2)
+    days = req.credit_days if req.credit_days is not None else credit_terms.days_for(
+        credit_terms.get_terms(db, req.company, "customer"), customer)
+
+    tag = voucher_folders.new_tag()
+    host, port = tally_gateway._tally_host(), tally_gateway._tally_port()
+
+    def _post():
+        created = []
+        steps = []
+        if new_group:
+            steps.append(("GROUP", group, "Sundry Debtors", False))
+        if new_customer:
+            steps.append(("LEDGER", customer, group, True))
+        if new_sales:
+            steps.append(("LEDGER", sales, "Sales Accounts", False))
+        steps += [("LEDGER", n, "Duties & Taxes", False) for n, _a, is_new in tax_ledgers if is_new]
+        for kind, name, parent, billwise in steps:
+            r = create_master_if_new(req.company, kind, name, parent, billwise, host, port)
+            if not r.get("success") and "already exists" not in str(r.get("line_error") or "").lower():
+                return {"success": False, "line_error": f"Could not create {kind.lower()} '{name}': {r.get('line_error') or r.get('message')}"}
+            created.append(f"{'group' if kind == 'GROUP' else 'ledger'} {name}")
+        res = post_sales_invoice(req.company, d, customer, invoice_no, sales, req.amount,
+                                 [(n, a) for n, a, _new in tax_ledgers], days,
+                                 narration=(req.description.strip() or f"Invoice {invoice_no} to {customer}"),
+                                 narration_tag=tag, host=host, port=port,
+                                 billwise=new_customer or customer not in set(m.get("billwise_off") or []))
+        res["created"] = created
+        return res
+
+    res = tally_gateway.execute_tally_write(_post)
+    tally_gateway.clear_read_cache()
+    if not res.get("success"):
+        err = res.get("line_error") or res.get("message") or "Tally rejected the invoice."
+        if any(w in err.lower() for w in ["date", "period", "financial year"]):
+            err += " (TallyPrime EDU accepts only the 1st, 2nd and 31st of a month; the date must be in the financial year.)"
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Tally did not accept the invoice: {err}")
+    invoices.remember_number(db, req.company, invoice_no)
+
+    details_rec = {"company": req.company, "date": d.replace("-", ""), "vendor": customer, "ref": invoice_no,
+                   "item": req.description or sales, "group": sales, "amount": float(req.amount),
+                   "gst": ", ".join(f"{k} {a:,.2f}" for k, a in tax_amounts), "total": total,
+                   "credit_days": days}
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=current_user)
+    try:
+        log_activity(username=current_user.username, role=current_user.role, action="INVOICE_CREATED",
+                     company=req.company, target_ref=invoice_no, new_values=details_rec, status="SUCCESS",
+                     diff_summary=f"Invoice {invoice_no} to {customer} for Rs. {total:,.2f}"
+                                  + (f" (incl. GST Rs. {total - req.amount:,.2f})" if tax_amounts else "")
+                                  + (f"; created {', '.join(res['created'])}" if res.get("created") else "")
+                                  + (f" - Tally Sales {rec.vch_no}" if rec.vch_no else ""))
+    except Exception:
+        pass
+    return {
+        "success": True, "invoice_no": invoice_no, "customer": customer, "total": total,
+        "taxable": round(req.amount, 2), "taxes": [{"name": n, "amount": a} for n, a, _x in tax_ledgers],
+        "voucher_no": rec.vch_no, "vch_type": rec.vch_type or "Sales", "tally_id": tag,
+        "credit_days": days, "created": res.get("created", []),
+        "message": f"Invoice {invoice_no} for {receipts._money(total)} saved to {customer}.",
     }

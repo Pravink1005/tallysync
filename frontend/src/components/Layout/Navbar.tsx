@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users } from 'lucide-react';
+import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users, FileText } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
 import { Kbd } from '../../keyboard/KeyboardShortcuts';
 import { useCanUsePending, usePendingSummary } from '../Pending/usePending';
 
 type Side = 'suppliers' | 'customers';
-const CUSTOMER_ROUTES = ['/receive-payment', '/unpaid-invoices', '/customers'];
+const CUSTOMER_ROUTES = ['/add-invoice', '/receive-payment', '/unpaid-invoices', '/customers'];
 const SUPPLIER_ROUTES = ['/add-bill', '/pay-bill', '/unpaid-bills', '/suppliers'];
 const SIDE_KEY = 'tallyflow_side';
 
@@ -29,6 +29,7 @@ export const Navbar: React.FC = () => {
     { to: '/suppliers', label: 'Supplier Statements', icon: BookOpen, visible: hasPermission('all_suppliers') },
   ];
   const customerItems: Item[] = [
+    { to: '/add-invoice', label: 'Add Invoice', icon: FileText, visible: hasPermission('add_invoice') },
     { to: '/receive-payment', label: 'Receive Payment', icon: HandCoins, visible: hasPermission('receive_payment') },
     { to: '/unpaid-invoices', label: 'Unpaid Invoices', icon: Hourglass, visible: hasPermission('customers') },
     { to: '/customers', label: 'Customer Statements', icon: Users, visible: hasPermission('customers') },

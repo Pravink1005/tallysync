@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'customer';
 
-export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers';
+export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers' | 'add_invoice';
 
 export interface User {
   id?: number;
@@ -97,6 +97,8 @@ export interface BillItem {
   due_date?: string | null;
   overdue_days?: number | null;
   days_to_due?: number | null;
+  is_opening?: boolean;
+  billwise_off?: boolean;
 }
 
 export interface PagedBillsResponse {
@@ -136,6 +138,9 @@ export interface PaymentDisbursementDetail {
   bank_account?: string | null;
   reference?: string | null;
   narration?: string | null;
+  /** Payment / Receipt, or Debit Note / Credit Note (a return: settles the bill but is not money) */
+  voucher_type?: string;
+  is_note?: boolean;
 }
 
 export interface BillJourneyItem {
@@ -152,6 +157,8 @@ export interface BillJourneyItem {
   settled_date?: string | null;
   settlement_days?: number | null;
   payments: PaymentDisbursementDetail[];
+  /** opening-balance bill, entered in the ledger in Tally */
+  is_opening?: boolean;
 }
 
 export interface VendorStatementItem {
@@ -167,6 +174,8 @@ export interface VendorStatementResponse {
   company: string;
   vendor: string;
   total_paid: number;
+  total_notes?: number;
+  billwise_off?: boolean;
   total_bills?: number;
   closing_balance?: number;
   invoices?: BillJourneyItem[];

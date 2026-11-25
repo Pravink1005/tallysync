@@ -324,7 +324,9 @@ export const SupplierStatementsPage: React.FC = () => {
           <div className="text-lg sm:text-xl font-extrabold text-emerald-400 mt-1.5 font-mono">
             {formatINR(totalPaid)}
           </div>
-          <div className="text-2xs text-text-muted mt-0.5">All settlement vouchers in Tally</div>
+          <div className="text-2xs text-text-muted mt-0.5">
+            {statement?.total_notes ? `Money paid. Debit notes (returns): ${formatINR(statement.total_notes)}` : 'All payment vouchers in Tally'}
+          </div>
         </div>
 
         {/* Outstanding / Unpaid Amount Card */}
@@ -425,6 +427,14 @@ export const SupplierStatementsPage: React.FC = () => {
           </div>
         </div>
 
+        {statement?.billwise_off && (
+          <div className="mx-4 mt-3 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300" role="alert">
+            <b>Bill-wise is off for this supplier in Tally.</b> Tally keeps no bill-by-bill details for this ledger, so the bill-wise
+            amounts below are TallyFlow's best guess (oldest bill first). The total due is correct. To fix: in Tally, alter the ledger and set
+            <i> Maintain balances bill-by-bill</i> to Yes.
+          </div>
+        )}
+
         {/* Timeline Body */}
         {statementLoading ? (
           <div className="p-12 text-center text-text-muted text-xs space-y-2">
@@ -464,9 +474,15 @@ export const SupplierStatementsPage: React.FC = () => {
                           <span className="font-mono font-bold text-sm text-text">
                             Bill #{inv.bill_ref || inv.voucher_no}
                           </span>
-                          <span className="text-2xs font-mono text-text-muted bg-surface px-1.5 py-0.5 rounded border border-border">
-                            Voucher: {inv.voucher_type} #{inv.voucher_no}
-                          </span>
+                          {inv.is_opening ? (
+                            <span className="text-2xs font-semibold text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
+                              Opening balance
+                            </span>
+                          ) : (
+                            <span className="text-2xs font-mono text-text-muted bg-surface px-1.5 py-0.5 rounded border border-border">
+                              Voucher: {inv.voucher_type} #{inv.voucher_no}
+                            </span>
+                          )}
                         </div>
                         <span className="text-xs text-text-muted block mt-0.5">
                           {inv.item_description || 'Goods / Services'}
@@ -575,10 +591,10 @@ export const SupplierStatementsPage: React.FC = () => {
                                 >
                                   <div className="flex items-center justify-between">
                                     <span className="font-bold flex items-center gap-1.5">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                      <span className="text-text font-bold">{paymentLabel}</span>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${p.is_note ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+                                      <span className="text-text font-bold">{p.is_note ? `${p.voucher_type} (return, not money)` : paymentLabel}</span>
                                       <span className="font-mono text-text-muted text-3xs font-normal">
-                                        (Vch #{p.voucher_no})
+                                        ({p.is_note ? p.voucher_type : 'Vch'} #{p.voucher_no})
                                       </span>
                                     </span>
                                     <span className="font-mono font-extrabold text-emerald-400 text-xs">
@@ -743,7 +759,7 @@ export const SupplierStatementsPage: React.FC = () => {
                   className="bg-surface border border-border rounded-lg p-2.5 text-xs space-y-1"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-text">Payment #{p.voucher_no}</span>
+                    <span className="font-mono font-bold text-text">{p.voucher_type || 'Payment'} #{p.voucher_no}</span>
                     <span className="font-mono text-emerald-400 font-bold">-{formatINR(p.amount)}</span>
                   </div>
                   <div className="text-2xs text-text-muted flex items-center justify-between">

@@ -531,7 +531,7 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>LedgerMasters</ID></HEADER>'
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
-        f'<TDL><TDLMESSAGE><COLLECTION NAME="LedgerMasters"><TYPE>Ledger</TYPE><FETCH>Name,Parent,ClosingBalance</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="LedgerMasters"><TYPE>Ledger</TYPE><FETCH>Name,Parent,ClosingBalance,IsBillWiseOn</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
     try:
@@ -576,7 +576,8 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
             bal_float = 0.0
 
         all_ledgers.append(name)
-        details[name] = {"parent": parent, "balance": bal_float}
+        details[name] = {"parent": parent, "balance": bal_float,
+                         "billwise": (l.findtext("ISBILLWISEON") or "").strip().lower() == "yes"}
 
         p_lower = parent.lower()
         ITEM_KEYWORDS = [
@@ -683,7 +684,8 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
     ]
     merged_banks = sorted(set(clean_banks) | set(DEFAULT_BANKS))
     collected_groups = set(STANDARD_ITEM_GROUPS)
-    group_parents = _group_parents(company, host, port)
+    group_rows = _group_list(company, host, port)
+    group_parents = {n.lower(): p.lower() for n, p in group_rows}
     for n, d in details.items():  # suppliers in a group inside Sundry Creditors (e.g. "Local Suppliers")
         if n not in vendors and _is_under(d.get("parent"), "sundry creditors", group_parents) \
                 and "sundry creditor" not in str(d.get("parent", "")).lower():
@@ -709,11 +711,22 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "customers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "sundry debtors", group_parents)),
         "bank_ledgers": sorted(n for n, d in details.items()
                                if any(_is_under(d.get("parent"), g, group_parents) for g in ("bank accounts", "bank od a/c", "bank occ a/c"))),
+        "income_ledgers": sorted(n for n, d in details.items()
+                                 if any(_is_under(d.get("parent"), g, group_parents) for g in ("sales accounts", "direct incomes", "indirect incomes"))),
+        "debtor_groups": sorted({"Sundry Debtors"} | {n for n, _p in group_rows if _is_under(n, "sundry debtors", group_parents)}),
+        "tax_ledgers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "duties & taxes", group_parents)),
+        "billwise_off": sorted(n for n, d in details.items() if d.get("billwise") is False and (
+            _is_under(d.get("parent"), "sundry debtors", group_parents) or _is_under(d.get("parent"), "sundry creditors", group_parents))),
     }
 
 
 def _group_parents(company: str, host: str | None = None, port: int | None = None) -> dict[str, str]:
     """{group name (lower): parent group (lower)} for the company's account groups; {} if unreadable."""
+    return {n.lower(): p.lower() for n, p in _group_list(company, host, port)}
+
+
+def _group_list(company: str, host: str | None = None, port: int | None = None) -> list[tuple[str, str]]:
+    """[(group name, parent group)] as written in Tally; [] if unreadable."""
     query = (
         f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFGroups</ID></HEADER>'
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
@@ -723,12 +736,12 @@ def _group_parents(company: str, host: str | None = None, port: int | None = Non
     try:
         root = ET.fromstring(send_tally_xml(query, host, port))
     except Exception:
-        return {}
-    out: dict[str, str] = {}
+        return []
+    out: list[tuple[str, str]] = []
     for g in root.findall(".//GROUP"):
-        name = (g.get("NAME") or g.findtext("NAME") or "").strip().lower()
+        name = (g.get("NAME") or g.findtext("NAME") or "").strip()
         if name:
-            out[name] = (g.findtext("PARENT") or "").strip().lower()
+            out.append((name, (g.findtext("PARENT") or "").strip()))
     return out
 
 
@@ -1322,6 +1335,90 @@ def post_single_payment(
     return res
 
 
+def create_master_if_new(
+    company: str,
+    kind: str,
+    name: str,
+    parent: str,
+    billwise: bool = False,
+    host: str | None = None,
+    port: int | None = None,
+) -> dict:
+    """Create a LEDGER or GROUP. Only ever 'Create': an existing master is never altered or moved."""
+    tag = "GROUP" if kind.upper() == "GROUP" else "LEDGER"
+    extra = "<ISBILLWISEON>Yes</ISBILLWISEON>" if billwise and tag == "LEDGER" else ""
+    xml = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>All Masters</ID></HEADER>'
+           f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></DESC>'
+           f'<DATA><TALLYMESSAGE><{tag} NAME="{_xml_escape(name, {chr(34): "&quot;"})}" ACTION="Create">'
+           f'<NAME>{_xml_escape(name)}</NAME><PARENT>{_xml_escape(parent)}</PARENT>{extra}</{tag}>'
+           f'</TALLYMESSAGE></DATA></BODY></ENVELOPE>').encode("utf-8")
+    return parse_response_status(send_tally_xml(xml, host, port))
+
+
+def post_sales_invoice(
+    company: str,
+    date_str: str,
+    customer: str,
+    invoice_no: str,
+    sales_ledger: str,
+    taxable: float,
+    taxes: list[tuple[str, float]] | None = None,
+    credit_days: int | None = None,
+    narration: str = "",
+    narration_tag: str = "",
+    host: str | None = None,
+    port: int | None = None,
+    billwise: bool = True,
+) -> dict:
+    """Post a Sales invoice (accounting voucher): customer debited with the total as a new bill
+    (with its credit period), sales / income ledger and any GST ledgers credited.
+    Format checked against a real TallyPrime."""
+    clean = date_str.replace("-", "").replace("/", "")
+    tally_date = clean if len(clean) == 8 and clean[:4].isdigit() else datetime.now().strftime("%Y%m%d")
+    base = Decimal(str(taxable)).quantize(Decimal("0.01"))
+    tax_lines = [(n, Decimal(str(a)).quantize(Decimal("0.01"))) for n, a in (taxes or []) if Decimal(str(a)) > 0]
+    total = base + sum((a for _n, a in tax_lines), Decimal("0.00"))
+    if base <= 0:
+        return {"success": False, "message": "Amount must be greater than zero."}
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    for tag, text in (("VERSION", "1"), ("TALLYREQUEST", "Import"), ("TYPE", "Data"), ("ID", "Vouchers")):
+        ET.SubElement(header, tag).text = text
+    body = ET.SubElement(envelope, "BODY")
+    ET.SubElement(ET.SubElement(ET.SubElement(body, "DESC"), "STATICVARIABLES"), "SVCURRENTCOMPANY").text = company
+    voucher = ET.SubElement(ET.SubElement(ET.SubElement(body, "DATA"), "TALLYMESSAGE"), "VOUCHER",
+                            {"VCHTYPE": "Sales", "ACTION": "Create", "OBJVIEW": "Accounting Voucher View"})
+    ET.SubElement(voucher, "DATE").text = tally_date
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = "Sales"
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    ET.SubElement(voucher, "REFERENCE").text = invoice_no
+    text = narration.strip() or f"Invoice {invoice_no} to {customer}"
+    ET.SubElement(voucher, "NARRATION").text = text + (f" [{narration_tag}]" if narration_tag else "")
+
+    party = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(party, "LEDGERNAME").text = customer
+    ET.SubElement(party, "ISDEEMEDPOSITIVE").text = "Yes"
+    ET.SubElement(party, "AMOUNT").text = format(-total, ".2f")
+    if billwise:  # a ledger with bill-wise off takes no bill allocations
+        alloc = ET.SubElement(party, "BILLALLOCATIONS.LIST")
+        ET.SubElement(alloc, "NAME").text = invoice_no
+        ET.SubElement(alloc, "BILLTYPE").text = "New Ref"
+        if credit_days is not None and int(credit_days) > 0:
+            period = f"{int(credit_days)} Days"
+            ET.SubElement(alloc, "BILLCREDITPERIOD", {"JD": str(tally_day_number(tally_date)), "P": period}).text = period
+        ET.SubElement(alloc, "AMOUNT").text = format(-total, ".2f")
+    for ledger, amt in [(sales_ledger, base)] + tax_lines:
+        e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(e, "LEDGERNAME").text = ledger
+        ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"
+        ET.SubElement(e, "AMOUNT").text = format(amt, ".2f")
+    res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
+    res["date"] = tally_date
+    res["total"] = float(total)
+    return res
+
+
 def post_single_receipt(
     company: str,
     date_str: str,
@@ -1337,6 +1434,7 @@ def post_single_receipt(
     narration_tag: str = "",
     host: str | None = None,
     port: int | None = None,
+    billwise: bool = True,
 ) -> dict:
     """Post a Receipt: the customer is credited with received + TDS + write-off against the
     invoice (Agst Ref) or On Account; the bank / cash, TDS and write-off ledgers are debited.
@@ -1369,10 +1467,11 @@ def post_single_receipt(
     ET.SubElement(party, "LEDGERNAME").text = customer
     ET.SubElement(party, "ISDEEMEDPOSITIVE").text = "No"
     ET.SubElement(party, "AMOUNT").text = format(total, ".2f")
-    alloc = ET.SubElement(party, "BILLALLOCATIONS.LIST")
-    ET.SubElement(alloc, "NAME").text = invoice_ref or "On Account"
-    ET.SubElement(alloc, "BILLTYPE").text = "Agst Ref" if invoice_ref else "On Account"
-    ET.SubElement(alloc, "AMOUNT").text = format(total, ".2f")
+    if billwise:  # a ledger with bill-wise off takes no bill allocations
+        alloc = ET.SubElement(party, "BILLALLOCATIONS.LIST")
+        ET.SubElement(alloc, "NAME").text = invoice_ref or "On Account"
+        ET.SubElement(alloc, "BILLTYPE").text = "Agst Ref" if invoice_ref else "On Account"
+        ET.SubElement(alloc, "AMOUNT").text = format(total, ".2f")
     for ledger, amt in ((account_ledger, rec), (tds_ledger, tds), (writeoff_ledger, wo)):
         if amt > 0:
             e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
@@ -1688,6 +1787,7 @@ def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "su
                     allocations.append({"name": b_name, "type": (ba.findtext("BILLTYPE") or "").strip(), "amount": b_amt_val,
                                         "due_date": credit_period_due_date(ba.find("BILLCREDITPERIOD"), v_date)})
             out[party].append({
+                "is_note": is_note_type(v_type),
                 "date": v_date,
                 "type": v_type,
                 "voucher_no": v_num or "N/A",
@@ -1705,6 +1805,77 @@ def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "su
     return out
 
 
+def is_note_type(voucher_type: str) -> bool:
+    """Credit Note / Debit Note (sales or purchase return): settles a bill, but is not money paid."""
+    t = (voucher_type or "").lower()
+    return "credit note" in t or "debit note" in t or "return" in t
+
+
+def _opening_query(company: str) -> bytes:
+    return (
+        f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFOpening</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="TFOpening"><TYPE>Ledger</TYPE><FETCH>Name,OpeningBalance,IsBillWiseOn,'
+        f'BillAllocations.Name,BillAllocations.BillDate,BillAllocations.OpeningBalance,BillAllocations.BillCreditPeriod</FETCH>'
+        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+
+def _opening_bills(root: ET.Element, names_lower: set[str], side: str = "supplier") -> dict[str, list[dict]]:
+    """Opening balances of the party ledgers (entered in the ledger, not as vouchers), as bills.
+
+    Each bill-wise opening bill becomes one bill (or an advance when on the other side);
+    a ledger with an opening balance but no bills becomes one 'Opening balance' row.
+    Tally: debit is negative. Supplier bill = credit (> 0); customer invoice = debit (< 0).
+    """
+    out: dict[str, list[dict]] = defaultdict(list)
+    for led in root.findall(".//LEDGER"):
+        name = (led.get("NAME") or led.findtext("NAME") or "").strip()
+        key = name.lower()
+        if key not in names_lower:
+            continue
+        rows = []
+        for ba in led.findall("BILLALLOCATIONS.LIST"):
+            ref = (ba.findtext("NAME") or "").strip()
+            try:
+                amt = float(ba.findtext("OPENINGBALANCE") or 0)
+            except ValueError:
+                amt = 0.0
+            if ref and abs(amt) > 0.004:
+                rows.append((ref, (ba.findtext("BILLDATE") or "").strip(), amt, ba.find("BILLCREDITPERIOD")))
+        if not rows:
+            try:
+                ob = float(led.findtext("OPENINGBALANCE") or 0)
+            except ValueError:
+                ob = 0.0
+            if abs(ob) > 0.004:
+                rows.append(("Opening balance", "", ob, None))
+        for ref, bdate, amt, cp in rows:
+            owed = amt > 0 if side == "supplier" else amt < 0  # a bill / invoice; otherwise an advance
+            out[key].append({
+                "is_note": False, "is_opening": True,
+                "date": bdate, "type": "Opening Balance", "voucher_no": "", "master_id": "", "ref": ref,
+                "ledgers": [name], "narration": "Opening balance", "item": "Opening balance",
+                "bill_amount": abs(amt) if owed else 0.0, "paid_amount": 0.0 if owed else abs(amt),
+                "allocations": [{"name": ref, "type": "New Ref" if owed else "Advance", "amount": abs(amt),
+                                 "due_date": credit_period_due_date(cp, bdate) if bdate else ""}],
+            })
+    return out
+
+
+def _with_opening(company: str, by_lower: dict[str, list[dict]], names_lower: set[str], side: str,
+                  host: str | None, port: int | None) -> dict[str, list[dict]]:
+    """Voucher transactions plus the ledgers' opening bills (first)."""
+    try:
+        opening = _opening_bills(ET.fromstring(send_tally_xml(_opening_query(company), host, port, timeout=60)), names_lower, side)
+    except Exception:
+        opening = {}
+    merged: dict[str, list[dict]] = {}
+    for key in names_lower:
+        merged[key] = sorted(opening.get(key, []), key=lambda t: t["date"]) + list(by_lower.get(key, []))
+    return merged
+
+
 def get_supplier_transactions(
     company: str,
     vendors: list[str],
@@ -1720,7 +1891,8 @@ def get_supplier_transactions(
     if company not in get_open_companies(host, port):
         raise LookupError(f"Company '{company}' is not open in Tally Prime")
     root = ET.fromstring(send_tally_xml(_vendor_vouchers_query(company), host, port, timeout=60))
-    by_lower = _party_transactions(root, {v.strip().lower() for v in vendors if v.strip()}, side)
+    names = {v.strip().lower() for v in vendors if v.strip()}
+    by_lower = _with_opening(company, _party_transactions(root, names, side), names, side, host, port)
     return {v: by_lower.get(v.strip().lower(), []) for v in vendors if v.strip()}
 
 
@@ -1759,7 +1931,8 @@ def get_vendor_statement(
             "is_settled": True,
         }
 
-    transactions = _party_transactions(root, {vendor_name.strip().lower()}).get(vendor_name.strip().lower(), [])
+    key = vendor_name.strip().lower()
+    transactions = _with_opening(company, _party_transactions(root, {key}), {key}, "supplier", host, port).get(key, [])
     total_bills = sum((Decimal(str(t["bill_amount"])) for t in transactions), Decimal("0.00"))
     total_paid = sum((Decimal(str(t["paid_amount"])) for t in transactions), Decimal("0.00"))
 

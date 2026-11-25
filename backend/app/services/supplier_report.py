@@ -86,7 +86,8 @@ def compute(
         opening = sum(float(t.get("bill_amount") or 0) - float(t.get("paid_amount") or 0)
                       for t in txs if iso(t.get("date")) and iso(t.get("date")) < date_from)
         billed_p = sum(float(t.get("bill_amount") or 0) for t in txs if in_period(iso(t.get("date"))))
-        paid_p = sum(float(t.get("paid_amount") or 0) for t in txs if in_period(iso(t.get("date"))))
+        paid_p = sum(float(t.get("paid_amount") or 0) for t in txs if in_period(iso(t.get("date"))) and not t.get("is_note"))
+        notes_p = sum(float(t.get("paid_amount") or 0) for t in txs if in_period(iso(t.get("date"))) and t.get("is_note"))
         ledger = []
         running = opening
         for t in sorted(txs, key=lambda t: iso(t.get("date"))):
@@ -109,11 +110,14 @@ def compute(
             due, due_source = credit_terms.due_date(d, _tally_due(bills_raw, inv), terms, vendor)
             overdue = _days(due, today) if due and inv.balance_amount > 0.01 else None
             pays = [{"vch_no": p.voucher_no, "date": iso(p.date), "amount": _r(p.amount),
-                     "ref": p.reference or "", "mode": _mode(p.narration)} for p in inv.payments]
+                     "ref": p.reference or "", "mode": "" if p.is_note else _mode(p.narration),
+                     "type": p.voucher_type, "is_note": p.is_note} for p in inv.payments]
+            note_amt = _r(sum(p["amount"] for p in pays if p["is_note"]))
             rows.append({
                 "vendor": vendor, "date": d, "bill_ref": inv.bill_ref, "vch_type": inv.voucher_type,
                 "vch_no": inv.voucher_no, "item": inv.item_description,
-                "amount": _r(inv.bill_amount), "paid": _r(inv.paid_amount), "balance": _r(inv.balance_amount),
+                "amount": _r(inv.bill_amount), "paid": _r(inv.paid_amount - note_amt), "notes": note_amt,
+                "balance": _r(inv.balance_amount), "is_opening": bool(inv.is_opening),
                 "status": inv.status, "status_label": STATUS_LABEL.get(inv.status, inv.status),
                 "age_days": _days(d, today) if inv.balance_amount > 0.01 else None,
                 "due_date": due, "due_source": due_source,
@@ -144,14 +148,15 @@ def compute(
             "opening_due": _r(opening),
             "billed_in_period": _r(billed_p),
             "paid_in_period": _r(paid_p),
-            "closing_due": _r(opening + billed_p - paid_p),
+            "closing_due": _r(opening + billed_p - paid_p - notes_p),
+            "notes_on_bills": _r(sum(r["notes"] for r in rows)),
             "ledger": ledger,
         })
         bills_out += rows
         advances_out += advances
 
     keys = ("bills_count", "bills_amount", "paid_on_bills", "balance_on_bills", "unpaid_count", "advances",
-            "opening_due", "billed_in_period", "paid_in_period", "closing_due", "late_amount", "late_count")
+            "opening_due", "billed_in_period", "paid_in_period", "closing_due", "late_amount", "late_count", "notes_on_bills")
     counts = ("bills_count", "unpaid_count", "late_count")
     totals = {k: sum(s[k] for s in suppliers) if k in counts else _r(sum(s[k] for s in suppliers)) for k in keys}
     return {
@@ -255,7 +260,7 @@ def to_xlsx(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
 
     bill_rows = []
     for b in rep["bills"]:
-        paid_on = "; ".join(f"{ddmmyyyy(p['date'])} Payment {p['vch_no']} Rs.{p['amount']:,.2f}"
+        paid_on = "; ".join(f"{ddmmyyyy(p['date'])} {p.get('type') or 'Payment'} {p['vch_no']} Rs.{p['amount']:,.2f}"
                             + (f" {p['mode']}" if p['mode'] else "") + (f" Ref {p['ref']}" if p['ref'] else "")
                             for p in b["payments"])
         bill_rows.append([ddmmyyyy(b["date"]), b["vendor"], b["bill_ref"], f"{b['vch_type']} {b['vch_no']}",
@@ -324,7 +329,7 @@ def to_pdf(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
     data = [["Bill date", "Supplier", "Bill no", "Tally Vch", "Amount", "Paid", "Still to pay", "Status",
              "How it was paid"]]
     for b in rep["bills"]:
-        paid_on = "<br/>".join(f"{ddmmyyyy(p['date'])} Payment {p['vch_no']} {m(p['amount'])}"
+        paid_on = "<br/>".join(f"{ddmmyyyy(p['date'])} {p.get('type') or 'Payment'} {p['vch_no']} {m(p['amount'])}"
                                + (f" {p['mode']}" if p["mode"] else "") + (f" {p['ref']}" if p["ref"] else "")
                                for p in b["payments"]) or "-"
         status = b["status_label"] + (f"<br/>due {ddmmyyyy(b['due_date'])}" if b.get("due_date") and b["balance"] > 0.01 else "")             + (f" ({b['overdue_days']} days late)" if b.get("overdue_days") else "")

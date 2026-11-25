@@ -119,6 +119,7 @@ class MastersResponse(BaseModel):
     vendors: List[str]
     customers: List[str] = []
     bank_ledgers: List[str] = []  # bank ledgers that really exist in Tally
+    billwise_off: List[str] = []  # suppliers / customers with bill-wise off in Tally
     items: List[str]
     banks: List[str]
     cash_ledgers: List[str]
@@ -168,6 +169,8 @@ class BillItem(BaseModel):
     due_date: Optional[str] = None  # YYYY-MM-DD: Tally's own due date, else bill date + credit days
     overdue_days: Optional[int] = None  # days past the due date (None when not late)
     days_to_due: Optional[int] = None
+    is_opening: bool = False  # opening-balance bill (entered in the ledger in Tally)
+    billwise_off: bool = False  # the supplier keeps no bill-wise details in Tally
 
 
 class PagedBillsResponse(BaseModel):
@@ -255,6 +258,8 @@ class PaymentDisbursementDetail(BaseModel):
     bank_account: Optional[str] = None
     reference: Optional[str] = None
     narration: Optional[str] = None
+    voucher_type: str = "Payment"  # Payment / Receipt, or Debit Note / Credit Note (a return, not money)
+    is_note: bool = False
 
 
 class BillJourneyItem(BaseModel):
@@ -271,6 +276,7 @@ class BillJourneyItem(BaseModel):
     settled_date: Optional[str] = None
     settlement_days: Optional[int] = None
     payments: List[PaymentDisbursementDetail] = Field(default_factory=list)
+    is_opening: bool = False  # an opening-balance bill (entered in the ledger in Tally)
 
 
 class VendorStatementItem(BaseModel):
@@ -288,6 +294,8 @@ class VendorStatementResponse(BaseModel):
     total_paid: float
     total_bills: float = 0.0
     closing_balance: float = 0.0
+    total_notes: float = 0.0  # debit / credit notes (returns): settle bills, not money paid
+    billwise_off: bool = False  # the ledger keeps no bill-wise details in Tally
     invoices: List[BillJourneyItem] = Field(default_factory=list)
     unlinked_payments: List[PaymentDisbursementDetail] = Field(default_factory=list)
     vouchers: List[VendorStatementItem] = Field(default_factory=list)

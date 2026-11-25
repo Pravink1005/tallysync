@@ -161,6 +161,13 @@ def get_unpaid_bills(
             ]
 
     # Due date / late (Tally's own due date, else bill date + credit days) and the Late / This week filter
+    billwise_off: set = set()
+    for c in target_companies:
+        try:
+            from backend.app.services.tally_gateway import fetch_masters
+            billwise_off |= {(c, n) for n in fetch_masters(c).get("billwise_off") or []}
+        except Exception:
+            pass
     terms_cache: dict = {}
     unpaid_bills.add_due(all_unpaid, lambda c: terms_cache.setdefault(c, credit_terms.get_terms(db, c)))
     if due:
@@ -216,6 +223,8 @@ def get_unpaid_bills(
                 pending=bool(b.get("pending")),
                 voucher_no=(str(b.get("voucher_no")) if b.get("voucher_no") and not b.get("pending") else None),
                 due_date=b.get("due_date") or None,
+                is_opening=bool(b.get("is_opening")),
+                billwise_off=(b_comp, b.get("vendor", "")) in billwise_off,
                 overdue_days=b.get("overdue_days"),
                 days_to_due=b.get("days_to_due"),
             )

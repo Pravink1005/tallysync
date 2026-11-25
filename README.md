@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.14%20Universal%20Windows-blue" alt="Release v2.0.14" />
+  <img src="https://img.shields.io/badge/Release-v2.0.15%20Universal%20Windows-blue" alt="Release v2.0.15" />
   <img src="https://img.shields.io/badge/Architecture-FastAPI%20%2B%20React%2019%20SPA-009688?logo=fastapi&logoColor=white" alt="FastAPI + React Architecture" />
   <img src="https://img.shields.io/badge/Desktop-Native%20Edge%20WebView2-blue?logo=microsoftedge&logoColor=white" alt="Edge WebView2" />
   <img src="https://img.shields.io/badge/Installer-1--Click%20Inno%20Setup-purple" alt="1-Click Installer" />
@@ -70,7 +70,18 @@ flowchart TD
 
 ## ✨ What's New
 
-### v2.0.14
+### v2.0.15
+* **Add Invoice (F8).** Make a sales invoice in TallyFlow; it is saved in Tally as a **Sales** voucher with its due date, and is ready at once in **Receive Payment** (button *Receive payment now*).
+  * **New customers are created for you:** type a new name and choose the group (Sundry Debtors, your own group inside it, or a new group). The customer is created in Tally with bill-wise on. Existing customers and groups are never changed.
+  * **Invoice number** is automatic (*INV/2026-27/001*, one series per financial year, never given twice), or type your own. A number already in Tally is refused.
+  * **Sales / income ledger** from Tally (Sales Accounts, Direct / Indirect Incomes); your last choice is remembered; a new name is created under Sales Accounts.
+  * **GST is optional:** 5 / 12 / 18 / 28 %, same state (CGST + SGST) or other state (IGST). Your GST ledgers are used; missing ones are created under Duties & Taxes.
+* **Opening balances are read.** Old unpaid bills and invoices entered as bill-wise opening balances in the supplier / customer ledger (before your first voucher) now appear in Unpaid Bills, Unpaid Invoices, statements and Reports, marked *Opening balance*. You can pay or receive against them; editing them is done in the ledger in Tally.
+* **Credit notes and debit notes are not money.** A sales return (Credit Note) or purchase return (Debit Note) still reduces what is due on the invoice / bill, but it is shown as *Credit Note / Debit Note (return)* and is no longer counted as money received or paid.
+* **Bill-wise off warning.** For a supplier or customer whose ledger has *Maintain balances bill-by-bill* off, TallyFlow says so (the bill-wise split is then only a best guess; the total is right). Receipts and invoices for such a ledger are saved without bill details, as Tally expects.
+* Receive Payment links now carry the company, so they open on the right company in any window.
+
+### v2.0.14 (required update)
 * **Customers inside a group are found.** A customer under a group of your own inside *Sundry Debtors* (e.g. *Students*) was shown as *Not a customer*. TallyFlow now reads Tally's group tree, so customers, suppliers and banks in any sub-group are listed.
 * **New Receive Payment design.** Three clear steps: **Who paid?** (search with how much each customer owes), **For which invoice?** (each invoice with received so far, what is left and *Due / Late*) and **How much and how?**. Errors show only when you press Save.
 * **Part payments made easy.** A ₹15,000 invoice paid as 5,000 + 5,000 + 5,000: after each receipt the customer and invoice stay chosen and the amount left is filled in; **Already received** lists every earlier payment of the invoice.
@@ -80,12 +91,6 @@ flowchart TD
 * **Customers (debtors):** a **Suppliers | Customers** switch; **Receive Payment** (F6), **Unpaid Invoices**, **Customer Statements**. Money received is saved in Tally as a **Receipt** against the sales invoice, with TDS, a small write-off, and the ₹2,00,000 cash rule (s.269ST). See [Customers](#-customers-money-to-collect).
 * **Important fix:** Edit / Delete of a bill could remove a payment or receipt with the same number and date (Tally ignores the voucher type). TallyFlow now deletes only by Tally's unique voucher id.
 * **Dashboard removed;** Unpaid Bills shows *Due / Late* and has a **Late** filter.
-
-### v2.0.12 (required update)
-* **Never another company's data** when the chosen company is not open in Tally; no posting into a similarly named company.
-* **Paid bills protected by Tally:** Edit / Delete are refused when Tally has any payment against the bill.
-* **Faster Unpaid Bills and Pay Bill** (one read of the company instead of two requests per supplier).
-* **One company on every tab, simpler Reports** (From / To dates) and the **new Settings** design.
 
 Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 
@@ -100,6 +105,7 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 | **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
 | **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
 | **Alt + 3 / 4 / 5 / 6 / 7** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) / Reports |
+| **F8** | Add Invoice (Sales, as in Tally) |
 | **F6** or **Alt + 8** | Receive Payment (Receipt, as in Tally) |
 | **Alt + 9 / 0** | Unpaid Invoices / Customer Statements |
 | **Enter** | Next field. On the last field it moves to the **Save / Post** button; press Enter again to post. Enter in a field never posts by itself. |
@@ -328,10 +334,11 @@ The `tallyflow.json` file in each folder keeps the TallyFlow id, so the link to 
 
 ## 👥 Customers (money to collect)
 
-Switch to **Customers** at the top left (**Suppliers | Customers**). Sales invoices are made in Tally as usual (GST, e-invoice, printing); TallyFlow reads them from Tally.
+Switch to **Customers** at the top left (**Suppliers | Customers**). Make sales invoices in TallyFlow (**Add Invoice**) or in Tally as usual; TallyFlow reads every sales invoice from Tally.
 
 | Screen | What it does | Permission |
 | :--- | :--- | :--- |
+| **Add Invoice** (**F8**) | Make a sales invoice: customer (a new name is created in Tally, in the group you choose), automatic or own invoice number, sales / income ledger, amount, optional GST (CGST + SGST or IGST), credit days. Saved in Tally as a **Sales** voucher. | Add Invoice |
 | **Receive Payment** (**F6**) | Record money received: customer → invoice (or *no invoice* = advance) → UPI / NEFT / cheque / cash, bank, UTR or cheque no., amount, optional TDS and proof. Posted to Tally as a **Receipt** set against the invoice (*Agst Ref*). | Receive Payment |
 | **Unpaid Invoices** (**Alt + 9**) | What customers still owe: amount, received, to collect, *Due* or *Late N days*; **All · Late · Due this week**; a **Receive** button on each invoice. | Customers |
 | **Customer Statements** (**Alt + 0**) | One customer: every invoice with the receipts against it (*Received / Partly received / Not received*), and receipts without an invoice. | Customers |
@@ -559,7 +566,9 @@ python -m PyInstaller tallyflow.spec --clean --noconfirm
 | A cash payment or receipt is refused | One cash payment can be at most ₹10,000 (s.40A(3)); cash of ₹2,00,000 or more from one customer in a day is not allowed (s.269ST). Use UPI, NEFT or cheque. |
 | Tally rejects the date | TallyPrime **EDU** accepts only the 1st, 2nd and 31st of a month; the date must be inside the financial year. |
 | An entry on **Pending** says **Needs attention** | The reason is shown. Fix it with the pencil, then **Post**. |
-| A user does not see a tab | Give the permission under **Users ➔ Feature Access Permissions** (Add Bill, Pay Bill, Receive Payment, Customers, Reports, Pending, …). |
+| A user does not see a tab | Give the permission under **Users ➔ Feature Access Permissions** (Add Bill, Pay Bill, Add Invoice, Receive Payment, Customers, Reports, Pending, …). |
+| A bill or invoice shows *Opening balance* and cannot be edited | It was entered as an opening balance in the ledger in Tally. Change it there (alter the ledger). You can still pay / receive against it. |
+| *Bill-wise is off for this customer / supplier* | In Tally, alter the ledger and set **Maintain balances bill-by-bill** to Yes, so every invoice / bill is tracked on its own. |
 | A due date looks wrong | The bill's / invoice's Credit Period in Tally is used first; otherwise check **Settings ⚙️ ➔ Rules ➔ credit days**. |
 | The update is not offered | See `%APPDATA%\TallyFlow\updates\update.log`. The GitHub repository must be public; installs older than v2.0.2 need the new installer once. |
 
@@ -594,7 +603,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **272 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **305 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
@@ -624,11 +633,11 @@ python production_smoke_test.py
 ```
 Checks SPA delivery, health, sign-in, company masters, paginated bills and user management on a running TallyFlow server.
 
+**Checked for v2.0.15 against a real TallyPrime EDU (test company):** opening bills OLD-1 / OLD-2 (supplier) and OB-INV-1 (customer) read from the ledgers, paid / received against (OLD-1 8,000 → 6,000, OB-INV-1 20,000 → 15,000), edit / delete of an opening bill refused with the reason; a Credit Note (1,000) and a Debit Note (200) reduce the invoice / bill but are shown as returns and not counted as money; a customer with bill-wise off is flagged and a receipt and an invoice for it are accepted by Tally; Add Invoice (F8) for a new customer in a new group with a new income ledger and 18 % GST: Tally got group *QA Batch …* under Sundry Debtors, the customer inside it with bill-wise on, *QA Course Fees* under Sales Accounts and Sales voucher INV/2026-27/001 (customer 11,800 Dr, sales 10,000 Cr, CGST 900, SGST 900, due 16-11); *Receive payment now* opened it with ₹11,800 filled in and Receipt 9 closed it; a second invoice with an own number for an existing customer remembered the ledger; the same number again was refused.
+
 **Checked for v2.0.14 against a real TallyPrime EDU (test company):** a customer in a group inside Sundry Debtors (*QA Students*) is found by search; a ₹15,000 invoice received as 5,000 + 5,000 + 5,000 (Receipts 6, 7, 8) through the Receive Payment screen, with the amount left filled in after each part and the earlier payments listed; the statement shows the three payments and the invoice as Received; all supplier screens still open and their figures are unchanged (TF QA Co ₹3,960 in 9 bills, PK ₹65,000 in 3).
 
 **Checked for v2.0.13 against a real TallyPrime EDU (test company):** sales invoices entered in Tally are read with Tally's due dates (late 8 days shown); UPI 10,600 + TDS 1,180 + write-off 20 posted one Receipt that settles INV-QA-1 (Tally: customer credited 11,800 against the invoice; bank, TDS and discount debited); part receipt by NEFT; more than the balance refused; cash ₹2,00,000 refused and a second cash receipt the same day refused when the day total reaches ₹2,00,000; a receipt from the Receive Payment form (27,000 UPI + TDS 2,990 + write-off 10) settled INV-QA-2 as Receipt 5; Customer Statements, Unpaid Invoices with *Late*, Unpaid Bills with *Due / Late*; a bill deleted by its Tally MasterID with every payment kept; only real bank ledgers offered.
-
-**Checked for v2.0.12 against a real TallyPrime EDU (test company):** a company that is not open gives a clear message on Statements, ledgers and Unpaid Bills (no other company's data); the new unpaid list equals the old one bill for bill (TF QA Co 8 bills, PK 3); a part payment entered by hand in Tally (Payment 7) blocks Edit and Delete with the reason while an unpaid bill still edits; the company chosen on Dashboard, Statements, Unpaid Bills or Reports stays on every tab; Reports with From / To and *Still to pay* match the Dashboard (₹3,960 in 9 bills); the new Settings sections show the current cash rule and credit days.
 
 ---
 

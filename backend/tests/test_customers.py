@@ -148,6 +148,7 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
     monkeypatch.setattr(tally_service, "ensure_master_ledger", lambda c, name, group, h=None, p=None: state["ledgers_created"].append((name, group)))
 
     def post(company, date, customer, received, account, **kw):
+        kw.pop("billwise", None)
         state["posted"].append({"date": date, "customer": customer, "received": received, "account": account, **kw})
         return {"success": True, "total_settled": received + kw.get("tds_amount", 0) + kw.get("writeoff_amount", 0)}
     monkeypatch.setattr(tally_service, "post_single_receipt", post)
@@ -176,7 +177,7 @@ def test_customer_statement(client, superadmin_headers, tally):
     st = client.get("/api/customers/Asha%20Traders/statement?company=QA_Company_A", headers=superadmin_headers).json()
     rows = {r["invoice_ref"]: r for r in st["invoices"]}
     assert (rows["INV-1"]["status"], rows["INV-1"]["received"], rows["INV-1"]["balance"]) == ("Partly received", 5000.0, 6800.0)
-    assert rows["INV-1"]["receipts"] == [{"vch_no": "1", "date": "2026-11-02", "amount": 5000.0, "ref": ""}]
+    assert rows["INV-1"]["receipts"] == [{"vch_no": "1", "date": "2026-11-02", "amount": 5000.0, "ref": "", "type": "Receipt", "is_note": False}]
     assert rows["INV-2"]["status"] == "Not received" and rows["INV-2"]["due_date"] == "2026-11-26"
     assert [a["amount"] for a in st["advances"]] == [150000.0]  # on account
     assert (st["total_invoiced"], st["total_received"], st["balance"]) == (61800.0, 155000.0, -93200.0)

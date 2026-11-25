@@ -21,7 +21,8 @@ type Mode = (typeof MODES)[number][0];
 export interface OpenInvoice {
   company: string; customer: string; ref: string; date: string; amount: number; original_amount: number;
   paid_amount: number; voucher_no: string; due_date: string; overdue_days: number | null; days_to_due: number | null;
-  payments?: { voucher_no: string; date: string; amount: number }[];
+  payments?: { voucher_no: string; date: string; amount: number; type?: string; is_note?: boolean }[];
+  notes_amount?: number; is_opening?: boolean; billwise_off?: boolean;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -79,7 +80,13 @@ export const ReceivePaymentPage: React.FC = () => {
   const [done, setDone] = useState<null | { message: string; vch: string | null; left: number | null }>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const { data: masters } = useQuery<MastersData & { customers?: string[]; bank_ledgers?: string[] }>({
+  // a link can name the company (?company=...): use it on every tab
+  useEffect(() => {
+    const c = sp.get('company');
+    if (c && c !== company) setCompany(c);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { data: masters } = useQuery<MastersData & { customers?: string[]; bank_ledgers?: string[]; billwise_off?: string[] }>({
     queryKey: ['masters', company],
     queryFn: async () => (await api.get('/masters', { params: { company } })).data,
     enabled: !!company,
@@ -219,6 +226,9 @@ export const ReceivePaymentPage: React.FC = () => {
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3">
                 <div>
                   <div className="text-base font-bold text-text">{known}</div>
+                  {(masters?.billwise_off || []).includes(known) && (
+                    <div className="text-xs text-amber-300 mt-1">Bill-wise is off for this customer in Tally: the money is recorded against the customer, not a single invoice.</div>
+                  )}
                   <div className="text-xs text-text-muted mt-0.5">
                     {owed[known] ? <>Owes <b className="text-text">{formatINR(owed[known].total)}</b> on {owed[known].count} invoice{owed[known].count === 1 ? '' : 's'}
                       {owed[known].late > 0.01 && <span className="text-rose-400 font-semibold"> · {formatINR(owed[known].late)} late</span>}</>
@@ -290,12 +300,14 @@ export const ReceivePaymentPage: React.FC = () => {
                         <span className="font-bold text-text">{i.ref}</span>
                         <span className="text-xs text-text-muted">{dmy(i.date)} · {formatINR(i.original_amount)}</span>
                         <DueChip inv={i} />
+                        {i.is_opening && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-500/15 text-amber-300">Opening balance</span>}
                       </div>
                       {i.paid_amount > 0.01 && (
                         <div className="text-xs text-emerald-400 mt-0.5">
-                          Received {formatINR(i.paid_amount)} in {i.payments?.length || 1} payment{(i.payments?.length || 1) === 1 ? '' : 's'}
+                          Received {formatINR(i.paid_amount)} in {i.payments?.filter((p) => !p.is_note).length || 1} payment{(i.payments?.filter((p) => !p.is_note).length || 1) === 1 ? '' : 's'}
                         </div>
                       )}
+                      {(i.notes_amount || 0) > 0.01 && <div className="text-xs text-amber-300 mt-0.5">Credit note {formatINR(i.notes_amount || 0)} (return)</div>}
                     </div>
                     <div className="text-right">
                       <div className="font-mono font-bold text-text">{formatINR(i.amount)}</div>
@@ -435,12 +447,12 @@ export const ReceivePaymentPage: React.FC = () => {
               <ol className="space-y-2 text-sm">
                 {invoice.payments!.map((p, idx) => (
                   <li key={p.voucher_no + p.date} className="flex justify-between gap-2">
-                    <span className="text-text-muted">{idx + 1}. {dmy(p.date)} · Receipt {p.voucher_no}</span>
-                    <span className="font-mono text-emerald-400">{formatINR(p.amount)}</span>
+                    <span className="text-text-muted">{idx + 1}. {dmy(p.date)} · {p.type || 'Receipt'} {p.voucher_no}</span>
+                    <span className={`font-mono ${p.is_note ? 'text-amber-300' : 'text-emerald-400'}`}>{formatINR(p.amount)}</span>
                   </li>
                 ))}
                 <li className="flex justify-between border-t border-border pt-2 font-bold">
-                  <span>Total received</span><span className="font-mono">{formatINR(invoice.paid_amount)}</span>
+                  <span>Total settled</span><span className="font-mono">{formatINR(invoice.paid_amount + (invoice.notes_amount || 0))}</span>
                 </li>
               </ol>
             </div>

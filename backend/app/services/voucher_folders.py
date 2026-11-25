@@ -83,13 +83,16 @@ LABELS = {
                 ("ref", "Against bill"), ("mode", "Payment method"), ("account", "Paid from"),
                 ("instrument_ref", "UTR / cheque no."), ("instrument_date", "Cheque date"), ("amount", "Amount"),
                 ("cleared", "Bill amount cleared"), ("advance", "Advance"), ("cash_notice", "Cash notice (s.40A(3))")],
+    "invoice": [("company", "Company"), ("vch", "Tally voucher"), ("date", "Invoice date"), ("vendor", "Customer"),
+                ("ref", "Invoice number"), ("item", "Description"), ("group", "Sales ledger"), ("amount", "Amount before GST"),
+                ("gst", "GST"), ("total", "Invoice total"), ("credit_days", "Credit days")],
     "receipt": [("company", "Company"), ("vch", "Tally voucher"), ("date", "Receipt date"), ("vendor", "Received from"),
                 ("ref", "Against invoice"), ("mode", "Received by"), ("account", "Received into"),
                 ("instrument_ref", "UTR / cheque no."), ("instrument_date", "Cheque date"), ("amount", "Amount received"),
                 ("tds", "TDS deducted by customer"), ("writeoff", "Small difference written off"),
                 ("settled", "Invoice amount settled")],
 }
-DEFAULT_TYPE = {"bill": "Journal", "payment": "Payment", "receipt": "Receipt"}
+DEFAULT_TYPE = {"bill": "Journal", "payment": "Payment", "receipt": "Receipt", "invoice": "Sales"}
 
 
 def _money(v: Any) -> str:
@@ -113,7 +116,7 @@ def write_details_pdf(rec: VoucherRecord, path: Path) -> None:
 
     d = json.loads(rec.details or "{}")
     styles = getSampleStyleSheet()
-    title = {"bill": "Bill details", "receipt": "Receipt details"}.get(rec.kind, "Payment details")
+    title = {"bill": "Bill details", "receipt": "Receipt details", "invoice": "Invoice details"}.get(rec.kind, "Payment details")
     rows = []
     shown = dict(d)
     shown["vch"] = (f"{rec.vch_type or ''} Vch No. {rec.vch_no}" if rec.vch_no

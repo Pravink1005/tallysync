@@ -13,6 +13,7 @@ const PERMISSION_FOR: Record<string, Permission | null> = {
   '/audit-logs': null, // admin only
   '/pending': 'pending',
   '/reports': 'reports',
+  '/add-invoice': 'add_invoice',
   '/receive-payment': 'receive_payment',
   '/unpaid-invoices': 'customers',
   '/customers': 'customers',

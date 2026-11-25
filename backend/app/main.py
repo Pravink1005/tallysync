@@ -142,6 +142,11 @@ def _grant_pending_permission_once(db) -> None:
     _grant_permission_once(db, "pending", {"add_bill", "pay_bill"})
 
 
+def _grant_invoice_permission_once(db) -> None:
+    """v2.0.15: Add Invoice, for users who could already receive payments from customers."""
+    _grant_permission_once(db, "add_invoice", {"receive_payment"})
+
+
 def _grant_reports_permission_once(db) -> None:
     """v2.0.11: Reports, for users who could already see supplier statements."""
     _grant_permission_once(db, "reports", {"all_suppliers"})
@@ -161,6 +166,7 @@ def init_system_database() -> None:
         with SessionLocal() as db:
             _grant_pending_permission_once(db)
             _grant_reports_permission_once(db)
+            _grant_invoice_permission_once(db)
             admin_user = db.query(User).filter(User.username == "admin").first()
             if not admin_user:
                 admin_user = User(

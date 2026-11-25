@@ -91,11 +91,13 @@ export const UnpaidInvoicesPage: React.FC = () => {
                   {d.items.map((i) => (
                     <tr key={`${i.customer}|${i.ref}`} className="border-t border-border">
                       <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
-                      <td className="px-4 py-3 font-bold">{i.customer}</td>
-                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className="text-2xs text-text-muted">Tally Sales {i.voucher_no}</div></td>
+                      <td className="px-4 py-3 font-bold">{i.customer}
+                        {i.billwise_off && <div className="text-2xs font-normal text-amber-300" title="Bill-wise is off for this customer in Tally">bill-wise off</div>}</td>
+                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className="text-2xs text-text-muted">{i.is_opening ? 'Opening balance' : `Tally Sales ${i.voucher_no}`}</div></td>
                       <td className="px-4 py-3 text-right font-mono">{formatINR(i.original_amount)}</td>
                       <td className="px-4 py-3 text-right font-mono text-emerald-400">{i.paid_amount > 0.01 ? formatINR(i.paid_amount) : '-'}
-                        {(i.payments?.length || 0) > 1 && <div className="text-2xs text-text-muted font-sans">{i.payments!.length} payments</div>}</td>
+                        {(i.payments?.filter((x) => !x.is_note).length || 0) > 1 && <div className="text-2xs text-text-muted font-sans">{i.payments!.filter((x) => !x.is_note).length} payments</div>}
+                        {(i.notes_amount || 0) > 0.01 && <div className="text-2xs text-amber-300 font-sans">+ {formatINR(i.notes_amount || 0)} credit note</div>}</td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-rose-400">{formatINR(i.amount)}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {i.overdue_days ? <span className="text-rose-400 font-bold">Late {i.overdue_days} days</span>
@@ -104,7 +106,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                       <td className="px-4 py-3 text-right">
                         {hasPermission('receive_payment') && (
                           <button type="button"
-                            onClick={() => navigate(`/receive-payment?customer=${encodeURIComponent(i.customer)}&invoice=${encodeURIComponent(i.ref)}`)}
+                            onClick={() => navigate(`/receive-payment?company=${encodeURIComponent(company)}&customer=${encodeURIComponent(i.customer)}&invoice=${encodeURIComponent(i.ref)}`)}
                             className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Receive</button>
                         )}
                       </td>

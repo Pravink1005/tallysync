@@ -43,8 +43,9 @@ def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
             raw = _raw_bill(bills, inv)
             amt = round(inv.balance_amount, 2)
             orig = round(inv.bill_amount, 2)
-            paid = round(inv.paid_amount, 2)
-            part = f" (Partially Paid: ₹{amt:,.2f} of ₹{orig:,.2f})" if paid > 0.01 else ""
+            notes = round(sum(p.amount for p in inv.payments if p.is_note), 2)
+            paid = round(inv.paid_amount - notes, 2)  # money paid / received; notes are returns
+            part = f" (Partially Paid: ₹{amt:,.2f} of ₹{orig:,.2f})" if paid + notes > 0.01 else ""
             rows.append({
                 "company": company,
                 "vendor": vendor,
@@ -53,7 +54,11 @@ def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
                 "amount": amt,
                 "original_amount": orig,
                 "paid_amount": paid,
-                "payments": [{"voucher_no": p.voucher_no, "date": p.date, "amount": round(p.amount, 2)} for p in inv.payments],
+                "notes_amount": notes,
+                "settled_amount": round(inv.paid_amount, 2),
+                "is_opening": bool(raw.get("is_opening")),
+                "payments": [{"voucher_no": p.voucher_no, "date": p.date, "amount": round(p.amount, 2),
+                              "type": p.voucher_type, "is_note": p.is_note} for p in inv.payments],
                 "item": inv.item_description,
                 "group": groups.get(str(inv.bill_ref).strip().lower()) or "Fixed Assets",
                 "outstanding": amt,
@@ -110,9 +115,13 @@ def change_problem(row: Dict[str, Any] | None, ref: str, action: str) -> str:
     if row is None:
         return (f"Bill '{ref}' cannot be {action} because it is already paid or settled in Tally Prime, "
                 "or it is not in Tally.")
-    if float(row.get("paid_amount") or 0) > 0.01:
-        vchs = ", ".join(f"Payment {p['voucher_no']}" for p in row.get("payments") or [] if p.get("voucher_no"))
+    if row.get("is_opening"):
+        return (f"Bill '{ref}' is an opening balance (entered in the supplier's ledger in Tally). "
+                "Change it in the ledger in Tally.")
+    settled = float(row.get("settled_amount", row.get("paid_amount")) or 0)
+    if settled > 0.01:
+        vchs = ", ".join(f"{p.get('type') or 'Payment'} {p['voucher_no']}" for p in row.get("payments") or [] if p.get("voucher_no"))
         return (f"Bill '{ref}' cannot be {action}: Tally has payments against it "
-                f"(₹{row['paid_amount']:,.2f} of ₹{row['original_amount']:,.2f} paid{': ' + vchs if vchs else ''}). "
+                f"(₹{settled:,.2f} of ₹{row['original_amount']:,.2f} settled{': ' + vchs if vchs else ''}). "
                 "Delete or change that payment in Tally first.")
     return ""

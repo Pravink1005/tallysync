@@ -10,11 +10,12 @@ import { dmy } from './ReceivePaymentPage';
 
 interface Row {
   invoice_ref: string; date: string; vch_no: string; amount: number; received: number; balance: number;
-  status: string; due_date: string; receipts: { vch_no: string; date: string; amount: number; ref: string }[];
+  status: string; due_date: string; is_opening?: boolean;
+  receipts: { vch_no: string; date: string; amount: number; ref: string; type?: string; is_note?: boolean }[];
 }
 interface Statement {
-  customer: string; invoices: Row[]; advances: { vch_no: string; date: string; amount: number; ref: string }[];
-  total_invoiced: number; total_received: number; balance: number;
+  customer: string; invoices: Row[]; advances: { vch_no: string; date: string; amount: number; ref: string; type?: string }[];
+  total_invoiced: number; total_received: number; balance: number; total_notes?: number; billwise_off?: boolean;
 }
 
 const STATUS: Record<string, string> = {
@@ -48,7 +49,7 @@ export const CustomerStatementsPage: React.FC = () => {
   });
   const s = q.data;
   const receive = (ref: string) =>
-    navigate(`/receive-payment?customer=${encodeURIComponent(customer)}&invoice=${encodeURIComponent(ref)}`);
+    navigate(`/receive-payment?company=${encodeURIComponent(company)}&customer=${encodeURIComponent(customer)}&invoice=${encodeURIComponent(ref)}`);
 
   return (
     <div className="space-y-5 max-w-6xl">
@@ -80,15 +81,23 @@ export const CustomerStatementsPage: React.FC = () => {
 
       {s && (
         <>
+          {s.billwise_off && (
+            <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-amber-300" role="alert">
+              <b>Bill-wise is off for this customer in Tally.</b> Tally keeps no invoice-by-invoice details for this ledger, so the
+              invoice-wise amounts below are TallyFlow's best guess (oldest invoice first). The total is correct. To fix: in Tally, alter
+              the ledger and set <i>Maintain balances bill-by-bill</i> to Yes.
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               ['Invoiced', s.total_invoiced, 'text-text'],
-              ['Received', s.total_received, 'text-emerald-400'],
+              [s.total_notes ? 'Received (money)' : 'Received', s.total_received, 'text-emerald-400'],
               [s.balance >= 0 ? 'Still to receive' : 'Paid in advance', Math.abs(s.balance), s.balance > 0.01 ? 'text-rose-400' : 'text-emerald-400'],
             ].map(([label, v, tone]) => (
               <div key={label as string} className="bg-surface border border-border rounded-xl p-5">
                 <div className="text-sm font-semibold text-text-muted">{label}</div>
                 <div className={`text-2xl font-bold font-mono mt-1.5 ${tone}`}>{formatINR(v as number)}</div>
+                {label === 'Received (money)' && <div className="text-xs text-amber-300 mt-1">+ {formatINR(s.total_notes || 0)} credit notes (returns)</div>}
               </div>
             ))}
           </div>
@@ -103,9 +112,10 @@ export const CustomerStatementsPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span className="text-base font-bold text-text">{r.invoice_ref}</span>
                         <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${STATUS[r.status] || ''}`}>{r.status}</span>
+                        {r.is_opening && <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300">Opening balance</span>}
                       </div>
                       <div className="text-xs text-text-muted mt-1">
-                        {dmy(r.date)} · Tally Sales {r.vch_no}{r.due_date ? ` · due ${dmy(r.due_date)}` : ''}
+                        {r.date ? dmy(r.date) : 'Opening'}{r.is_opening ? ' · from the ledger in Tally' : ` · Tally Sales ${r.vch_no}`}{r.due_date ? ` · due ${dmy(r.due_date)}` : ''}
                       </div>
                     </div>
                     <div className="text-right">
@@ -120,8 +130,8 @@ export const CustomerStatementsPage: React.FC = () => {
                     <ol className="mt-3 space-y-1.5 text-sm">
                       {r.receipts.map((p, i) => (
                         <li key={p.vch_no + p.date} className="flex justify-between gap-3">
-                          <span className="text-text-muted">{i + 1}. {dmy(p.date)} · Receipt {p.vch_no}{p.ref ? ` · ${p.ref}` : ''}</span>
-                          <span className="font-mono text-emerald-400">{formatINR(p.amount)}</span>
+                          <span className="text-text-muted">{i + 1}. {dmy(p.date)} · {p.type || 'Receipt'} {p.vch_no}{p.is_note ? ' (return, not money)' : ''}{p.ref ? ` · ${p.ref}` : ''}</span>
+                          <span className={`font-mono ${p.is_note ? 'text-amber-300' : 'text-emerald-400'}`}>{formatINR(p.amount)}</span>
                         </li>
                       ))}
                     </ol>
@@ -148,7 +158,7 @@ export const CustomerStatementsPage: React.FC = () => {
               <ul className="space-y-1.5 text-sm">
                 {s.advances.map((a) => (
                   <li key={a.vch_no + a.date} className="flex justify-between gap-3">
-                    <span className="text-text-muted">{dmy(a.date)} · Receipt {a.vch_no}{a.ref ? ` · ${a.ref}` : ''}</span>
+                    <span className="text-text-muted">{a.date ? dmy(a.date) : 'Opening'} · {a.type || 'Receipt'} {a.vch_no}{a.ref ? ` · ${a.ref}` : ''}</span>
                     <span className="font-mono">{formatINR(a.amount)}</span>
                   </li>
                 ))}

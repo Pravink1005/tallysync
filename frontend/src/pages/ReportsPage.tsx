@@ -7,7 +7,7 @@ import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
 import type { MastersData } from '../types';
 
-interface PayLine { vch_no: string; date: string; amount: number; ref: string; mode: string }
+interface PayLine { vch_no: string; date: string; amount: number; ref: string; mode: string; type?: string; is_note?: boolean }
 interface BillRow {
   vendor: string; date: string; bill_ref: string; vch_type: string; vch_no: string; item: string;
   amount: number; paid: number; balance: number; status: 'SETTLED' | 'PARTIALLY_PAID' | 'UNPAID';
@@ -264,8 +264,8 @@ export const ReportsPage: React.FC = () => {
                       </td>
                       <td className="p-2.5 text-2xs">
                         {b.payments.length === 0 ? <span className="text-text-muted">-</span> : b.payments.map((p) => (
-                          <div key={p.vch_no + p.date} className="whitespace-nowrap">
-                            {dmy(p.date)} · <Money v={p.amount} />{p.mode ? ` · ${p.mode}` : ''}{p.ref ? ` · ${p.ref}` : ''}
+                          <div key={p.vch_no + p.date} className={`whitespace-nowrap ${p.is_note ? 'text-amber-300' : ''}`}>
+                            {dmy(p.date)} · {p.is_note ? `${p.type} (return) · ` : ''}<Money v={p.amount} />{p.mode ? ` · ${p.mode}` : ''}{p.ref ? ` · ${p.ref}` : ''}
                           </div>
                         ))}
                       </td>

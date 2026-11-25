@@ -99,6 +99,8 @@ def match_bills_and_payments(
                         bank_account=str(p.get("item") or "Bank Ledger"),
                         reference=p_ref_val or None,
                         narration=p_narr_val or None,
+                        voucher_type=str(p.get("type") or "Payment"),
+                        is_note=bool(p.get("is_note")),
                     )
                 )
                 if needed <= 0.001:
@@ -136,6 +138,8 @@ def match_bills_and_payments(
                     bank_account=str(p.get("item") or "Bank Ledger"),
                     reference=p_ref_val or None,
                     narration=p_narr_val or None,
+                    voucher_type=str(p.get("type") or "Payment"),
+                    is_note=bool(p.get("is_note")),
                 )
             )
             if needed <= 0.001:
@@ -182,6 +186,7 @@ def match_bills_and_payments(
                 settled_date=settled_date,
                 settlement_days=settlement_days,
                 payments=matched_payments,
+                is_opening=bool(b.get("is_opening")),
             )
         )
 
@@ -199,6 +204,8 @@ def match_bills_and_payments(
                     bank_account=str(p.get("item") or "Bank Ledger"),
                     reference=str(p.get("ref", "")) or None,
                     narration=str(p.get("narration", "")) or None,
+                    voucher_type=str(p.get("type") or "Payment"),
+                    is_note=bool(p.get("is_note")),
                 )
             )
 

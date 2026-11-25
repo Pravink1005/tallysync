@@ -51,7 +51,7 @@ def test_bills_view_paid_and_remaining_per_bill():
     assert (bills["BS-3"]["paid"], bills["BS-3"]["balance"], bills["BS-3"]["status_label"]) == (500.0, 500.0, "Partly paid")
     assert [p["vch_no"] for p in bills["BS-3"]["payments"]] == ["4", "5"]
     assert bills["BS-3"]["payments"][0] == {"vch_no": "4", "date": "2026-11-20", "amount": 400.0,
-                                            "ref": "111122223333", "mode": "UPI"}
+                                            "ref": "111122223333", "mode": "UPI", "type": "Payment", "is_note": False}
     assert bills["BS-3"]["age_days"] == 19 and bills["BS-1"]["age_days"] is None
     assert (bills["K-9"]["paid"], bills["K-9"]["balance"], bills["K-9"]["status_label"]) == (0.0, 2500.0, "Not paid")
     assert [a["vch_no"] for a in rep["advances"]] == ["3"]

@@ -30,7 +30,8 @@ const AVAILABLE_PERMISSIONS = [
   { id: 'all_suppliers', label: '🟢 All Suppliers' },
   { id: 'pending', label: '🕒 Pending (saved while Tally offline)' },
   { id: 'reports', label: '📊 Reports' },
-  { id: 'receive_payment', label: '🧾 Receive Payment (customers)' },
+  { id: 'add_invoice', label: '🧾 Add Invoice (customers)' },
+  { id: 'receive_payment', label: '💰 Receive Payment (customers)' },
   { id: 'customers', label: '👥 Customers (unpaid invoices, statements)' },
 ];
 
