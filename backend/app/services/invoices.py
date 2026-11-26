@@ -28,8 +28,38 @@ def financial_year(d: str) -> str:
     return f"{start}-{str(start + 1)[2:]}"
 
 
-def series(d: str) -> str:
-    return f"{PREFIX}/{financial_year(d)}/"
+def series(d: str, prefix: str = PREFIX) -> str:
+    return f"{prefix}/{financial_year(d)}/"
+
+
+def _prefix_key(company: str) -> str:
+    return f"invoice_prefix|{company.strip().lower()}"
+
+
+def get_prefix(db: Session, company: str) -> str:
+    row = db.get(AppSetting, _prefix_key(company))
+    try:
+        return (json.loads(row.value).get("prefix") or PREFIX) if row else PREFIX
+    except (TypeError, ValueError):
+        return PREFIX
+
+
+def clean_prefix(prefix: str) -> str:
+    p = re.sub(r"[^A-Za-z0-9-]", "", (prefix or "").strip().strip("/"))[:12]
+    if not p:
+        raise ValueError("The prefix needs letters or numbers (e.g. INV or SK).")
+    return p
+
+
+def save_prefix(db: Session, company: str, prefix: str) -> str:
+    p = clean_prefix(prefix)
+    row = db.get(AppSetting, _prefix_key(company))
+    if row is None:
+        row = AppSetting(key=_prefix_key(company), value="{}")
+        db.add(row)
+    row.value = json.dumps({"prefix": p})
+    db.commit()
+    return p
 
 
 def _key(company: str, prefix: str) -> str:
@@ -43,7 +73,7 @@ def highest(refs: Iterable[str], prefix: str) -> int:
 
 
 def next_number(db: Session, company: str, d: str, refs_in_tally: Iterable[str]) -> str:
-    prefix = series(d)
+    prefix = series(d, get_prefix(db, company))
     row = db.get(AppSetting, _key(company, prefix))
     last = int(json.loads(row.value).get("last", 0)) if row else 0
     return f"{prefix}{max(last, highest(refs_in_tally, prefix)) + 1:03d}"

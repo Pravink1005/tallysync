@@ -209,7 +209,7 @@ export type PendingStatus = 'waiting' | 'posting' | 'posted' | 'failed' | 'cance
 export interface PendingEntry {
   id: string;
   tag: string;
-  kind: 'bill' | 'payment';
+  kind: 'bill' | 'payment' | 'invoice' | 'receipt';
   company: string;
   status: PendingStatus;
   error?: string | null;

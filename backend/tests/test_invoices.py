@@ -88,6 +88,7 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
         db.commit()
     tally_gateway.clear_read_cache()
     monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    monkeypatch.setattr(tally_gateway, "is_tally_reachable", lambda: True)
     monkeypatch.setattr(tally_gateway, "fetch_open_companies", lambda: ["QA_Company_A"])
     monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: {
         "customers": ["Asha Traders"], "debtor_groups": ["Students", "Sundry Debtors"], "income_ledgers": ["Sales"],
@@ -98,9 +99,10 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
     monkeypatch.setattr(tally_service, "create_master_if_new", lambda c, kind, name, parent, billwise=False, h=None, p=None:
                         state["masters"].append((kind, name, parent, billwise)) or {"success": True})
 
-    def post(company, d, customer, no, sales, taxable, taxes, days, narration="", narration_tag="", host=None, port=None, billwise=True):
-        state["posted"].append({"date": d, "customer": customer, "no": no, "sales": sales, "taxable": taxable, "taxes": taxes, "days": days})
-        return {"success": True, "total": taxable + sum(a for _n, a in taxes)}
+    def post(company, d, customer, no, sales, taxable, taxes, days, narration="", narration_tag="", host=None, port=None, billwise=True, lines=None):
+        state["posted"].append({"date": d, "customer": customer, "no": no, "sales": sales, "taxable": taxable, "taxes": taxes,
+                                "days": days, "lines": lines})
+        return {"success": True, "total": sum(a for _n, a in lines) + sum(a for _n, a in taxes)}
     monkeypatch.setattr(tally_service, "post_sales_invoice", post)
     monkeypatch.setattr(tally_service, "find_voucher_by_tag", lambda c, d, tag, host=None, port=None:
                         {"voucher_no": "9", "type": "Sales", "date": "20261101"})
@@ -153,7 +155,7 @@ def test_new_customer_in_existing_group(client, superadmin_headers, tally):
     ({"invoice_no": "inv/2026-27/004"}, 409, "already in Tally"),
     ({"customer": "Blue Star"}, 409, "under 'Sundry Creditors'"),
     ({"sales_ledger": "Asha Traders"}, 409, "not a sales / income ledger"),
-    ({"gst_rate": 7}, 422, "5, 12, 18 or 28"),
+    ({"gst_rate": 150}, 422, "less than or equal to 100"),
     ({"amount": 0}, 422, ""),
 ])
 def test_refusals(client, superadmin_headers, tally, change, code, text):

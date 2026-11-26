@@ -116,8 +116,8 @@ export const PendingPage: React.FC = () => {
               <th className="text-left px-3 py-2">#</th>
               <th className="text-left px-3 py-2">Type</th>
               <th className="text-left px-3 py-2">Company</th>
-              <th className="text-left px-3 py-2">Supplier</th>
-              <th className="text-left px-3 py-2">Bill no.</th>
+              <th className="text-left px-3 py-2">Supplier / customer</th>
+              <th className="text-left px-3 py-2">Bill / invoice no.</th>
               <th className="text-left px-3 py-2">Date</th>
               <th className="text-right px-3 py-2">Amount</th>
               <th className="text-left px-3 py-2">Saved by</th>
@@ -144,7 +144,7 @@ export const PendingPage: React.FC = () => {
                 <tr key={e.id} className="border-t border-border align-top">
                   <td className="px-3 py-2 text-text-muted">{i + 1}</td>
                   <td className="px-3 py-2 font-semibold">
-                    {e.kind === 'bill' ? 'Bill' : `Payment (${e.payment_mode})`}
+                    {e.kind === 'bill' ? 'Bill' : e.kind === 'invoice' ? 'Invoice' : e.kind === 'receipt' ? `Receipt (${e.payment_mode})` : `Payment (${e.payment_mode})`}
                     <div className="font-mono text-3xs text-text-muted">{e.tag}</div>
                   </td>
                   <td className="px-3 py-2">{e.company}</td>
@@ -187,7 +187,7 @@ export const PendingPage: React.FC = () => {
                         >
                           Post
                         </button>
-                        <button
+                        {(e.kind === 'bill' || e.kind === 'payment') && <button
                           type="button"
                           onClick={() => setEditing(e)}
                           className="p-1.5 rounded text-text-muted hover:text-text hover:bg-surface-raised"
@@ -195,7 +195,7 @@ export const PendingPage: React.FC = () => {
                           aria-label="Edit"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           onClick={() => {

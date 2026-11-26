@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Hourglass, Search } from 'lucide-react';
+import { Download, Hourglass, Search, WifiOff } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { downloadError, downloadFile, SORTS } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy, type OpenInvoice } from './ReceivePaymentPage';
@@ -16,10 +18,20 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [due, setDue] = useState<Due>('');
+  const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
+  const [busy, setBusy] = useState(false);
+  const { error } = useToast();
+  const params = { company, search: search || undefined, due: due || undefined, sort };
+  const exportExcel = async () => {
+    setBusy(true);
+    try { await downloadFile('/customers/unpaid', { ...params, format: 'xlsx' }, 'Unpaid_invoices.xlsx'); }
+    catch (e) { error('Download failed', await downloadError(e, 'Could not make the Excel file.')); }
+    finally { setBusy(false); }
+  };
 
-  const q = useQuery<{ items: OpenInvoice[]; count: number; total: number; late_total: number; late_count: number }>({
-    queryKey: ['unpaid-invoices', company, 'list', search, due],
-    queryFn: async () => (await api.get('/customers/unpaid', { params: { company, search: search || undefined, due: due || undefined } })).data,
+  const q = useQuery<{ items: OpenInvoice[]; count: number; total: number; late_total: number; late_count: number; as_of?: string | null }>({
+    queryKey: ['unpaid-invoices', company, 'list', search, due, sort],
+    queryFn: async () => (await api.get('/customers/unpaid', { params })).data,
     enabled: !!company,
     retry: false,
   });
@@ -53,7 +65,21 @@ export const UnpaidInvoicesPage: React.FC = () => {
             </button>
           ))}
         </div>
+        <select value={sort} aria-label="Sort" onChange={(e) => { setSort(e.target.value); try { localStorage.setItem('tf_unpaid_invoices_sort', e.target.value); } catch { /* ok */ } }}
+          className="bg-surface border border-border rounded-lg px-3 py-2.5 text-text font-semibold focus:outline-none focus:border-primary">
+          {SORTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+        </select>
+        <button type="button" onClick={exportExcel} disabled={busy || !d || d.items.length === 0}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface text-text font-semibold hover:bg-surface-raised disabled:opacity-50">
+          <Download className="w-4 h-4" /> {busy ? 'Making...' : 'Excel'}
+        </button>
       </div>
+
+      {d?.as_of && (
+        <div className="flex items-center gap-2 text-xs text-amber-300 p-3 rounded-lg border border-amber-500/30 bg-amber-500/5">
+          <WifiOff className="w-4 h-4" /> Tally Prime is offline: this is the last copy read ({d.as_of}), plus invoices waiting in Pending.
+        </div>
+      )}
 
       {q.isFetching && !d && <div className="text-xs text-text-muted p-6 text-center">Reading Tally Prime...</div>}
       {q.isError && !d && (
@@ -93,7 +119,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                       <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
                       <td className="px-4 py-3 font-bold">{i.customer}
                         {i.billwise_off && <div className="text-2xs font-normal text-amber-300" title="Bill-wise is off for this customer in Tally">bill-wise off</div>}</td>
-                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className="text-2xs text-text-muted">{i.is_opening ? 'Opening balance' : `Tally Sales ${i.voucher_no}`}</div></td>
+                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className={`text-2xs ${i.pending ? 'text-amber-300' : 'text-text-muted'}`}>{i.pending ? 'Waiting in Pending' : i.is_opening ? 'Opening balance' : `Tally Sales ${i.voucher_no}`}</div></td>
                       <td className="px-4 py-3 text-right font-mono">{formatINR(i.original_amount)}</td>
                       <td className="px-4 py-3 text-right font-mono text-emerald-400">{i.paid_amount > 0.01 ? formatINR(i.paid_amount) : '-'}
                         {(i.payments?.filter((x) => !x.is_note).length || 0) > 1 && <div className="text-2xs text-text-muted font-sans">{i.payments!.filter((x) => !x.is_note).length} payments</div>}

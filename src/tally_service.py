@@ -1369,13 +1369,15 @@ def post_sales_invoice(
     host: str | None = None,
     port: int | None = None,
     billwise: bool = True,
+    lines: list[tuple[str, float]] | None = None,
 ) -> dict:
     """Post a Sales invoice (accounting voucher): customer debited with the total as a new bill
     (with its credit period), sales / income ledger and any GST ledgers credited.
     Format checked against a real TallyPrime."""
     clean = date_str.replace("-", "").replace("/", "")
     tally_date = clean if len(clean) == 8 and clean[:4].isdigit() else datetime.now().strftime("%Y%m%d")
-    base = Decimal(str(taxable)).quantize(Decimal("0.01"))
+    sales_lines = [(n, Decimal(str(a)).quantize(Decimal("0.01"))) for n, a in (lines or [(sales_ledger, taxable)])]
+    base = sum((a for _n, a in sales_lines), Decimal("0.00"))
     tax_lines = [(n, Decimal(str(a)).quantize(Decimal("0.01"))) for n, a in (taxes or []) if Decimal(str(a)) > 0]
     total = base + sum((a for _n, a in tax_lines), Decimal("0.00"))
     if base <= 0:
@@ -1408,7 +1410,7 @@ def post_sales_invoice(
             period = f"{int(credit_days)} Days"
             ET.SubElement(alloc, "BILLCREDITPERIOD", {"JD": str(tally_day_number(tally_date)), "P": period}).text = period
         ET.SubElement(alloc, "AMOUNT").text = format(-total, ".2f")
-    for ledger, amt in [(sales_ledger, base)] + tax_lines:
+    for ledger, amt in sales_lines + tax_lines:
         e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
         ET.SubElement(e, "LEDGERNAME").text = ledger
         ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"

@@ -56,9 +56,31 @@ def payload_of(entry: PendingEntry) -> Dict[str, Any]:
         return {}
 
 
+DATE_FIELD = {"bill": "date", "payment": "payment_date", "invoice": "invoice_date", "receipt": "receipt_date"}
+FIRST_KINDS = ("bill", "invoice")  # posted before the payments / receipts that may be set against them
+
+
 def entry_date(entry: PendingEntry) -> str:
     p = payload_of(entry)
-    return str(p.get("date") if entry.kind == "bill" else p.get("payment_date") or "")
+    return str(p.get(DATE_FIELD.get(entry.kind, "date")) or "")
+
+
+def _party(p: Dict[str, Any]) -> str:
+    return str(p.get("vendor") or p.get("customer") or "")
+
+
+def _ref(kind: str, p: Dict[str, Any]) -> str:
+    return str(p.get("invoice_no") if kind == "invoice" else p.get("invoice_ref") if kind == "receipt" else p.get("ref") or "")
+
+
+def _amount(kind: str, p: Dict[str, Any]) -> float:
+    if kind == "invoice":
+        try:
+            from backend.app.services.customer_posting import InvoiceRequest, invoice_figures
+            return float(invoice_figures(InvoiceRequest(**p))["total"])
+        except Exception:
+            return 0.0
+    return float(p.get("amount") or 0)
 
 
 def to_dict(entry: PendingEntry) -> Dict[str, Any]:
@@ -71,12 +93,12 @@ def to_dict(entry: PendingEntry) -> Dict[str, Any]:
         "status": entry.status,
         "error": entry.error,
         "attempts": entry.attempts,
-        "vendor": p.get("vendor", ""),
-        "ref": p.get("ref", ""),
+        "vendor": _party(p),
+        "ref": _ref(entry.kind, p),
         "date": entry_date(entry),
-        "amount": float(p.get("amount") or 0),
+        "amount": _amount(entry.kind, p),
         "item": p.get("item"),
-        "payment_mode": p.get("payment_mode"),
+        "payment_mode": p.get("payment_mode") or p.get("receipt_mode"),
         "payload": p,
         "tally": f"{entry.tally_host}:{entry.tally_port}",
         "created_by": entry.created_by,
@@ -88,7 +110,12 @@ def to_dict(entry: PendingEntry) -> Dict[str, Any]:
 
 
 def _summary_text(kind: str, p: Dict[str, Any]) -> str:
-    amt = float(p.get("amount") or 0)
+    amt = _amount(kind, p)
+    if kind == "invoice":
+        return f"Invoice {p.get('invoice_no') or '(number when posted)'} for Rs. {amt:,.2f} ({p.get('customer')})"
+    if kind == "receipt":
+        return (f"Receipt of Rs. {amt:,.2f} from {p.get('customer')} ({p.get('receipt_mode')}) "
+                f"[Invoice {p.get('invoice_ref') or 'On Account'}]")
     if kind == "bill":
         return f"Bill #{p.get('ref')} for Rs. {amt:,.2f} ({p.get('vendor')})"
     return f"Payment of Rs. {amt:,.2f} to {p.get('vendor')} ({p.get('payment_mode')}) [Bill #{p.get('ref') or 'On Account'}]"
@@ -102,7 +129,7 @@ def _audit(user: str, role: str, action: str, entry: PendingEntry, summary: str,
             role=role,
             action=action,
             company=entry.company,
-            target_ref=str(payload_of(entry).get("ref") or tag_of(entry)),
+            target_ref=_ref(entry.kind, payload_of(entry)) or tag_of(entry),
             old_values=old,
             new_values=new if new is not None else {**payload_of(entry), "pending_id": tag_of(entry)},
             diff_summary=summary,
@@ -144,6 +171,15 @@ def waiting_bill(db: Session, company: str, ref: str, vendor: Optional[str] = No
         if vendor and str(p.get("vendor", "")).strip().lower() != vendor.strip().lower():
             continue
         return e
+    return None
+
+
+def waiting_invoice(db: Session, company: str, invoice_no: str) -> Optional[PendingEntry]:
+    """An invoice with this number saved offline (same company) that is still waiting."""
+    no = (invoice_no or "").strip().lower()
+    for e in db.query(PendingEntry).filter(PendingEntry.kind == "invoice", PendingEntry.status.in_(OPEN_STATUSES)).all():
+        if e.company.strip().lower() == company.strip().lower() and str(payload_of(e).get("invoice_no", "")).strip().lower() == no:
+            return e
     return None
 
 
@@ -245,8 +281,28 @@ def _credit_days(db: Session, entry: PendingEntry) -> Optional[int]:
     return credit_terms.resolve(db, entry.company, p.get("vendor", ""), p.get("credit_days"))
 
 
-def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None) -> Tuple[bool, str]:
-    """Send one entry to Tally using the normal bill/payment path."""
+def _post_customer_entry(db: Session, entry: PendingEntry) -> Tuple[bool, str]:
+    """Invoices / receipts saved offline: posted with the same checks as the screens."""
+    from backend.app.services import customer_posting as cp
+    p = payload_of(entry)
+    creator = User(username=entry.created_by, role=entry.created_role)
+    try:
+        if entry.kind == "invoice":
+            r = cp.post_invoice(db, cp.InvoiceRequest(**p), creator, tag_of(entry), invoice_no=p.get("invoice_no") or "")
+        else:
+            r = cp.post_receipt(db, cp.ReceiptRequest(**p), creator, tag_of(entry))
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
+            raise
+        d = exc.detail
+        return False, d.get("message", str(d)) if isinstance(d, dict) else str(d)
+    return True, r["message"]
+
+
+def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None, db: Optional[Session] = None) -> Tuple[bool, str]:
+    """Send one entry to Tally using the normal bill / payment / invoice / receipt path."""
+    if entry.kind in ("invoice", "receipt"):
+        return _post_customer_entry(db, entry)
     p = payload_of(entry)
     tag = tag_of(entry)
     ids = p.get("attachment_ids") or []
@@ -320,7 +376,7 @@ def post_entry(db: Session, entry: PendingEntry, actor: User) -> Dict[str, Any]:
     entry.error = None
     db.commit()
     try:
-        ok, msg = _post_to_tally(entry, _credit_days(db, entry))
+        ok, msg = _post_to_tally(entry, _credit_days(db, entry), db)
     except HTTPException as exc:
         if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
             entry.status = WAITING  # attempts > 0, so the next try first checks whether Tally got it
@@ -349,22 +405,23 @@ def _mark_posted(db: Session, entry: PendingEntry, actor: User, msg: str) -> Non
     entry.posted_at = datetime.now()
     entry.posted_by = actor.username
     db.commit()
-    try:  # voucher folder: Pending_TF-... becomes <Type>_Vch-<No> now that Tally has it
-        from backend.app.models import Attachment
-        from backend.app.services import voucher_folders
-        p = payload_of(entry)
-        if entry.kind == "bill":
-            details = {"company": entry.company, "date": p.get("date"), "vendor": p.get("vendor"), "ref": p.get("ref"),
-                       "item": p.get("item"), "group": p.get("group"), "amount": float(p.get("amount") or 0)}
-        else:
-            from backend.app.routers.payments import payment_details
-            details = payment_details(p, bool(p.get("confirm_over_limit")))
-        atts = db.query(Attachment).filter(Attachment.pending_id == entry.id).all()
-        creator = User(username=entry.created_by, role=entry.created_role)
-        voucher_folders.record(db, tag=tag_of(entry), company=entry.company, kind=entry.kind, details=details,
-                               user=creator, atts=atts, posted=True, pending_id=entry.id)
-    except Exception:
-        pass  # the posting itself succeeded; the folder can be refreshed later
+    if entry.kind not in ("invoice", "receipt"):  # invoices / receipts: the posting recorded the folder
+        try:  # voucher folder: Pending_TF-... becomes <Type>_Vch-<No> now that Tally has it
+            from backend.app.models import Attachment
+            from backend.app.services import voucher_folders
+            p = payload_of(entry)
+            if entry.kind == "bill":
+                details = {"company": entry.company, "date": p.get("date"), "vendor": p.get("vendor"), "ref": p.get("ref"),
+                           "item": p.get("item"), "group": p.get("group"), "amount": float(p.get("amount") or 0)}
+            else:
+                from backend.app.routers.payments import payment_details
+                details = payment_details(p, bool(p.get("confirm_over_limit")))
+            atts = db.query(Attachment).filter(Attachment.pending_id == entry.id).all()
+            creator = User(username=entry.created_by, role=entry.created_role)
+            voucher_folders.record(db, tag=tag_of(entry), company=entry.company, kind=entry.kind, details=details,
+                                   user=creator, atts=atts, posted=True, pending_id=entry.id)
+        except Exception:
+            pass  # the posting itself succeeded; the folder can be refreshed later
     saved_at = entry.created_at.strftime("%d-%m-%Y %H:%M") if entry.created_at else "?"
     _audit(actor.username, actor.role, "OFFLINE_POSTED", entry,
            f"Posted to Tally (saved offline by {entry.created_by} at {saved_at}): "
@@ -372,8 +429,8 @@ def _mark_posted(db: Session, entry: PendingEntry, actor: User, msg: str) -> Non
 
 
 def post_order(entries: List[PendingEntry]) -> List[PendingEntry]:
-    """Bills before payments; oldest first within each."""
-    return sorted(entries, key=lambda e: (0 if e.kind == "bill" else 1, e.created_at or datetime.min, e.id))
+    """Bills and invoices before payments and receipts; oldest first within each."""
+    return sorted(entries, key=lambda e: (0 if e.kind in FIRST_KINDS else 1, e.created_at or datetime.min, e.id))
 
 
 def post_all(db: Session, actor: User, ids: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -387,6 +444,14 @@ def post_all(db: Session, actor: User, ids: Optional[List[str]] = None) -> Dict[
         entries = post_order(q.all())
         results, stopped = [], False
         for entry in entries:
+            if entry.kind == "receipt" and payload_of(entry).get("invoice_ref"):
+                inv = waiting_invoice(db, entry.company, str(payload_of(entry).get("invoice_ref")))
+                if inv is not None:
+                    entry.status = FAILED
+                    entry.error = f"Waiting for its invoice {payload_of(inv).get('invoice_no')} to be posted first."
+                    db.commit()
+                    results.append(to_dict(entry))
+                    continue
             if entry.kind == "payment":
                 # Its bill failed or is still waiting: posting the payment now would leave it unlinked.
                 bill = waiting_bill(db, entry.company, str(payload_of(entry).get("ref", "")))

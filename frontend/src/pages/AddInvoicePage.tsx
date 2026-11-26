@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, FileText, Plus, Search, X } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, Plus, Search, Trash2, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -12,7 +12,16 @@ import { dmy } from './ReceivePaymentPage';
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
   gst_rates: number[]; credit_days: { default: number; suppliers: Record<string, number> };
+  prefix?: string; offline?: boolean; as_of?: string | null;
 }
+
+/** One line of the invoice. rate: '' = no GST, a preset ('18'), or 'custom' with customRate. */
+interface Line { id: number; ledger: string; description: string; amount: string; rate: string; customRate: string }
+const MAX_LINES = 50;
+const r2 = (x: number) => Math.round(x * 100) / 100;
+let lineSeq = 1;
+const newLine = (ledger = ''): Line => ({ id: lineSeq++, ledger, description: '', amount: '', rate: '', customRate: '' });
+const lineRate = (l: Line) => (l.rate === 'custom' ? parseFloat(l.customRate) || 0 : parseFloat(l.rate) || 0);
 
 const today = () => new Date().toISOString().slice(0, 10);
 const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition';
@@ -46,14 +55,12 @@ export const AddInvoicePage: React.FC = () => {
   const [ownNo, setOwnNo] = useState(false);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [creditDays, setCreditDays] = useState('');
-  const [ledger, setLedger] = useState('');
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [gstOn, setGstOn] = useState(false);
-  const [rate, setRate] = useState(18);
+  const [lines, setLines] = useState<Line[]>(() => [newLine()]);
   const [kind, setKind] = useState<'intra' | 'inter'>('intra');
   const [tried, setTried] = useState(false);
-  const [done, setDone] = useState<null | { no: string; customer: string; total: number; vch: string | null; created: string[] }>(null);
+  const [done, setDone] = useState<null | { no: string; customer: string; total: number; vch: string | null; created: string[]; queued: boolean }>(null);
+  const setLine = (id: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const lastLedger = () => remembered(`tf_invoice_ledger|${company}`) || s?.income_ledgers[0] || 'Sales';
 
   const setup = useQuery<Setup>({
     queryKey: ['invoice-setup', company, date],
@@ -64,7 +71,7 @@ export const AddInvoicePage: React.FC = () => {
   const s = setup.data;
   useEffect(() => {
     if (!s) return;
-    if (!ledger) setLedger(remembered(`tf_invoice_ledger|${company}`) || s.income_ledgers[0] || 'Sales');
+    setLines((ls) => ls.map((l) => (l.ledger ? l : { ...l, ledger: remembered(`tf_invoice_ledger|${company}`) || s.income_ledgers[0] || 'Sales' })));
     if (!group) setGroup(remembered(`tf_invoice_group|${company}`) || 'Sundry Debtors');
   }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -83,41 +90,57 @@ export const AddInvoicePage: React.FC = () => {
     return `${String(x.getDate()).padStart(2, '0')}-${String(x.getMonth() + 1).padStart(2, '0')}-${x.getFullYear()}`;
   })();
   const finalGroup = group === '__new__' ? newGroup.trim() : group;
-  const ledgerIsNew = !!ledger.trim() && !!s && !s.income_ledgers.some((l) => norm(l) === norm(ledger));
+  const ledgerIsNew = (name: string) => !!name.trim() && !!s && !s.income_ledgers.some((l) => norm(l) === norm(name));
 
-  const taxable = Math.round((parseFloat(amount) || 0) * 100) / 100;
-  const taxes = gstOn
-    ? kind === 'inter' ? [['IGST', Math.round(taxable * rate) / 100]] as [string, number][]
-      : [['CGST', Math.round(taxable * rate / 2) / 100], ['SGST', Math.round(taxable * rate / 2) / 100]] as [string, number][]
-    : [];
-  const total = Math.round((taxable + taxes.reduce((a, [, v]) => a + v, 0)) * 100) / 100;
+  // Same sums as the server: GST per line (half each for CGST / SGST), added up per tax.
+  const figures = lines.map((l) => {
+    const base = r2(parseFloat(l.amount) || 0);
+    const rate = lineRate(l);
+    const gst = rate > 0 ? (kind === 'inter' ? r2(base * rate / 100) : 2 * r2(base * rate / 200)) : 0;
+    return { base, rate, gst };
+  });
+  const anyGst = figures.some((f) => f.rate > 0);
+  const taxable = r2(figures.reduce((a, f) => a + f.base, 0));
+  const taxes: [string, number][] = !anyGst ? [] : kind === 'inter'
+    ? [['IGST', r2(figures.reduce((a, f) => a + (f.rate > 0 ? r2(f.base * f.rate / 100) : 0), 0))]]
+    : (() => { const h = r2(figures.reduce((a, f) => a + (f.rate > 0 ? r2(f.base * f.rate / 200) : 0), 0)); return [['CGST', h], ['SGST', h]] as [string, number][]; })();
+  const total = r2(taxable + taxes.reduce((a, [, v]) => a + v, 0));
 
   const problems = useMemo(() => {
     const p: string[] = [];
     if (!customer.trim()) p.push('Enter the customer.');
     if (isNew && !finalGroup) p.push('Choose a group for the new customer.');
     if (ownNo && !invoiceNo.trim()) p.push('Type the invoice number, or use the automatic one.');
-    if (!ledger.trim()) p.push('Choose the sales / income ledger.');
-    if (taxable <= 0) p.push('Enter the amount.');
+    lines.forEach((l, i) => {
+      const n = lines.length > 1 ? ` (line ${i + 1})` : '';
+      if (!l.ledger.trim()) p.push(`Choose the sales / income ledger${n}.`);
+      if (!((parseFloat(l.amount) || 0) > 0)) p.push(`Enter the amount${n}.`);
+      if (l.rate === 'custom') {
+        const r = parseFloat(l.customRate);
+        if (!(r > 0 && r <= 100)) p.push(`Type a GST rate between 0 and 100 %${n}.`);
+      }
+    });
     return p;
-  }, [customer, isNew, finalGroup, ownNo, invoiceNo, ledger, taxable]);
+  }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines]);
 
   const save = useMutation({
     mutationFn: async () => (await api.post('/customers/invoices', {
       company, customer: existing || customer, customer_group: finalGroup || 'Sundry Debtors',
-      invoice_no: ownNo ? invoiceNo.trim() : '', invoice_date: date, sales_ledger: ledger.trim(),
-      description: description.trim(), amount: taxable, gst_rate: gstOn ? rate : 0, gst_kind: kind,
+      invoice_no: ownNo ? invoiceNo.trim() : '', invoice_date: date, gst_kind: kind,
+      lines: lines.map((l) => ({ ledger: l.ledger.trim(), description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
       credit_days: creditDays.trim() === '' ? null : days,
     })).data,
     onSuccess: (r) => {
-      remember(`tf_invoice_ledger|${company}`, ledger.trim());
+      remember(`tf_invoice_ledger|${company}`, lines[0].ledger.trim());
       if (isNew && finalGroup) remember(`tf_invoice_group|${company}`, finalGroup);
-      setDone({ no: r.invoice_no, customer: r.customer, total: r.total, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null, created: r.created || [] });
-      success('Invoice saved', r.message);
+      setDone({ no: r.invoice_no, customer: r.customer, total: r.total, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null,
+        created: r.created || [], queued: !!r.queued });
+      success(r.queued ? 'Invoice saved in Pending' : 'Invoice saved', r.message);
       qc.invalidateQueries({ queryKey: ['invoice-setup'] });
       qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       qc.invalidateQueries({ queryKey: ['masters', company] });
-      setCustomer(''); setInvoiceNo(''); setOwnNo(false); setCreditDays(''); setDescription(''); setAmount(''); setTried(false); setNewGroup('');
+      qc.invalidateQueries({ queryKey: ['pending'] });
+      setCustomer(''); setInvoiceNo(''); setOwnNo(false); setCreditDays(''); setLines([newLine(lines[0].ledger.trim())]); setTried(false); setNewGroup('');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
   });
@@ -134,21 +157,34 @@ export const AddInvoicePage: React.FC = () => {
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><FileText className="w-6 h-6 text-primary" /> Add Invoice</h2>
           <p className="text-sm text-text-muted mt-1">A sales invoice to a customer, saved in Tally. New customers are created for you.</p>
         </div>
-        <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLedger(''); setGroup(''); setCustomer(''); }}
+        <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           {companies.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </div>
 
+      {s?.offline && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
+          <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
+          <div><b className="text-text">Tally Prime is offline.</b> <span className="text-text-muted">
+            You can still save invoices: they wait in Pending and are posted when Tally is back.
+            Customers and ledgers are from the last copy read ({s.as_of}).</span></div>
+        </div>
+      )}
+
       {done && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4" role="status">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-4 ${done.queued ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} role="status">
+          {done.queued ? <Clock className="w-5 h-5 text-amber-400 shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
           <div className="flex-1 min-w-[240px] text-sm">
-            <div className="font-bold text-text">Invoice {done.no} for {formatINR(done.total)} saved to {done.customer}.</div>
+            <div className="font-bold text-text">
+              {done.queued ? `Invoice ${done.no} for ${formatINR(done.total)} (${done.customer}) is saved and waiting for Tally.`
+                : `Invoice ${done.no} for ${formatINR(done.total)} saved to ${done.customer}.`}
+            </div>
             <div className="text-text-muted mt-0.5">
-              Tally Vch No.: <b className="font-mono text-text">{done.vch || 'not read yet'}</b>
-              {done.created.length > 0 && <> · Created in Tally: {done.created.join(', ')}</>}
+              {done.queued ? <>It is in <button type="button" onClick={() => navigate('/pending')} className="text-primary font-semibold hover:underline">Pending</button> and will be posted when Tally Prime is back.</>
+                : <>Tally Vch No.: <b className="font-mono text-text">{done.vch || 'not read yet'}</b>
+                  {done.created.length > 0 && <> · Created in Tally: {done.created.join(', ')}</>}</>}
             </div>
           </div>
           {hasPermission('receive_payment') && (
@@ -241,47 +277,67 @@ export const AddInvoicePage: React.FC = () => {
           </Step>
 
           {/* 3. What was sold */}
-          <Step n={3} title="What was sold">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className={lbl} htmlFor="inv-ledger">Sales / income ledger</label>
-                <input id="inv-ledger" list="inv-ledgers" value={ledger} onChange={(e) => setLedger(e.target.value)} className={input} autoComplete="off" />
-                <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
-                {ledgerIsNew && <p className="text-xs text-primary mt-1">New ledger: created under Sales Accounts.</p>}
-              </div>
-              <div>
-                <label className={lbl} htmlFor="inv-desc">Description (optional)</label>
-                <input id="inv-desc" value={description} onChange={(e) => setDescription(e.target.value)} className={input} placeholder="e.g. Course fee, November" />
-              </div>
-              <div>
-                <label className={lbl} htmlFor="inv-amount">Amount (₹){gstOn ? ' before GST' : ''}</label>
-                <input id="inv-amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                  className={`${input} font-mono text-lg font-bold`} placeholder="0.00" />
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-lg bg-surface-raised p-3">
-              <label className="flex items-center gap-2.5 text-sm font-semibold text-text cursor-pointer">
-                <input type="checkbox" checked={gstOn} onChange={(e) => setGstOn(e.target.checked)} className="w-4 h-4" />
-                Add GST
-              </label>
-              {gstOn && (
-                <div className="mt-3 space-y-3">
-                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="GST rate">
-                    {(s?.gst_rates || [5, 12, 18, 28]).map((r) => (
-                      <button key={r} type="button" role="radio" aria-checked={rate === r} onClick={() => setRate(r)}
-                        className={`px-4 py-2 rounded-lg border text-sm font-semibold ${rate === r ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>{r}%</button>
-                    ))}
+          <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
+            <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
+            <div className="space-y-3">
+              {lines.map((l, i) => (
+                <div key={l.id} className="rounded-lg border border-border p-3" data-testid="invoice-line">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-text-muted">Line {i + 1}</span>
+                    {lines.length > 1 && (
+                      <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`}
+                        className="text-text-muted hover:text-rose-400"><Trash2 className="w-4 h-4" /></button>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Customer state">
-                    {([['intra', 'Same state (CGST + SGST)'], ['inter', 'Other state (IGST)']] as const).map(([k, t]) => (
-                      <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                        className={`px-3 py-2 rounded-lg border text-sm font-semibold ${kind === k ? 'bg-primary/10 text-primary border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>
-                    ))}
+                  <div className="grid gap-3 sm:grid-cols-[1.3fr_1.3fr_1fr_1fr]">
+                    <div>
+                      <label className={lbl} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
+                      <input id={`inv-ledger-${l.id}`} list="inv-ledgers" value={l.ledger} onChange={(e) => setLine(l.id, { ledger: e.target.value })} className={input} autoComplete="off" />
+                      {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under Sales Accounts.</p>}
+                    </div>
+                    <div>
+                      <label className={lbl} htmlFor={`inv-desc-${l.id}`}>Description (optional)</label>
+                      <input id={`inv-desc-${l.id}`} value={l.description} onChange={(e) => setLine(l.id, { description: e.target.value })} className={input} placeholder="e.g. Course fee, November" />
+                    </div>
+                    <div>
+                      <label className={lbl} htmlFor={`inv-amount-${l.id}`}>Amount (₹){figures[i].rate > 0 ? ' before GST' : ''}</label>
+                      <input id={`inv-amount-${l.id}`} type="number" min="0.01" step="0.01" value={l.amount} onChange={(e) => setLine(l.id, { amount: e.target.value })}
+                        className={`${input} font-mono font-bold`} placeholder="0.00" />
+                    </div>
+                    <div>
+                      <label className={lbl} htmlFor={`inv-gst-${l.id}`}>GST</label>
+                      <select id={`inv-gst-${l.id}`} value={l.rate} onChange={(e) => setLine(l.id, { rate: e.target.value })} className={input}>
+                        <option value="">No GST</option>
+                        {(s?.gst_rates || [5, 12, 18, 28]).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
+                        <option value="custom">Custom rate...</option>
+                      </select>
+                      {l.rate === 'custom' && (
+                        <input aria-label={`Custom GST rate line ${i + 1}`} type="number" min="0.01" max="100" step="0.01" value={l.customRate}
+                          onChange={(e) => setLine(l.id, { customRate: e.target.value })} placeholder="e.g. 3 or 0.25" className={`${input} font-mono mt-2`} />
+                      )}
+                    </div>
                   </div>
+                  {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-2">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · Line total {formatINR(r2(figures[i].base + figures[i].gst))}</p>}
                 </div>
-              )}
+              ))}
             </div>
+            {lines.length < MAX_LINES && (
+              <button type="button" onClick={() => setLines((ls) => [...ls, newLine(ls[ls.length - 1]?.ledger || lastLedger())])}
+                className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+                <Plus className="w-4 h-4" /> Add another line
+              </button>
+            )}
+            {anyGst && (
+              <div className="mt-4 rounded-lg bg-surface-raised p-3">
+                <div className="text-xs font-semibold text-text-muted mb-2">Customer is in</div>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Customer state">
+                  {([['intra', 'Same state (CGST + SGST)'], ['inter', 'Other state (IGST)']] as const).map(([k, t]) => (
+                    <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+                      className={`px-3 py-2 rounded-lg border text-sm font-semibold ${kind === k ? 'bg-primary/10 text-primary border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>
+                  ))}
+                </div>
+              </div>
+            )}
           </Step>
         </div>
 
@@ -292,9 +348,10 @@ export const AddInvoicePage: React.FC = () => {
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
               <dd className="font-semibold text-right truncate">{customer.trim() || '-'}{isNew && <span className="ml-1 text-2xs text-primary font-bold">NEW</span>}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-mono">{ownNo ? invoiceNo || '-' : s?.next_invoice_no || '-'}</dd></div>
-            <div className="flex justify-between"><dt className="text-text-muted">Amount</dt><dd className="font-mono">{formatINR(taxable)}</dd></div>
+            {lines.length > 1 && <div className="flex justify-between"><dt className="text-text-muted">Lines</dt><dd>{lines.length}</dd></div>}
+            <div className="flex justify-between"><dt className="text-text-muted">Amount{anyGst ? ' before GST' : ''}</dt><dd className="font-mono">{formatINR(taxable)}</dd></div>
             {taxes.map(([n, v]) => (
-              <div key={n} className="flex justify-between"><dt className="text-text-muted">{n} {kind === 'inter' ? rate : rate / 2}%</dt><dd className="font-mono">{formatINR(v)}</dd></div>
+              <div key={n} className="flex justify-between"><dt className="text-text-muted">{n}</dt><dd className="font-mono">{formatINR(v)}</dd></div>
             ))}
             <div className="flex justify-between border-t border-border pt-2 mt-1 font-bold"><dt>Total</dt><dd className="font-mono text-primary">{formatINR(total)}</dd></div>
             <div className="flex justify-between"><dt className="text-text-muted">Due</dt><dd>{due}</dd></div>
@@ -304,7 +361,7 @@ export const AddInvoicePage: React.FC = () => {
           )}
           <button type="submit" disabled={save.isPending || !s}
             className="mt-4 w-full py-3 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-60 transition">
-            {save.isPending ? 'Saving in Tally...' : `Save invoice${total > 0 ? ` of ${formatINR(total)}` : ''}`}
+            {save.isPending ? 'Saving...' : `${s?.offline ? 'Save to Pending' : 'Save invoice'}${total > 0 ? ` of ${formatINR(total)}` : ''}`}
           </button>
         </aside>
       </form>

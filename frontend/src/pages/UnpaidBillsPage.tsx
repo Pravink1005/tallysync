@@ -17,6 +17,7 @@ import {
   Layers,
   FileText,
   Calendar,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -24,12 +25,15 @@ import api from '../services/api';
 import { PagedBillsResponse, BillItem } from '../types';
 import { formatTallyDate, formatINR, toInputDateFormat, calculateDaysElapsed } from '../utils/formatters';
 import { DateRangePicker } from '../components/Common/DateRangePicker';
+import { downloadError, downloadFile, SORTS } from '../utils/download';
 
 export const UnpaidBillsPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { selectedCompany, setSelectedCompany, hasPermission } = useAuth();
-  const { success } = useToast();
+  const { success, error: showError } = useToast();
+  const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_bills_sort') || ''; } catch { return ''; } });
+  const [exporting, setExporting] = useState(false);
 
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
@@ -67,7 +71,7 @@ export const UnpaidBillsPage: React.FC = () => {
 
   // Fetch unpaid bills (15 per page)
   const { data: billsData, isLoading } = useQuery<PagedBillsResponse>({
-    queryKey: ['unpaid_bills', filterCompany, page, searchTerm, startDate, endDate, dueFilter],
+    queryKey: ['unpaid_bills', filterCompany, page, searchTerm, startDate, endDate, dueFilter, sort],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: page.toString(),
@@ -86,6 +90,7 @@ export const UnpaidBillsPage: React.FC = () => {
         params.set('end_date', endDate);
       }
       if (dueFilter) params.set('due', dueFilter);
+      if (sort) params.set('sort', sort);
       const res = await api.get<PagedBillsResponse>(`/bills/unpaid?${params.toString()}`);
       return res.data;
     },
@@ -250,6 +255,27 @@ export const UnpaidBillsPage: React.FC = () => {
             setPage(1);
           }}
         />
+
+        <select value={sort} aria-label="Sort"
+          onChange={(e) => { setSort(e.target.value); setPage(1); try { localStorage.setItem('tf_unpaid_bills_sort', e.target.value); } catch { /* ok */ } }}
+          className="bg-surface-raised border border-border rounded-lg px-3 py-1.5 text-xs text-text font-bold focus:outline-none focus:border-primary cursor-pointer">
+          <option value="">Sort: as in Tally</option>
+          {SORTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+        </select>
+        <button type="button" disabled={exporting || !billsData?.items?.length}
+          onClick={async () => {
+            setExporting(true);
+            try {
+              await downloadFile('/bills/unpaid', {
+                company: filterCompany !== 'ALL' ? filterCompany : undefined, search: searchTerm.trim() || undefined,
+                start_date: startDate || undefined, end_date: endDate || undefined, due: dueFilter || undefined, sort: sort || undefined, format: 'xlsx',
+              }, 'Unpaid_bills.xlsx');
+            } catch (e) { showError('Download failed', await downloadError(e, 'Could not make the Excel file.')); }
+            finally { setExporting(false); }
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface-raised text-xs text-text font-bold hover:bg-surface disabled:opacity-50">
+          <Download className="w-3.5 h-3.5" /> {exporting ? 'Making...' : 'Excel'}
+        </button>
 
         {/* Company Filter Selector */}
         <div className="flex items-center gap-2">

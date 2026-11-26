@@ -138,6 +138,7 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
         db.query(AppSetting).filter(AppSetting.key == "receipt_rules").delete()
         db.commit()
     monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    monkeypatch.setattr(tally_gateway, "is_tally_reachable", lambda: True)
     monkeypatch.setattr(tally_gateway, "fetch_open_companies", lambda: ["QA_Company_A"])
     monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: {
         "customers": ["Asha Traders"], "vendors": [], "cash": ["Cash"],

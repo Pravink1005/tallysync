@@ -81,7 +81,7 @@ def _get_bill_timestamps() -> dict:
     return ts_map
 
 
-@router.get("/unpaid", response_model=PagedBillsResponse)
+@router.get("/unpaid", response_model=None)
 def get_unpaid_bills(
     company: Optional[str] = Query(None, description="Filter by company, or omit for all assigned companies"),
     search: Optional[str] = Query(None, description="Search by supplier name, bill ref, or item"),
@@ -90,6 +90,8 @@ def get_unpaid_bills(
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=2000, description="Items per page"),
     due: Optional[str] = Query(None, pattern="^(late|week)?$", description="late: past the due date; week: due in the next 7 days"),
+    sort: Optional[str] = Query(None, pattern="^(date_new|date_old|due|amount_high|amount_low|name)$"),
+    format: str = Query("json", pattern="^(json|xlsx)$", description="xlsx: download every matching bill"),
     current_user: User = Depends(require_permission("unpaid_bills")),
     db: Session = Depends(get_db),
 ) -> PagedBillsResponse:
@@ -172,6 +174,30 @@ def get_unpaid_bills(
     unpaid_bills.add_due(all_unpaid, lambda c: terms_cache.setdefault(c, credit_terms.get_terms(db, c)))
     if due:
         all_unpaid = unpaid_bills.due_filter(all_unpaid, due)
+
+    if sort:
+        nd = lambda b: _normalize_date_for_filter(b.get("date"))  # noqa: E731
+        amt = lambda b: float(b.get("amount") or 0)  # noqa: E731
+        keys = {"date_new": (nd, True), "date_old": (nd, False), "due": (lambda b: str(b.get("due_date") or "9999"), False),
+                "amount_high": (amt, True), "amount_low": (amt, False),
+                "name": (lambda b: (str(b.get("vendor") or "").lower(), nd(b)), False)}
+        key, rev = keys[sort]
+        all_unpaid = sorted(all_unpaid, key=key, reverse=rev)
+    if format == "xlsx":
+        from datetime import date as _d
+        from fastapi.responses import Response
+        from backend.app.services import excel_export as xl
+        rows = [[xl.dmy(_normalize_date_for_filter(b.get("date"))), b.get("company", ""), b.get("vendor", ""), b.get("ref", ""),
+                 "Opening balance" if b.get("is_opening") else ("Not in Tally yet" if b.get("pending") else f"Journal {b.get('voucher_no') or ''}"),
+                 b.get("item") or "", float(b.get("original_amount") or b.get("amount") or 0), float(b.get("amount") or 0),
+                 xl.dmy(b.get("due_date") or ""), b.get("overdue_days") or ""] for b in all_unpaid]
+        rows.append(["Total", "", "", "", "", "", "", round(sum(float(b.get("amount") or 0) for b in all_unpaid), 2)])
+        title = f"Unpaid bills - {company if specific_company else 'all companies'}"
+        body = xl.workbook([title, f"As of {_d.today():%d-%m-%Y}" + (f" (Tally offline: copy of {as_of})" if as_of else "")],
+                           [("Unpaid bills", ["Bill date", "Company", "Supplier", "Bill no", "Tally Vch", "Item", "Bill amount",
+                                              "Still to pay", "Due date", "Days late"], rows, [7, 8], [12, 18, 28, 16, 16, 22, 14, 14, 12, 10])])
+        return Response(body, media_type=xl.XLSX, headers={"Content-Disposition":
+                        f'attachment; filename="{xl.safe_name("Unpaid_bills_" + (company if specific_company else "All"))}.xlsx"'})
 
     total_amount = sum(float(b.get("amount", 0.0)) for b in all_unpaid)
     total_count = len(all_unpaid)

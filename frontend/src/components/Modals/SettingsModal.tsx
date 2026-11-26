@@ -97,7 +97,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     staleTime: 0,
   });
 
+  const prefix = useQuery<{ prefix: string; example: string }>({
+    queryKey: ['invoice-prefix', selectedCompany],
+    queryFn: async () => (await api.get('/settings/invoice-prefix', { params: { company: selectedCompany } })).data,
+    enabled: isOpen && admin && section === 'rules' && !!selectedCompany,
+    staleTime: 0,
+  });
+  const [pfxDraft, setPfxDraft] = useState<string | null>(null);
+  const [pfxSaving, setPfxSaving] = useState(false);
+  useEffect(() => setPfxDraft(null), [selectedCompany]);
+
   if (!isOpen) return null;
+
+  const savePrefix = async () => {
+    setPfxSaving(true);
+    try {
+      const r = (await api.put('/settings/invoice-prefix', { company: selectedCompany, prefix: pfxDraft ?? '' })).data;
+      await prefix.refetch();
+      setPfxDraft(null);
+      success('Saved', `New invoices of ${selectedCompany} will be numbered like ${r.example}.`);
+    } catch {
+      // message shown by the api layer
+    } finally {
+      setPfxSaving(false);
+    }
+  };
 
   const saveWriteOff = async () => {
     const v = parseFloat(woDraft ?? '');
@@ -285,6 +309,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       {woDraft !== null && <ActionButton disabled={woSaving} onClick={saveWriteOff}>{woSaving ? 'Saving...' : 'Save'}</ActionButton>}
                     </li>
                   </ul>
+                </Card>
+                <Card title={`Invoice numbers${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}>
+                  {!selectedCompany ? 'Choose a company first.' : (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>Prefix</span>
+                        <input aria-label="Invoice prefix" maxLength={12} value={pfxDraft ?? prefix.data?.prefix ?? ''}
+                          onChange={(e) => setPfxDraft(e.target.value.replace(/[^A-Za-z0-9-]/g, '').slice(0, 12))} placeholder="INV"
+                          className="w-28 bg-background border border-border rounded px-2 py-1 text-xs font-mono text-text focus:outline-none focus:border-primary" />
+                        {pfxDraft !== null && pfxDraft !== prefix.data?.prefix && (
+                          <ActionButton disabled={pfxSaving || !pfxDraft} onClick={savePrefix}>{pfxSaving ? 'Saving...' : 'Save'}</ActionButton>
+                        )}
+                      </div>
+                      <div>Next invoices look like <b className="font-mono text-text">
+                        {pfxDraft ? (prefix.data?.example || '').replace(/^[^/]*/, pfxDraft) : prefix.data?.example || '...'}</b>
+                        {' '}(the year and number are added for you; you can still type your own number on Add Invoice).</div>
+                    </div>
+                  )}
                 </Card>
               </>
             )}

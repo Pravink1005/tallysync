@@ -142,3 +142,46 @@ def put_receipt_rules(req: ReceiptRules, current_user: User = Depends(require_ad
     """Change the write-off limit (administrators; in the audit log). The cash limit is the law (s.269ST)."""
     from backend.app.services import receipts
     return receipts.save_rules(db, req.writeoff_limit, current_user)
+
+
+
+class InvoicePrefix(BaseModel):
+    company: str
+    prefix: str = Field(..., min_length=1, max_length=12, description="e.g. INV or SK: numbers become SK/2026-27/001")
+
+
+@router.get("/invoice-prefix")
+def get_invoice_prefix(company: str, current_user: User = Depends(get_current_active_user),
+                       db: Session = Depends(get_db)) -> Dict[str, Any]:
+    from backend.app.deps import verify_company_scope
+    from backend.app.services import invoices
+    verify_company_scope(company, current_user)
+    p = invoices.get_prefix(db, company)
+    return {"company": company, "prefix": p, "example": f"{invoices.series(_today(), p)}001"}
+
+
+@router.put("/invoice-prefix")
+def put_invoice_prefix(req: InvoicePrefix, current_user: User = Depends(require_admin),
+                       db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Change the invoice number prefix of a company (administrators; in the audit log)."""
+    from backend.app.deps import verify_company_scope
+    from backend.app.services import invoices
+    from src.audit_service import log_activity
+    verify_company_scope(req.company, current_user)
+    old = invoices.get_prefix(db, req.company)
+    try:
+        p = invoices.save_prefix(db, req.company, req.prefix)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    try:
+        log_activity(username=current_user.username, role=current_user.role, action="INVOICE_PREFIX_CHANGED",
+                     company=req.company, target_ref="invoice numbers", old_values={"prefix": old}, new_values={"prefix": p},
+                     diff_summary=f"Invoice number prefix {old} -> {p}", status="SUCCESS")
+    except Exception:
+        pass
+    return {"company": req.company, "prefix": p, "example": f"{invoices.series(_today(), p)}001"}
+
+
+def _today() -> str:
+    from datetime import date
+    return date.today().isoformat()

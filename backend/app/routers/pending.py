@@ -16,7 +16,7 @@ from backend.app.services import pending_queue
 
 router = APIRouter(prefix="/api/pending", tags=["Saved while Tally offline"])
 
-_PERMISSION = {"bill": "add_bill", "payment": "pay_bill"}
+_PERMISSION = {"bill": "add_bill", "payment": "pay_bill", "invoice": "add_invoice", "receipt": "receive_payment"}
 
 
 class PostRequest(BaseModel):
@@ -82,6 +82,9 @@ def edit_entry(
     """Change a waiting (or failed) entry before it is posted. Same checks as Add Bill / Pay Bill."""
     entry = pending_queue.get_visible(db, current_user, entry_id)
     _check_permission(entry, current_user)
+    if entry.kind in ("invoice", "receipt"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=f"A saved {entry.kind} cannot be edited here. Delete it and enter it again.")
     model = BillCreateRequest if entry.kind == "bill" else PaymentRequest
     try:
         clean = model(**{**payload, "company": entry.company}).model_dump()

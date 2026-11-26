@@ -70,6 +70,14 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.0.16
+* **Invoices and receipts while Tally is offline.** Add Invoice and Receive Payment now work like Add Bill / Pay Bill: when Tally is closed they are saved in **Pending** (the invoice number is reserved at once) and posted when Tally is back, invoices before the receipts against them. Unpaid Invoices shows them as *Waiting in Pending*.
+* **Several lines in one invoice.** Add as many lines as you need (up to 50), each with its own sales / income ledger, description, amount and GST.
+* **Any GST rate.** Each line has *No GST*, 5 / 12 / 18 / 28 %, or **Custom rate** (e.g. 3 % or 0.25 %).
+* **Your own invoice prefix.** **Settings ⚙️ → Rules → Invoice numbers**: e.g. *SK* gives *SK/2026-27/001*. Set per company.
+* **Customer Statement for all customers.** Choose *All customers* to see what each customer was invoiced, paid and still owes (click one for the details).
+* **Sort and Excel.** Unpaid Invoices and Unpaid Bills can be sorted by date, due date, amount or name and downloaded to Excel; Customer Statements download to Excel (one customer, or all customers with every invoice and receipt).
+
 ### v2.0.15
 * **Add Invoice (F8).** Make a sales invoice in TallyFlow; it is saved in Tally as a **Sales** voucher with its due date, and is ready at once in **Receive Payment** (button *Receive payment now*).
   * **New customers are created for you:** type a new name and choose the group (Sundry Debtors, your own group inside it, or a new group). The customer is created in Tally with bill-wise on. Existing customers and groups are never changed.
@@ -86,11 +94,6 @@ flowchart TD
 * **New Receive Payment design.** Three clear steps: **Who paid?** (search with how much each customer owes), **For which invoice?** (each invoice with received so far, what is left and *Due / Late*) and **How much and how?**. Errors show only when you press Save.
 * **Part payments made easy.** A ₹15,000 invoice paid as 5,000 + 5,000 + 5,000: after each receipt the customer and invoice stay chosen and the amount left is filled in; **Already received** lists every earlier payment of the invoice.
 * **New Customer Statement and Unpaid Invoices design:** each invoice as a card with a progress bar and every payment received against it.
-
-### v2.0.13 (required update)
-* **Customers (debtors):** a **Suppliers | Customers** switch; **Receive Payment** (F6), **Unpaid Invoices**, **Customer Statements**. Money received is saved in Tally as a **Receipt** against the sales invoice, with TDS, a small write-off, and the ₹2,00,000 cash rule (s.269ST). See [Customers](#-customers-money-to-collect).
-* **Important fix:** Edit / Delete of a bill could remove a payment or receipt with the same number and date (Tally ignores the voucher type). TallyFlow now deletes only by Tally's unique voucher id.
-* **Dashboard removed;** Unpaid Bills shows *Due / Late* and has a **Late** filter.
 
 Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 
@@ -338,10 +341,10 @@ Switch to **Customers** at the top left (**Suppliers | Customers**). Make sales 
 
 | Screen | What it does | Permission |
 | :--- | :--- | :--- |
-| **Add Invoice** (**F8**) | Make a sales invoice: customer (a new name is created in Tally, in the group you choose), automatic or own invoice number, sales / income ledger, amount, optional GST (CGST + SGST or IGST), credit days. Saved in Tally as a **Sales** voucher. | Add Invoice |
+| **Add Invoice** (**F8**) | Make a sales invoice: customer (a new name is created in Tally, in the group you choose), automatic number (prefix set in **Settings → Rules**) or your own, one or more lines (sales / income ledger, description, amount, GST: none, 5 / 12 / 18 / 28 % or a custom rate), same state (CGST + SGST) or other state (IGST), credit days. Saved in Tally as a **Sales** voucher. | Add Invoice |
 | **Receive Payment** (**F6**) | Record money received: customer → invoice (or *no invoice* = advance) → UPI / NEFT / cheque / cash, bank, UTR or cheque no., amount, optional TDS and proof. Posted to Tally as a **Receipt** set against the invoice (*Agst Ref*). | Receive Payment |
-| **Unpaid Invoices** (**Alt + 9**) | What customers still owe: amount, received, to collect, *Due* or *Late N days*; **All · Late · Due this week**; a **Receive** button on each invoice. | Customers |
-| **Customer Statements** (**Alt + 0**) | One customer: every invoice with the receipts against it (*Received / Partly received / Not received*), and receipts without an invoice. | Customers |
+| **Unpaid Invoices** (**Alt + 9**) | What customers still owe: amount, received, to collect, *Due* or *Late N days*; **All · Late · Due this week**; sort by date, due date, amount or name; **Excel** download; a **Receive** button on each invoice. | Customers |
+| **Customer Statements** (**Alt + 0**) | **All customers**: invoiced, received, credit notes, still to receive and late for each customer. One customer: every invoice with the receipts against it (*Received / Partly received / Not received*), and receipts without an invoice. **Excel** download for one or all customers. | Customers |
 
 **Rules when receiving money**
 * **Cash:** ₹2,00,000 or more from one customer in a day is **blocked** (Income Tax s.269ST; the penalty is equal to the amount). Cash already received that day in Tally counts too.
@@ -351,7 +354,7 @@ Switch to **Customers** at the top left (**Suppliers | Customers**). Make sales 
 * Only **bank ledgers that exist in Tally** are offered.
 * **Due dates:** the invoice's Credit Period in Tally if it has one, otherwise invoice date + the **customer credit days** (**Settings ⚙️ → Rules → Customer credit days**).
 * Each receipt gets a voucher folder (*Receipt_Vch-N*, with a details PDF and the proof) and an audit log entry (*Payment received (Receipt)*).
-* Receipts need Tally to be open (they are not saved offline).
+* When Tally is offline, invoices and receipts are saved in **Pending** (see [Save when Tally is offline](#-save-when-tally-is-offline)). The same checks apply (cash limit, UTR / cheque number, amounts).
 
 ---
 
@@ -418,14 +421,14 @@ New companies are added to Tally's `tally.ini` *Load* list so Tally opens them a
 TallyFlow talks to Tally Prime on your PC or office network, so **an internet outage does not stop it**. What can stop it is Tally itself being unreachable: Tally closed, the company not open, or the Tally server PC switched off or off the network. In that case you can keep working.
 
 **While Tally is offline**
-* Add Bill and Pay Bill show **"Tally Prime is offline. You can keep working."**
+* Add Bill, Pay Bill, Add Invoice and Receive Payment show that Tally is offline; you can keep working.
 * Company, supplier and ledger lists come from the last time TallyFlow read them from this Tally, with the time shown (e.g. *as of 09:45 today*). TallyFlow saves these every time it reads them while Tally is online.
-* Press **Save** as usual. The bill or payment is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **Unpaid Bills** and in Pay Bill's bill list as **Not in Tally yet**, so you can pay them straight away.
-* The **Pending** tab (**Alt + 6**) shows a count of waiting entries. There you can **Edit** or **Delete** an entry before it is posted.
+* Press **Save** as usual. The bill, payment, invoice or receipt is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **Unpaid Bills** and in Pay Bill's bill list as **Not in Tally yet**; invoices appear in **Unpaid Invoices** and Receive Payment as **Waiting in Pending** (with their number already given), so you can pay or receive against them straight away.
+* The **Pending** tab (**Alt + 6**) shows a count of waiting entries. There you can **Edit** (bills and payments) or **Delete** an entry before it is posted. A waiting invoice or receipt is changed by deleting it and entering it again.
 
 **When Tally is back**
 * A banner appears: **"Tally Prime is back. N entries saved while it was offline are waiting."** Choose **Post all to Tally**, **Review first** (opens Pending), or **Later**. TallyFlow never posts on its own without you choosing.
-* Entries are posted **bills first, then payments, oldest first**, so a payment made against a bill you saved offline always finds its bill in Tally.
+* Entries are posted **bills and invoices first, then payments and receipts, oldest first**, so a payment or receipt made against something you saved offline always finds it in Tally. A new customer typed on an offline invoice is created in Tally when the invoice is posted.
 * If Tally rejects an entry (for example a date outside the financial year, or the same bill was entered in Tally meanwhile), it is marked **Needs attention** with the reason. Fix it with **Edit** and post again. A payment whose bill failed waits for that bill.
 * If Tally goes offline again in the middle, posting stops and the rest keep waiting. Nothing is lost.
 
@@ -603,7 +606,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **305 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **317 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).

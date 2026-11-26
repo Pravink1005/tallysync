@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, HandCoins, Search, X } from 'lucide-react';
+import { CheckCircle2, Clock, HandCoins, Search, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
@@ -22,7 +22,7 @@ export interface OpenInvoice {
   company: string; customer: string; ref: string; date: string; amount: number; original_amount: number;
   paid_amount: number; voucher_no: string; due_date: string; overdue_days: number | null; days_to_due: number | null;
   payments?: { voucher_no: string; date: string; amount: number; type?: string; is_note?: boolean }[];
-  notes_amount?: number; is_opening?: boolean; billwise_off?: boolean;
+  notes_amount?: number; is_opening?: boolean; billwise_off?: boolean; pending?: boolean;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -77,7 +77,7 @@ export const ReceivePaymentPage: React.FC = () => {
   const [writeOff, setWriteOff] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [tried, setTried] = useState(false);
-  const [done, setDone] = useState<null | { message: string; vch: string | null; left: number | null }>(null);
+  const [done, setDone] = useState<null | { message: string; vch: string | null; left: number | null; queued: boolean }>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // a link can name the company (?company=...): use it on every tab
@@ -91,19 +91,26 @@ export const ReceivePaymentPage: React.FC = () => {
     queryFn: async () => (await api.get('/masters', { params: { company } })).data,
     enabled: !!company,
   });
-  const customers = masters?.customers || [];
-  const banks = masters?.bank_ledgers || [];
-  useEffect(() => {
-    if (!bank && banks.length) setBank(banks[0]);
-  }, [banks, bank]);
+
 
   // Every open invoice of the company: totals per customer for the search list, and the chosen customer's invoices
-  const { data: allOpen, isFetching: loadingOpen } = useQuery<{ items: OpenInvoice[] }>({
+  const { data: allOpen, isFetching: loadingOpen } = useQuery<{ items: OpenInvoice[]; as_of?: string | null }>({
     queryKey: ['unpaid-invoices', company, 'all'],
     queryFn: async () => (await api.get('/customers/unpaid', { params: { company } })).data,
     enabled: !!company,
     retry: false,
   });
+  // customers in Tally, plus new ones whose invoice is still waiting in Pending (Tally offline)
+  const customers = useMemo(() => {
+    const list = [...(masters?.customers || [])];
+    for (const i of allOpen?.items || []) if (i.pending && !list.some((c) => c.toLowerCase() === i.customer.toLowerCase())) list.push(i.customer);
+    return list;
+  }, [masters, allOpen]);
+  const banks = masters?.bank_ledgers || [];
+  const offlineAsOf = allOpen?.as_of || (masters as any)?.as_of || null;
+  useEffect(() => {
+    if (!bank && banks.length) setBank(banks[0]);
+  }, [banks, bank]);
   const owed = useMemo(() => {
     const m: Record<string, { total: number; count: number; late: number }> = {};
     for (const i of allOpen?.items || []) {
@@ -174,10 +181,12 @@ export const ReceivePaymentPage: React.FC = () => {
       })).data;
     },
     onSuccess: (r) => {
-      setDone({ message: r.message, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null, left: r.invoice_balance_after });
-      success('Payment received', r.message);
+      setDone({ message: r.message, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null, left: r.queued ? null : r.invoice_balance_after, queued: !!r.queued });
+      success(r.queued ? 'Saved in Pending' : 'Payment received', r.message);
+      qc.invalidateQueries({ queryKey: ['pending'] });
       qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       qc.invalidateQueries({ queryKey: ['customer-statement'] });
+      qc.invalidateQueries({ queryKey: ['customer-summary'] });
       refreshAttachments();
       // keep the customer (and the invoice if something is left) for the next part payment
       if (!r.invoice_balance_after) setInvoiceRef('');
@@ -204,15 +213,23 @@ export const ReceivePaymentPage: React.FC = () => {
         </select>
       </div>
 
+      {offlineAsOf && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
+          <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
+          <div><b className="text-text">Tally Prime is offline.</b> <span className="text-text-muted">
+            Receipts you save now wait in Pending and are posted when Tally is back. Invoices shown are from the last copy read ({offlineAsOf}).</span></div>
+        </div>
+      )}
+
       {done && (
-        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4" role="status">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+        <div className={`flex items-start gap-3 rounded-xl border p-4 ${done.queued ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} role="status">
+          {done.queued ? <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />}
           <div className="flex-1 text-sm">
             <div className="font-bold text-text">{done.message}</div>
-            <div className="text-text-muted mt-0.5">
+            {!done.queued && <div className="text-text-muted mt-0.5">
               Tally Vch No.: <b className="font-mono text-text">{done.vch || 'not read yet'}</b>
               {done.left !== null && <> · Left on the invoice: <b className="font-mono text-text">{formatINR(done.left)}</b></>}
-            </div>
+            </div>}
           </div>
           <button type="button" onClick={() => setDone(null)} aria-label="Close" className="text-text-muted hover:text-text"><X className="w-4 h-4" /></button>
         </div>
@@ -301,6 +318,7 @@ export const ReceivePaymentPage: React.FC = () => {
                         <span className="text-xs text-text-muted">{dmy(i.date)} · {formatINR(i.original_amount)}</span>
                         <DueChip inv={i} />
                         {i.is_opening && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-500/15 text-amber-300">Opening balance</span>}
+                        {i.pending && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-500/15 text-amber-300">Waiting in Pending</span>}
                       </div>
                       {i.paid_amount > 0.01 && (
                         <div className="text-xs text-emerald-400 mt-0.5">
