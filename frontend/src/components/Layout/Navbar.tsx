@@ -1,21 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users, FileText } from 'lucide-react';
+import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users, FileText, BadgeCheck, BadgePercent } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
 import { Kbd } from '../../keyboard/KeyboardShortcuts';
 import { useCanUsePending, usePendingSummary } from '../Pending/usePending';
+import { useTdsSettings } from '../Tds/useTds';
 
 type Side = 'suppliers' | 'customers';
 const CUSTOMER_ROUTES = ['/add-invoice', '/receive-payment', '/unpaid-invoices', '/customers'];
-const SUPPLIER_ROUTES = ['/add-bill', '/pay-bill', '/unpaid-bills', '/suppliers'];
+const SUPPLIER_ROUTES = ['/add-bill', '/pay-bill', '/unpaid-bills', '/suppliers', '/supplier-tax', '/tds'];
 const SIDE_KEY = 'tallyflow_side';
 
 interface Item { to: string; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }
 
 /** Suppliers | Customers switch, that side's tabs, then the shared tabs. */
 export const Navbar: React.FC = () => {
-  const { hasPermission, isAdmin } = useAuth();
+  const { hasPermission, isAdmin, selectedCompany } = useAuth();
+  const tds = useTdsSettings(selectedCompany);
   const canUsePending = useCanUsePending();
   const { data: pending } = usePendingSummary();
   const pendingCount = pending?.total_open ?? 0;
@@ -27,6 +29,9 @@ export const Navbar: React.FC = () => {
     { to: '/pay-bill', label: 'Pay Bill', icon: IndianRupee, visible: hasPermission('pay_bill') },
     { to: '/unpaid-bills', label: 'Unpaid Bills', icon: Clock, visible: hasPermission('unpaid_bills') },
     { to: '/suppliers', label: 'Supplier Statements', icon: BookOpen, visible: hasPermission('all_suppliers') },
+    // TDS is off until an administrator switches it on for the company; only administrators see this tab before that
+    { to: '/tds', label: 'TDS', icon: BadgePercent, visible: hasPermission('reports') && (!!tds.data?.enabled || isAdmin()) },
+    { to: '/supplier-tax', label: 'Supplier PAN', icon: BadgeCheck, visible: hasPermission('all_suppliers') && (!!tds.data?.enabled || isAdmin()) },
   ];
   const customerItems: Item[] = [
     { to: '/add-invoice', label: 'Add Invoice', icon: FileText, visible: hasPermission('add_invoice') },

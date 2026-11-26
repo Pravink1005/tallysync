@@ -29,6 +29,8 @@ import { VoucherInfo } from '../components/Vouchers/VoucherInfo';
 import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import api from '../services/api';
 import { MastersData, PagedBillsResponse } from '../types';
+import { TdsPanel, TdsPanelState } from '../components/Tds/TdsPanel';
+import { useTdsSettings } from '../components/Tds/useTds';
 
 interface SimpleAutocompleteProps {
   label: string;
@@ -204,6 +206,12 @@ export const AddBillPage: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayStr);
   const [creditDays, setCreditDays] = useState('');
+  // TDS (only when an administrator switched it on for the company)
+  const tdsSettings = useTdsSettings(selectedCompany);
+  const tdsOn = !!tdsSettings.data?.enabled;
+  const [gst, setGst] = useState('');
+  const [tdsState, setTdsState] = useState<TdsPanelState>({ ready: false, choice: null, decision: null });
+  const [tdsPanelKey, setTdsPanelKey] = useState(0);
 
   const [touched, setTouched] = useState({
     vendor: false,
@@ -245,6 +253,7 @@ export const AddBillPage: React.FC = () => {
     vchType?: string | null;
     tallyId?: string | null;
     folder?: string | null;
+    tds?: { outcome: string; tds_amount: number; net_payable: number; section: string } | null;
   } | null>(null);
 
   // Fetch loaded companies for selection
@@ -347,6 +356,7 @@ export const AddBillPage: React.FC = () => {
         amount: numAmount,
         date,
         ...(creditDays.trim() !== '' ? { credit_days: parseInt(creditDays, 10) } : {}),
+        ...(tdsOn ? { gst_amount: parseFloat(gst) || 0, tds: tdsState.choice } : {}),
       });
     },
     onSuccess: (res) => {
@@ -364,6 +374,7 @@ export const AddBillPage: React.FC = () => {
         vchType: res.data?.vch_type,
         tallyId: res.data?.tally_id,
         folder: res.data?.folder,
+        tds: res.data?.tds ?? null,
       });
       queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
       queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
@@ -380,6 +391,9 @@ export const AddBillPage: React.FC = () => {
       setAmount('');
       setDate(todayStr);
       setCreditDays('');
+      setGst('');
+      setTdsState({ ready: false, choice: null, decision: null });
+      setTdsPanelKey((k) => k + 1);
       setTouched({ vendor: false, ref: false, item: false, group: false, amount: false });
       if (queued) success('Saved, waiting for Tally', 'Tally Prime is offline. The bill will be posted when it is back (see Pending).');
       else success('Bill Recorded', `Successfully saved bill to ${selectedCompany}!`);
@@ -427,6 +441,17 @@ export const AddBillPage: React.FC = () => {
     if (isNaN(numAmt) || numAmt <= 0) {
       error('Invalid Amount', 'Please enter a valid bill amount greater than ₹0.');
       return;
+    }
+    if (tdsOn) {
+      const g = parseFloat(gst) || 0;
+      if (g < 0 || g >= numAmt) {
+        error('GST', 'GST must be less than the bill amount.');
+        return;
+      }
+      if (!tdsState.ready) {
+        error('TDS', 'Choose TDS for this bill: deduct under a section, exempt, or not applicable.');
+        return;
+      }
     }
 
     createBillMutation.mutate(false);
@@ -684,6 +709,38 @@ export const AddBillPage: React.FC = () => {
               </div>
               </div>
 
+              {tdsOn && (
+                <div className="space-y-3">
+                  <div className="max-w-xs">
+                    <label htmlFor="bill-gst" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                      GST included in the amount (₹)
+                    </label>
+                    <input
+                      id="bill-gst"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={gst}
+                      onChange={(e) => setGst(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full bg-background border border-border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none focus:border-primary"
+                    />
+                    <span className="text-2xs text-text-muted mt-1 block">
+                      TDS is worked out on the amount before GST, when the invoice shows GST separately.
+                    </span>
+                  </div>
+                  <TdsPanel
+                    key={tdsPanelKey}
+                    company={selectedCompany}
+                    supplier={vendor}
+                    date={date}
+                    amount={parseFloat(amount) || 0}
+                    gst={parseFloat(gst) || 0}
+                    onChange={setTdsState}
+                  />
+                </div>
+              )}
+
               {/* Bill image / PDF (optional) */}
               <AttachmentPicker
                 label="Bill image or PDF"
@@ -915,6 +972,17 @@ export const AddBillPage: React.FC = () => {
                 </span>
               </div>
               <VoucherInfo vchType={savedBillInfo.vchType} vchNo={savedBillInfo.vchNo} tallyId={savedBillInfo.tallyId}/>
+              {savedBillInfo.tds && (
+                <div className="flex justify-between">
+                  <span className="text-text-muted">TDS:</span>
+                  <span className="font-semibold text-text text-right">
+                    {savedBillInfo.tds.outcome === 'DEDUCTED'
+                      ? `₹${savedBillInfo.tds.tds_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} deducted; ₹${savedBillInfo.tds.net_payable.toLocaleString('en-IN', { minimumFractionDigits: 2 })} payable`
+                      : savedBillInfo.tds.outcome === 'BELOW_THRESHOLD' ? 'None (below the limit)'
+                      : savedBillInfo.tds.outcome === 'EXEMPT' ? 'None (exempt)' : 'None (not applicable)'}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between border-t border-border pt-2">
                 <span className="text-text-muted">Amount Recorded:</span>
                 <span className="font-mono font-bold text-success text-base">

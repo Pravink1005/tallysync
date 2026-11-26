@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, DateTime, func
+from sqlalchemy import Column, Integer, String, Text, DateTime, Float, UniqueConstraint, func
 from backend.app.db import Base
 
 
@@ -138,3 +138,121 @@ class VoucherRecord(Base):
     created_by = Column(String, nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.now)
     updated_at = Column(DateTime, nullable=True)
+
+
+class TdsSection(Base):
+    """One row of the TDS master (Income-tax Act 2025, section 393 and the 393(4)-(11) exemptions).
+
+    Rates and thresholds are data, never code: administrators can edit them, and every TDS decision
+    saves a snapshot of the row it used, so a later change never alters history.
+    """
+
+    __tablename__ = "tds_sections"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    seed_key = Column(String, unique=True, nullable=True)   # stable id of a built-in row; NULL for custom rows
+    schedule = Column(String, nullable=False, index=True)    # '393(1)', '393(2)', '393(3)' or 'EXEMPT'
+    serial = Column(String, nullable=False)                  # e.g. 'Sl. 6(i)(b)'
+    category = Column(String, nullable=False)                # short label shown in the drop-down
+    nature = Column(Text, nullable=False, default="")        # nature of payment / condition
+    payer_payee = Column(Text, nullable=False, default="")
+    rate_type = Column(String, nullable=False, default="FIXED")  # FIXED / IN_FORCE (user types it) / CUSTOM
+    rate = Column(Float, nullable=True)                      # percent; for IN_FORCE rows only a suggestion
+    no_pan_rate = Column(Float, nullable=True)               # percent when the payee has no valid PAN
+    threshold_type = Column(String, nullable=False, default="NIL")
+    threshold_single = Column(Float, nullable=True)
+    threshold_annual = Column(Float, nullable=True)
+    threshold_text = Column(Text, nullable=False, default="")   # plain-language reason shown to the user
+    notes = Column(Text, nullable=False, default="")
+    review_note = Column(Text, nullable=False, default="")      # something the CA must confirm for this row
+    tally_ledger = Column(String, nullable=False, default="")   # TDS Payable ledger (named by section, not rate)
+    company_switch = Column(String, nullable=True)              # e.g. 'goods_buyer': needs a per-company 'applicable' switch
+    show_common = Column(Integer, nullable=False, default=0)    # in the 'Common' group
+    hidden_default = Column(Integer, nullable=False, default=0)  # hidden until shown in Settings (non-resident, bank-only...)
+    is_custom = Column(Integer, nullable=False, default=0)
+    active = Column(Integer, nullable=False, default=1)
+    ca_verified = Column(Integer, nullable=False, default=0)
+    sort_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    updated_at = Column(DateTime, nullable=True)
+    updated_by = Column(String, nullable=True)
+
+
+class VendorTaxProfile(Base):
+    """PAN and TDS facts for one supplier (a Tally ledger name) in one company.
+
+    Several supplier names may carry the same PAN; the PAN is what totals are grouped by.
+    """
+
+    __tablename__ = "vendor_tax_profiles"
+    __table_args__ = (UniqueConstraint("company", "supplier", name="uq_vendor_tax_company_supplier"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    company = Column(String, nullable=False, index=True)
+    supplier = Column(String, nullable=False)
+    pan = Column(String, nullable=True, index=True)
+    deductee_type = Column(String, nullable=True)            # 'INDIVIDUAL_HUF' or 'COMPANY_FIRM_OTHER'
+    default_section_id = Column(Integer, nullable=True)
+    cert_no = Column(String, nullable=True)                  # lower-deduction certificate
+    cert_rate = Column(Float, nullable=True)
+    cert_from = Column(String, nullable=True)                # YYYY-MM-DD
+    cert_to = Column(String, nullable=True)
+    declaration_type = Column(String, nullable=True)         # '15G' / '15H' / NULL
+    declaration_valid_to = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
+    updated_by = Column(String, nullable=True)
+
+
+class TdsEntry(Base):
+    """One TDS decision for one supplier bill: the register the CA's Excel is built from.
+
+    Every bill gets a row, including 'no TDS' ones (Below threshold / Exempt / Not applicable), with the reason.
+    Rows are never edited: changing a bill voids its row and writes a new one (`supersedes`).
+    """
+
+    __tablename__ = "tds_entries"
+
+    id = Column(String, primary_key=True)                     # TDS-XXXXXXXX
+    company = Column(String, nullable=False, index=True)
+    supplier = Column(String, nullable=False)
+    group_key = Column(String, nullable=False, index=True)    # the PAN, or the supplier name (lower case) when there is none
+    pan = Column(String, nullable=True, index=True)
+    tax_year = Column(String, nullable=False, index=True)     # '2026-27'
+    voucher_tag = Column(String, nullable=True, index=True)   # TF-XXXXXXXX: the VoucherRecord / Tally narration tag
+    pending_id = Column(String, nullable=True, index=True)    # saved while Tally was offline
+    vch_type = Column(String, nullable=True)
+    vch_no = Column(String, nullable=True)
+    invoice_no = Column(String, nullable=True, index=True)
+    bill_date = Column(String, nullable=False)                # YYYY-MM-DD
+    gross_amount = Column(Float, nullable=False)
+    gst_amount = Column(Float, nullable=False, default=0)
+    base_amount = Column(Float, nullable=False)
+    mode = Column(String, nullable=False)                     # DEDUCT / EXEMPT / NOT_APPLICABLE
+    section_id = Column(Integer, nullable=True, index=True)
+    section_label = Column(String, nullable=True)
+    outcome = Column(String, nullable=False)                  # DEDUCTED / BELOW_THRESHOLD / EXEMPT / NOT_APPLICABLE
+    rate = Column(Float, nullable=False, default=0)
+    rate_source = Column(String, nullable=True)
+    reason = Column(Text, nullable=False)
+    tds_amount = Column(Float, nullable=False, default=0)
+    net_payable = Column(Float, nullable=False)
+    taxable_base = Column(Float, nullable=False, default=0)
+    ytd_before = Column(Float, nullable=False, default=0)
+    ytd_after = Column(Float, nullable=False, default=0)
+    tds_ytd_after = Column(Float, nullable=False, default=0)
+    tds_ledger = Column(String, nullable=True)
+    gross_up = Column(Integer, nullable=False, default=0)
+    is_override = Column(Integer, nullable=False, default=0)
+    override_reason = Column(Text, nullable=True)
+    incomplete_check = Column(Integer, nullable=False, default=0)
+    choice = Column(Text, nullable=False, default="{}")       # JSON: what the user chose (to re-calculate on an edit)
+    warnings = Column(Text, nullable=False, default="[]")     # JSON list
+    snapshot = Column(Text, nullable=False, default="{}")     # JSON: the rule and settings used
+    status = Column(String, nullable=False, default="posted", index=True)   # pending / posted / void
+    supersedes = Column(String, nullable=True)
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    posted_at = Column(DateTime, nullable=True)
+    voided_by = Column(String, nullable=True)
+    voided_at = Column(DateTime, nullable=True)
+    void_reason = Column(Text, nullable=True)

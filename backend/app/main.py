@@ -33,6 +33,7 @@ from backend.app.routers import (
     reports,
     vouchers,
     customers,
+    tds,
 )
 
 # Configure logging
@@ -120,6 +121,7 @@ app.include_router(settings_router.router)
 app.include_router(reports.router)
 app.include_router(vouchers.router)
 app.include_router(customers.router)
+app.include_router(tds.router)
 
 
 def _grant_permission_once(db, perm: str, if_any: set) -> None:
@@ -156,7 +158,7 @@ def init_system_database() -> None:
     """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
     try:
         from backend.app.db import engine, Base, SessionLocal
-        from backend.app.models import User, PendingEntry, AppSetting, Attachment, VoucherRecord  # noqa: F401  (registers tables)
+        from backend.app.models import User, PendingEntry, AppSetting, Attachment, VoucherRecord, TdsSection, VendorTaxProfile  # noqa: F401  (registers tables)
         from src.audit_service import init_audit_db
         from src.auth_service import hash_password
 
@@ -164,6 +166,12 @@ def init_system_database() -> None:
         init_audit_db()
 
         with SessionLocal() as db:
+            try:
+                from backend.app.services import tds_master
+                tds_master.seed_missing(db)  # v2.1.0: TDS master (adds missing built-in rows, never edits existing ones)
+            except Exception as e:  # never let the TDS master stop the rest of start-up (e.g. creating the admin)
+                db.rollback()
+                logger.warning(f"TDS master seeding skipped: {e}")
             _grant_pending_permission_once(db)
             _grant_reports_permission_once(db)
             _grant_invoice_permission_once(db)

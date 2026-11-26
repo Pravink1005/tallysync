@@ -10,6 +10,8 @@ import { TallyPicker } from '../Tally/TallyPicker';
 import { CashLimitModal } from './CashLimitModal';
 import { StorageLocations } from './StorageLocations';
 import { CreditDaysModal } from './CreditDaysModal';
+import { TdsMasterModal } from '../Tds/TdsMasterModal';
+import { useTdsSettings } from '../Tds/useTds';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -44,6 +46,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [section, setSection] = useState<Section>(mustChange ? 'password' : 'tally');
   const [cashOpen, setCashOpen] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
+  const [tdsMasterOpen, setTdsMasterOpen] = useState(false);
+  const [tdsSaving, setTdsSaving] = useState(false);
   const [custCreditOpen, setCustCreditOpen] = useState(false);
   const [woDraft, setWoDraft] = useState<string | null>(null);
   const [woSaving, setWoSaving] = useState(false);
@@ -71,6 +75,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     enabled: isOpen,
     staleTime: 300000,
   });
+  const tdsSettings = useTdsSettings(isOpen && admin && section === 'rules' ? selectedCompany : undefined);
   const { data: cashRule } = useQuery<{ single_limit: number; day_notice: boolean; day_limit: number }>({
     queryKey: ['cash-limit-rule'],
     queryFn: async () => (await api.get('/settings/cash-limit')).data,
@@ -120,6 +125,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       // message shown by the api layer
     } finally {
       setPfxSaving(false);
+    }
+  };
+
+  const saveTds = async (patch: { enabled?: boolean; goods_buyer?: boolean; catch_up?: boolean; rounding?: 'rupee' | 'paise' }) => {
+    setTdsSaving(true);
+    try {
+      await api.put('/tds/settings', { company: selectedCompany, ...patch });
+      await tdsSettings.refetch();
+      if (patch.enabled !== undefined) success(patch.enabled ? 'TDS is on' : 'TDS is off', `${selectedCompany}: ${patch.enabled ? 'TDS details can now be used for this company.' : 'bills are posted exactly as before.'}`);
+    } catch {
+      // message shown by the api layer
+    } finally {
+      setTdsSaving(false);
     }
   };
 
@@ -296,6 +314,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     </ul>
                   ) : '...'}
                 </Card>
+                <Card title={`TDS on supplier bills${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
+                  action={<ActionButton onClick={() => setTdsMasterOpen(true)}>TDS master</ActionButton>}>
+                  {!selectedCompany ? 'Choose a company first.' : tdsSettings.data ? (
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 font-semibold text-text">
+                        <input type="checkbox" disabled={tdsSaving} checked={tdsSettings.data.enabled} onChange={(e) => saveTds({ enabled: e.target.checked })} />
+                        Use TDS for this company
+                      </label>
+                      <p>
+                        {tdsSettings.data.enabled
+                          ? 'On. Supplier PANs are kept under Supplier PAN. TDS is not yet applied to bills; that comes in the next release.'
+                          : 'Off. Bills and payments are posted exactly as before.'}
+                      </p>
+                      <label className="flex items-center gap-2 text-text">
+                        <input type="checkbox" disabled={tdsSaving} checked={tdsSettings.data.goods_buyer} onChange={(e) => saveTds({ goods_buyer: e.target.checked })} />
+                        This company is a buyer covered by the purchase-of-goods rule (0.1% above ₹50 lakh)
+                      </label>
+                      <label className="flex items-start gap-2 text-text">
+                        <input type="checkbox" className="mt-0.5" disabled={tdsSaving} checked={tdsSettings.data.catch_up} onChange={(e) => saveTds({ catch_up: e.target.checked })} />
+                        <span>When a supplier crosses a yearly limit, also deduct tax on the payments made earlier in the year (catch-up). Your CA decides whether this is right.</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-text">
+                        Round TDS to
+                        <select disabled={tdsSaving} value={tdsSettings.data.rounding} onChange={(e) => saveTds({ rounding: e.target.value as 'rupee' | 'paise' })}
+                          className="bg-background border border-border rounded px-2 py-1 text-xs text-text">
+                          <option value="rupee">the nearest rupee</option>
+                          <option value="paise">paise</option>
+                        </select>
+                      </label>
+                      <p className="text-2xs">Rates and limits in the TDS master come from a compiled reference. Your CA must confirm them before TDS is used on real books.</p>
+                    </div>
+                  ) : '...'}
+                </Card>
                 <Card title="Receiving money from customers" icon={<Scale className="w-4 h-4 text-primary" />}>
                   <ul className="space-y-1">
                     <li>Cash of <b className="text-text">₹2,00,000 or more</b> from one customer in a day is blocked (Income Tax s.269ST, no exceptions).</li>
@@ -372,6 +423,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           </div>
         </div>
         {cashOpen && <CashLimitModal onClose={() => setCashOpen(false)} />}
+        {tdsMasterOpen && <TdsMasterModal onClose={() => setTdsMasterOpen(false)} />}
         {creditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} onClose={() => setCreditOpen(false)} />}
         {custCreditOpen && selectedCompany && <CreditDaysModal company={selectedCompany} side="customer" onClose={() => setCustCreditOpen(false)} />}
       </div>

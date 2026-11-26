@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,7 +22,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import attachments, credit_terms, pending_queue, unpaid_bills, voucher_folders
+from backend.app.services import attachments, credit_terms, pending_queue, tds_master, tds_register, unpaid_bills, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills_or_last_known,
@@ -127,10 +128,12 @@ def get_unpaid_bills(
                                            PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).all():
         if e.company.strip().lower() in wanted:
             p = pending_queue.payload_of(e)
+            plan = p.get("tds_posting") or {}
+            payable = float(p.get("amount") or 0) - (float(plan.get("tds_amount") or 0) if not plan.get("gross_up") else 0)  # after TDS
             all_unpaid.append({
                 "company": e.company, "vendor": p.get("vendor", ""), "ref": p.get("ref", ""),
-                "date": p.get("date", ""), "amount": float(p.get("amount") or 0),
-                "original_amount": float(p.get("amount") or 0), "item": p.get("item"),
+                "date": p.get("date", ""), "amount": round(payable, 2),
+                "original_amount": round(payable, 2), "item": p.get("item"),
                 "group": p.get("group"), "pending": True,
                 "created_at": e.created_at.strftime("%Y-%m-%d %H:%M:%S") if e.created_at else None,
             })
@@ -209,6 +212,7 @@ def get_unpaid_bills(
     paged_slice = all_unpaid[start_idx:end_idx]
 
     ts_map = _get_bill_timestamps()
+    tds_map = tds_register.by_bills(db, {str(b.get("company") or "") for b in paged_slice})
     items = []
     for b in paged_slice:
         orig = float(b.get("original_amount") or b.get("amount", 0.0))
@@ -233,8 +237,12 @@ def get_unpaid_bills(
 
         # Bills entered directly in Tally have no entry time: show none rather than an invented one.
 
+        te = tds_map.get((b_comp.strip().lower(), b_ref.lower(), str(b.get("vendor", "")).strip().lower()))
         items.append(
             BillItem(
+                gross_amount=te.gross_amount if te else None, tds_amount=te.tds_amount if te else None,
+                tds_section=te.section_label if te else None, tds_outcome=te.outcome if te else None,
+                gst_amount=te.gst_amount if te else None,
                 company=b_comp,
                 vendor=b.get("vendor", "Unknown Vendor"),
                 ref=b_ref,
@@ -286,13 +294,22 @@ def create_bill(
             detail=f"Bill #{req.ref} from {req.vendor} is already saved and waiting to be posted (see Pending).",
         )
     atts = attachments.validate_ids(db, req.attachment_ids, req.company, current_user)
+    # TDS is decided first, from what the user chose: a wrong choice fails here, before anything is saved or sent to Tally.
+    dec = _tds_decision(db, req.company, req.vendor, req.date, req.amount, req.gst_amount, req.tds)
+    plan = dec.plan if dec else None
 
     if not is_tally_reachable():
-        entry = pending_queue.enqueue(db, "bill", req.model_dump(exclude={"allow_duplicate"}), current_user, "Tally Prime offline")
+        payload = req.model_dump(exclude={"allow_duplicate"})
+        if dec:
+            payload.update(tds_register.queue_fields(dec))
+        entry = pending_queue.enqueue(db, "bill", payload, current_user, "Tally Prime offline")
         attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user, pending_id=entry.id)
         voucher_folders.record(db, tag=pending_queue.tag_of(entry), company=req.company, kind="bill",
-                               details=_bill_details(req), user=current_user, atts=atts, posted=False,
+                               details=_bill_details(req, dec), user=current_user, atts=atts, posted=False,
                                pending_id=entry.id)
+        if dec:
+            tds_register.record(db, current_user, dec, bill_date=tds_register.parse_bill_date(req.date), invoice_no=req.ref,
+                                status="pending", voucher_tag=pending_queue.tag_of(entry), pending_id=entry.id)
         return {
             "success": True,
             "queued": True,
@@ -300,6 +317,7 @@ def create_bill(
             "message": f"Tally Prime is offline. Bill #{req.ref} is saved and will be posted to Tally when it is back (see Pending).",
             "ref": req.ref,
             "company": req.company,
+            **({"tds": _tds_summary(dec)} if dec else {}),
         }
 
     # Same supplier + same bill number already in Tally? Ask before posting it twice.
@@ -338,24 +356,67 @@ def create_bill(
         item_group=req.group or "Fixed Assets",
         username=current_user.username,
         role=current_user.role,
-        extra_narration=attachments.narration_note(atts),
+        extra_narration=_narration(attachments.narration_note(atts), dec),
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
+        **_tds_kwargs(plan),
     )
 
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     attachments.link(db, atts, kind="bill", ref=req.ref, vendor=req.vendor, user=current_user)
-    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", details=_bill_details(req),
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", details=_bill_details(req, dec),
                                  user=current_user, atts=atts)
+    out = {"success": True, "message": msg, "ref": req.ref, "company": req.company,
+           "attachments": [a.id for a in atts], "voucher_no": rec.vch_no, "vch_type": rec.vch_type,
+           "folder": voucher_folders.to_dict(rec)["full_path"], "tally_id": tag}
+    if dec:
+        out["tds"] = _tds_record_after_posting(db, current_user, dec, req.date, req.ref, tag, rec)
+    return out
 
-    return {"success": True, "message": msg, "ref": req.ref, "company": req.company,
-            "attachments": [a.id for a in atts], "voucher_no": rec.vch_no, "vch_type": rec.vch_type,
-            "folder": voucher_folders.to_dict(rec)["full_path"], "tally_id": tag}
+
+# ---------------------------------------------------------------------------- TDS helpers
+
+def _tds_decision(db: Session, company: str, vendor: str, date_str: str, gross: float, gst: Optional[float], choice,
+                  exclude_ids=()):
+    return tds_register.decision_for_bill(db, company, vendor, date_str, gross, gst, choice, exclude_ids)
 
 
-def _bill_details(req) -> dict:
-    return {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": req.ref,
-            "item": req.item, "group": req.group or "Fixed Assets", "amount": float(req.amount)}
+def _tds_kwargs(plan) -> dict:
+    """Extra arguments for the Tally posting; none at all when no tax is deducted (the voucher is then exactly as before)."""
+    if not plan:
+        return {}
+    return {"tds_ledger": plan["tds_ledger"], "tds_amount": plan["tds_amount"], "tds_gross_up": plan["gross_up"]}
+
+
+def _narration(base: str, dec) -> str:
+    return f"{base} {tds_register.narration_note(dec)}".strip() if dec else base
+
+
+def _tds_summary(dec) -> dict:
+    return tds_register.summary(dec)
+
+
+def _tds_record_after_posting(db: Session, user: User, dec, date_str: str, ref: str, tag: str, rec, supersedes: Optional[str] = None) -> dict:
+    """The bill is in Tally: write its TDS record. A failure here is reported, never allowed to hide that the bill was posted."""
+    out = _tds_summary(dec)
+    try:
+        e = tds_register.record(db, user, dec, bill_date=tds_register.parse_bill_date(date_str), invoice_no=ref, status="posted",
+                                voucher_tag=tag, supersedes=supersedes)
+        tds_register.set_voucher(db, e, vch_type=rec.vch_type, vch_no=rec.vch_no)
+        out["entry_id"] = e.id
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        out["record_error"] = (f"The bill was posted to Tally, but its TDS record could not be saved ({exc}). "
+                               "Tell your administrator; the TDS is in the Tally voucher's narration.")
+    return out
+
+
+def _bill_details(req, dec=None) -> dict:
+    out = {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": req.ref,
+           "item": req.item, "group": req.group or "Fixed Assets", "amount": float(req.amount)}
+    if dec:
+        out.update(tds_register.details_for_voucher(dec))
+    return out
 
 
 @router.put("/{bill_ref}")
@@ -373,10 +434,22 @@ def edit_bill(
     open_bill_for_change(req.company, bill_ref, "edited")
 
     from backend.app.models import VoucherRecord
-    old_rec = next((r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all()
-                    if r.company.strip().lower() == req.company.strip().lower()
-                    and (r.ref or "").strip().lower() == bill_ref.strip().lower()), None)
+    old_rec = _bill_record(db, req.company, bill_ref)
     tag = old_rec.id if old_rec else voucher_folders.new_tag()
+
+    # TDS: keep the bill's earlier choice unless a new one is given, and re-calculate it on the new amount.
+    old_entries = tds_register.live_for_bill(db, req.company, bill_ref, tag=old_rec.id if old_rec else None,
+                                             vendor=old_rec.vendor if old_rec else None)
+    old_entry = old_entries[0] if old_entries else None
+    dec = None
+    if old_entry is not None and not tds_master.is_enabled(db, req.company):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="This bill has a TDS record. Switch TDS on for the company (Settings) to edit it.")
+    choice = req.tds if req.tds is not None else (json.loads(old_entry.choice or "{}") if old_entry else None)
+    if choice is not None:
+        gst = req.gst_amount if req.gst_amount is not None else (old_entry.gst_amount if old_entry else 0)
+        dec = _tds_decision(db, req.company, req.vendor, req.date, req.amount, gst, choice, exclude_ids=[e.id for e in old_entries])
+    plan = dec.plan if dec else None
+
     success, msg = update_bill_transaction(
         narration_tag=tag,
         company=req.company,
@@ -389,15 +462,31 @@ def edit_bill(
         username=current_user.username,
         role=current_user.role,
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
+        **({"extra_narration": _narration("", dec)} if dec else {}),
+        **_tds_kwargs(plan),
     )
 
     if not success:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
-    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", user=current_user, details={
-        "company": req.company, "date": req.date, "vendor": req.vendor, "ref": bill_ref, "item": req.item,
-        "group": req.group or "Fixed Assets", "amount": float(req.amount), "edited": True})
+    details = {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": bill_ref, "item": req.item,
+               "group": req.group or "Fixed Assets", "amount": float(req.amount), "edited": True}
+    if dec:
+        details.update(tds_register.details_for_voucher(dec))
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", user=current_user, details=details)
+    out = {"success": True, "message": msg, "ref": bill_ref, "voucher_no": rec.vch_no}
+    if old_entries:
+        tds_register.void(db, old_entries, current_user, "bill edited")
+    if dec:
+        out["tds"] = _tds_record_after_posting(db, current_user, dec, req.date, bill_ref, tag, rec,
+                                               supersedes=old_entry.id if old_entry else None)
+    return out
 
-    return {"success": True, "message": msg, "ref": bill_ref, "voucher_no": rec.vch_no}
+
+def _bill_record(db: Session, company: str, ref: str):
+    from backend.app.models import VoucherRecord
+    return next((r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all()
+                 if r.company.strip().lower() == company.strip().lower()
+                 and (r.ref or "").strip().lower() == ref.strip().lower()), None)
 
 
 @router.delete("/{bill_ref}")
@@ -412,6 +501,9 @@ def delete_bill(
 
     # Paid-bill protection, read fresh from Tally (see edit_bill).
     open_bill_for_change(req.company, bill_ref, "deleted")
+    del_rec = _bill_record(db, req.company, bill_ref)
+    del_entries = tds_register.live_for_bill(db, req.company, bill_ref, tag=del_rec.id if del_rec else None,
+                                             vendor=del_rec.vendor if del_rec else None)
 
     success, msg = delete_bill_transaction(
         company=req.company,
@@ -429,4 +521,6 @@ def delete_bill(
 
     attachments.mark_bill_deleted(db, req.company, bill_ref)  # files kept for audit
     voucher_folders.mark_bill_deleted(db, req.company, bill_ref, current_user)
+    if del_entries:
+        tds_register.void(db, del_entries, current_user, f"bill deleted ({req.reason})")
     return {"success": True, "message": msg, "ref": bill_ref}
