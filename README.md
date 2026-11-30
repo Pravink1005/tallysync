@@ -71,6 +71,15 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.2
+* **What to Pay** (under **Lists ▾**): one list of what the company has to pay, soonest first: open supplier bills plus TDS deducted but not yet paid to the government (tick a month as paid). Filters (Suppliers, Government, Late, Due this week), Excel, and **Pay now** opens Pay Bill filled in. GST payable, salary, rent and the bank balance are not included yet. TDS due dates are the usual ones (7th of the next month, 30 April for March): confirm them with your CA.
+* **Deduct TDS on this bill? Yes / No.** On Add Bill, **No** is one click (recorded as "Not deducted"); **Yes** opens the TDS choices. The starting choice can be set per company (**Settings ⚙️ → Rules → TDS**) and per supplier (**Supplier PAN → Edit**); a warning shows on **No** when the supplier already had TDS this tax year.
+* **The bill preview shows GST and TDS:** the TDS Payable credit line, the GST included, the amount before GST, the TDS rate and base, and the amount payable to the supplier.
+* **Customers pages:** Unpaid Invoices has a *Due this week* total and age buttons (0-30, 31-60, 61-90, 90+ days); Customer Statements show *Oldest late* and *Last received* (and how fast a customer usually pays); Add Invoice lines are compact rows.
+
+### v2.1.1
+* **Add Bill:** GST is picked as a percentage (the amount is worked out), Product / Item is optional, and a new supplier is asked for its PAN. The default-TDS-section field is gone, the 393(2) categories are available, and the TDS settings are simpler.
+
 ### v2.1.0
 * **TDS on supplier bills (Income-tax Act 2025, section 393).** Off until an administrator switches it on per company (**Settings ⚙️ → Rules → TDS on supplier bills**). Add Bill then has a TDS panel: deduct TDS (choose schedule and category; it shows the rate, limit, the PAN's year total and why), exempt, or not applicable. The higher rate applies without a PAN, and the TDS is posted to Tally with the bill. **The rates come from a compiled reference: your CA must verify each section in the TDS master, and try it on a test company first.** See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md).
 * **Supplier PAN** (PAN and TDS details per supplier) and a **TDS register** report, both under **Lists ▾** on the Suppliers side.
@@ -83,17 +92,6 @@ flowchart TD
 * **Your own invoice prefix.** **Settings ⚙️ → Rules → Invoice numbers**: e.g. *SK* gives *SK/2026-27/001*. Set per company.
 * **Customer Statement for all customers.** Choose *All customers* to see what each customer was invoiced, paid and still owes (click one for the details).
 * **Sort and Excel.** Unpaid Invoices and Unpaid Bills can be sorted by date, due date, amount or name and downloaded to Excel; Customer Statements download to Excel (one customer, or all customers with every invoice and receipt).
-
-### v2.0.15
-* **Add Invoice (F8).** Make a sales invoice in TallyFlow; it is saved in Tally as a **Sales** voucher with its due date, and is ready at once in **Receive Payment** (button *Receive payment now*).
-  * **New customers are created for you:** type a new name and choose the group (Sundry Debtors, your own group inside it, or a new group). The customer is created in Tally with bill-wise on. Existing customers and groups are never changed.
-  * **Invoice number** is automatic (*INV/2026-27/001*, one series per financial year, never given twice), or type your own. A number already in Tally is refused.
-  * **Sales / income ledger** from Tally (Sales Accounts, Direct / Indirect Incomes); your last choice is remembered; a new name is created under Sales Accounts.
-  * **GST is optional:** 5 / 12 / 18 / 28 %, same state (CGST + SGST) or other state (IGST). Your GST ledgers are used; missing ones are created under Duties & Taxes.
-* **Opening balances are read.** Old unpaid bills and invoices entered as bill-wise opening balances in the supplier / customer ledger (before your first voucher) now appear in Unpaid Bills, Unpaid Invoices, statements and Reports, marked *Opening balance*. You can pay or receive against them; editing them is done in the ledger in Tally.
-* **Credit notes and debit notes are not money.** A sales return (Credit Note) or purchase return (Debit Note) still reduces what is due on the invoice / bill, but it is shown as *Credit Note / Debit Note (return)* and is no longer counted as money received or paid.
-* **Bill-wise off warning.** For a supplier or customer whose ledger has *Maintain balances bill-by-bill* off, TallyFlow says so (the bill-wise split is then only a best guess; the total is right). Receipts and invoices for such a ledger are saved without bill details, as Tally expects.
-* Receive Payment links now carry the company, so they open on the right company in any window.
 
 Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 
