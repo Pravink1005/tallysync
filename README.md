@@ -72,7 +72,7 @@ flowchart TD
 ## ✨ What's New
 
 ### v2.1.0
-* **TDS on supplier bills (Income-tax Act 2025, section 393).** Switch it on per company (**Settings ⚙️**, administrators). Add Bill then shows a TDS panel: the section and rate are suggested from the supplier's details, the higher no-PAN rate applies when needed, and the TDS is posted to Tally with the bill. See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md).
+* **TDS on supplier bills (Income-tax Act 2025, section 393).** Off until an administrator switches it on per company (**Settings ⚙️ → Rules → TDS on supplier bills**). Add Bill then has a TDS panel: deduct TDS (choose schedule and category; it shows the rate, limit, the PAN's year total and why), exempt, or not applicable. The higher rate applies without a PAN, and the TDS is posted to Tally with the bill. **The rates come from a compiled reference: your CA must verify each section in the TDS master, and try it on a test company first.** See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md).
 * **Supplier PAN** (PAN and TDS details per supplier) and a **TDS register** report, both under **Lists ▾** on the Suppliers side.
 * **Shorter top bar.** Only the two daily screens are tabs (Add Bill · Pay Bill, or Add Invoice · Receive Payment). Unpaid lists, statements, TDS and Supplier PAN are under **Lists ▾**; Reports and Audit Log under **More ▾**; **Pending** sits on the right and lights up when entries are waiting. All keyboard shortcuts are unchanged.
 
