@@ -71,6 +71,11 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.0
+* **TDS on supplier bills (Income-tax Act 2025, section 393).** Switch it on per company (**Settings ⚙️**, administrators). Add Bill then shows a TDS panel: the section and rate are suggested from the supplier's details, the higher no-PAN rate applies when needed, and the TDS is posted to Tally with the bill. See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md).
+* **Supplier PAN** (PAN and TDS details per supplier) and a **TDS register** report, both under **Lists ▾** on the Suppliers side.
+* **Shorter top bar.** Only the two daily screens are tabs (Add Bill · Pay Bill, or Add Invoice · Receive Payment). Unpaid lists, statements, TDS and Supplier PAN are under **Lists ▾**; Reports and Audit Log under **More ▾**; **Pending** sits on the right and lights up when entries are waiting. All keyboard shortcuts are unchanged.
+
 ### v2.0.16
 * **Invoices and receipts while Tally is offline.** Add Invoice and Receive Payment now work like Add Bill / Pay Bill: when Tally is closed they are saved in **Pending** (the invoice number is reserved at once) and posted when Tally is back, invoices before the receipts against them. Unpaid Invoices shows them as *Waiting in Pending*.
 * **Several lines in one invoice.** Add as many lines as you need (up to 50), each with its own sales / income ledger, description, amount and GST.
@@ -89,12 +94,6 @@ flowchart TD
 * **Credit notes and debit notes are not money.** A sales return (Credit Note) or purchase return (Debit Note) still reduces what is due on the invoice / bill, but it is shown as *Credit Note / Debit Note (return)* and is no longer counted as money received or paid.
 * **Bill-wise off warning.** For a supplier or customer whose ledger has *Maintain balances bill-by-bill* off, TallyFlow says so (the bill-wise split is then only a best guess; the total is right). Receipts and invoices for such a ledger are saved without bill details, as Tally expects.
 * Receive Payment links now carry the company, so they open on the right company in any window.
-
-### v2.0.14 (required update)
-* **Customers inside a group are found.** A customer under a group of your own inside *Sundry Debtors* (e.g. *Students*) was shown as *Not a customer*. TallyFlow now reads Tally's group tree, so customers, suppliers and banks in any sub-group are listed.
-* **New Receive Payment design.** Three clear steps: **Who paid?** (search with how much each customer owes), **For which invoice?** (each invoice with received so far, what is left and *Due / Late*) and **How much and how?**. Errors show only when you press Save.
-* **Part payments made easy.** A ₹15,000 invoice paid as 5,000 + 5,000 + 5,000: after each receipt the customer and invoice stay chosen and the amount left is filled in; **Already received** lists every earlier payment of the invoice.
-* **New Customer Statement and Unpaid Invoices design:** each invoice as a card with a progress bar and every payment received against it.
 
 Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 
@@ -609,7 +608,7 @@ flowchart TD
 ```powershell
 python -m pytest
 ```
-Current result: **317 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
+Current result: **706 passed, 34 skipped** (the skipped tests need a live Tally, see below). They include:
 * `tests/test_code_health.py`: finds undefined names and syntax errors without running the code (would have caught the v2.0.6 Edit/Delete bug).
 * `backend/tests/test_voucher_folders.py`: Vch No. read from Tally, folder naming, details PDF, attachments copied, offline Pending folders, renumbering, edit, delete.
 * `backend/tests/test_cash_limit.py`, `test_attachments.py`: cash rules (single payment limit for everyone, day notice and confirmation, offline, CA report and Excel) and attachments (file checks, links, permissions, replace, delete, offline).
