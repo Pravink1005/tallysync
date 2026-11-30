@@ -120,7 +120,9 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 | **Esc** | Close a list or a dialog |
 | **Ctrl + /** | Show all shortcuts |
 
-The cursor is placed in the first field whenever you open a screen. The keys are also shown next to each tab.
+The cursor is placed in the first field whenever you open a screen. The keys are also shown next to each tab and in the menus.
+
+**Top bar:** **Suppliers | Customers**, then that side's two daily screens (Add Bill · Pay Bill, or Add Invoice · Receive Payment), **Lists ▾** (Unpaid Bills / Invoices and Statements), **More ▾** (Reports, Audit Log) and **Pending** on the right (highlighted with a count when entries are waiting). The open page's name is shown on its menu.
 
 ---
 
@@ -371,7 +373,7 @@ Switch to **Customers** at the top left (**Suppliers | Customers**). Make sales 
 
 ## 📊 Reports: Bills & Payments
 
-**Reports** tab (**Alt + 7**). Needs the **Reports** permission (Users → Feature Access Permissions).
+**More ▾ → Reports** (**Alt + 7**). Needs the **Reports** permission (Users → Feature Access Permissions).
 
 **Choose:** Company · Supplier (**All suppliers** or one) · **From** and **To** dates · **Show**: *All bills*, *Still to pay* (not paid + partly paid), *Not paid*, *Partly paid* or *Fully paid*.
 
@@ -424,7 +426,7 @@ TallyFlow talks to Tally Prime on your PC or office network, so **an internet ou
 * Add Bill, Pay Bill, Add Invoice and Receive Payment show that Tally is offline; you can keep working.
 * Company, supplier and ledger lists come from the last time TallyFlow read them from this Tally, with the time shown (e.g. *as of 09:45 today*). TallyFlow saves these every time it reads them while Tally is online.
 * Press **Save** as usual. The bill, payment, invoice or receipt is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **Unpaid Bills** and in Pay Bill's bill list as **Not in Tally yet**; invoices appear in **Unpaid Invoices** and Receive Payment as **Waiting in Pending** (with their number already given), so you can pay or receive against them straight away.
-* The **Pending** tab (**Alt + 6**) shows a count of waiting entries. There you can **Edit** (bills and payments) or **Delete** an entry before it is posted. A waiting invoice or receipt is changed by deleting it and entering it again.
+* **Pending** at the right of the top bar (**Alt + 6**) shows a count of waiting entries. There you can **Edit** (bills and payments) or **Delete** an entry before it is posted. A waiting invoice or receipt is changed by deleting it and entering it again.
 
 **When Tally is back**
 * A banner appears: **"Tally Prime is back. N entries saved while it was offline are waiting."** Choose **Post all to Tally**, **Review first** (opens Pending), or **Later**. TallyFlow never posts on its own without you choosing.

@@ -165,6 +165,16 @@ BODY = {"company": "QA_Company_A", "customer": "Asha Traders", "invoice_ref": "I
 
 
 def test_unpaid_invoices_with_due_dates_and_late_filter(client, superadmin_headers, tally):
+    from backend.app.services import unpaid_bills
+    real = unpaid_bills.add_due
+    unpaid_bills.add_due = lambda rows, terms, today=None: real(rows, terms, today or "2026-11-20")  # fixed 'today'
+    try:
+        _unpaid_invoices_checks(client, superadmin_headers, tally)
+    finally:
+        unpaid_bills.add_due = real
+
+
+def _unpaid_invoices_checks(client, superadmin_headers, tally):
     url = "/api/customers/unpaid?company=QA_Company_A"
     body = client.get(url, headers=superadmin_headers).json()
     inv = {i["ref"]: i for i in body["items"]}
