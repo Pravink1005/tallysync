@@ -110,8 +110,10 @@ def check_invoice_offline(req: InvoiceRequest) -> str:
     return d
 
 
-def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice_no: str = "") -> Dict[str, Any]:
-    """Post a sales invoice. A new customer / group / ledger is created first (create only:
+def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice_no: str = "",
+                 replace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Post a sales invoice. With `replace` ({"delete": fn, "restore": fn, "old": {...}}) it is an edit: inside the same Tally
+    write the old voucher is deleted first and, if Tally rejects the new one, put back. A new customer / group / ledger is created first (create only:
     existing ones are never changed). Raises HTTPException with the reason when it cannot."""
     from src.tally_service import create_master_if_new, post_sales_invoice
 
@@ -161,6 +163,8 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
     per_customer = tally_gateway.fetch_customer_transactions(req.company, customers) if customers else {}
     refs = invoices.invoice_refs(per_customer)
     invoice_no = invoice_no or " ".join(req.invoice_no.split()) or invoices.next_number(db, req.company, d, refs)
+    if replace:  # the invoice being replaced keeps its number
+        refs = [r for r in refs if invoices.norm(r) != invoices.norm(invoice_no)]
     if invoices.norm(invoice_no) in {invoices.norm(r) for r in refs}:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"Invoice number {invoice_no} is already in Tally for {req.company}. Use another number.")
@@ -189,11 +193,18 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
                 return {"success": False, "line_error": f"Could not create {kind.lower()} '{name}': {r.get('line_error') or r.get('message')}"}
             created.append(f"{'group' if kind == 'GROUP' else 'ledger'} {name}")
         first = next(iter(sales_lines))
+        if replace:
+            replace["delete"]()
         res = post_sales_invoice(req.company, d, customer, invoice_no, first, sales_lines[first],
                                  [(n, a) for n, a, _new in tax_ledgers], days, narration=narration, narration_tag=tag,
                                  host=host, port=port, billwise=new_customer or customer not in set(m.get("billwise_off") or []),
                                  lines=list(sales_lines.items()))
         res["created"] = created
+        if replace and not res.get("success"):
+            back = replace["restore"]()
+            res["line_error"] = (res.get("line_error") or res.get("message") or "Tally rejected the invoice.") + (
+                " The original invoice was put back unchanged." if back.get("success") else
+                " WARNING: the original invoice could NOT be put back; enter it again (see the audit log).")
         return res
 
     res = tally_gateway.execute_tally_write(_post)
@@ -207,9 +218,10 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
                    "gst": ", ".join(f"{k} {a:,.2f}" for k, a in fig["taxes"]), "total": total, "credit_days": days}
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user)
     try:
-        log_activity(username=user.username, role=user.role, action="INVOICE_CREATED",
-                     company=req.company, target_ref=invoice_no, new_values={**details_rec, "lines": fig["lines"]}, status="SUCCESS",
-                     diff_summary=f"Invoice {invoice_no} to {customer} for Rs. {total:,.2f}"
+        log_activity(username=user.username, role=user.role, action="INVOICE_EDITED" if replace else "INVOICE_CREATED",
+                     company=req.company, target_ref=invoice_no, old_values=(replace or {}).get("old"),
+                     new_values={**details_rec, "lines": fig["lines"]}, status="SUCCESS",
+                     diff_summary=f"{'Edited invoice' if replace else 'Invoice'} {invoice_no} to {customer} for Rs. {total:,.2f}"
                                   + (f" ({len(fig['lines'])} lines)" if len(fig["lines"]) > 1 else "")
                                   + (f" (incl. GST Rs. {total - fig['taxable']:,.2f})" if fig["taxes"] else "")
                                   + (f"; created {', '.join(res['created'])}" if res.get("created") else "")
@@ -221,7 +233,7 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
         "taxable": fig["taxable"], "taxes": [{"name": n, "amount": a} for n, a, _x in tax_ledgers],
         "voucher_no": rec.vch_no, "vch_type": rec.vch_type or "Sales", "tally_id": tag,
         "credit_days": days, "created": res.get("created", []),
-        "message": f"Invoice {invoice_no} for {receipts._money(total)} saved to {customer}.",
+        "message": f"Invoice {invoice_no} for {receipts._money(total)} {'changed' if replace else 'saved'} for {customer}.",
     }
 
 
@@ -241,8 +253,10 @@ def check_receipt_offline(db: Session, req: ReceiptRequest) -> str:
     return d
 
 
-def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str) -> Dict[str, Any]:
-    """Record money received as a Tally Receipt (against the invoice, or on account)."""
+def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
+                 replace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Record money received as a Tally Receipt (against the invoice, or on account).
+    With `replace` ({"delete", "restore", "old", "old_total", "invoice_ref", "cash_date", "cash_amount"}) it is an edit of that receipt."""
     from backend.app.routers.payments import validate_instrument
     from src.tally_service import ensure_master_ledger, post_single_receipt
 
@@ -264,6 +278,9 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str) -> Dict
     if req.invoice_ref.strip():
         invoice = next((r for r in tally_gateway.fetch_unpaid_invoices([req.company])
                         if r["vendor"] == customer and str(r["ref"]).strip().lower() == req.invoice_ref.strip().lower()), None)
+        if replace:  # the receipt being replaced counts as still to receive (it may have settled the invoice in full)
+            invoice = {**(invoice or {"ref": replace.get("invoice_ref") or req.invoice_ref.strip(), "vendor": customer}),
+                       "amount": round(float((invoice or {}).get("amount") or 0) + float(replace.get("old_total") or 0), 2)}
         if invoice is None:
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"Invoice '{req.invoice_ref}' of {customer} is not open in Tally "
@@ -273,7 +290,10 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str) -> Dict
     cash_names = {c.strip().lower() for c in masters.get("cash") or [] if c} | {"cash"}
     if req.receipt_mode == "Cash":
         txs = tally_gateway.fetch_customer_transactions(req.company, [customer]).get(customer, [])
-        receipts.check_cash(req.amount, receipts.cash_received_on(txs, date_iso, cash_names), customer,
+        already = receipts.cash_received_on(txs, date_iso, cash_names)
+        if replace and replace.get("cash_date") == date_iso:
+            already = max(0.0, already - float(replace.get("cash_amount") or 0))  # the old receipt is going away
+        receipts.check_cash(req.amount, already, customer,
                             f"{date_iso[8:10]}-{date_iso[5:7]}-{date_iso[:4]}")
 
     all_ledgers = list(masters.get("all_ledgers") or [])
@@ -299,12 +319,20 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str) -> Dict
         for name, group in ((tds_ledger, "Current Assets"), (wo_ledger, "Indirect Expenses")):
             if name and name not in all_ledgers:  # never re-file an existing ledger
                 ensure_master_ledger(req.company, name, group, tally_gateway._tally_host(), tally_gateway._tally_port())
-        return post_single_receipt(
+        if replace:
+            replace["delete"]()
+        out = post_single_receipt(
             req.company, date_iso, customer, req.amount, account, invoice_ref=invoice["ref"] if invoice else "",
             tds_amount=req.tds_amount, tds_ledger=tds_ledger, writeoff_amount=req.writeoff_amount,
             writeoff_ledger=wo_ledger, narration=narration, narration_tag=tag,
             billwise=customer not in set(masters.get("billwise_off") or []),
             host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
+        if replace and not out.get("success"):
+            back = replace["restore"]()
+            out["line_error"] = (out.get("line_error") or out.get("message") or "Tally rejected the receipt.") + (
+                " The original receipt was put back unchanged." if back.get("success") else
+                " WARNING: the original receipt could NOT be put back; enter it again (see the audit log).")
+        return out
 
     res = tally_gateway.execute_tally_write(_post)
     if not res.get("success"):
@@ -319,9 +347,9 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str) -> Dict
                "settled": float(total)}
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="receipt", details=details, user=user, atts=atts)
     try:
-        log_activity(username=user.username, role=user.role, action="RECEIPT_POSTED",
-                     company=req.company, target_ref=link_ref, new_values=details, status="SUCCESS",
-                     diff_summary=f"Received Rs. {req.amount:,.2f} from {customer} ({mode_text}) against {link_ref}"
+        log_activity(username=user.username, role=user.role, action="RECEIPT_EDITED" if replace else "RECEIPT_POSTED",
+                     company=req.company, target_ref=link_ref, old_values=(replace or {}).get("old"), new_values=details, status="SUCCESS",
+                     diff_summary=f"{'Edited receipt: ' if replace else ''}Received Rs. {req.amount:,.2f} from {customer} ({mode_text}) against {link_ref}"
                                   + (f", TDS Rs. {req.tds_amount:,.2f}" if req.tds_amount else "")
                                   + (f", written off Rs. {req.writeoff_amount:,.2f}" if req.writeoff_amount else "")
                                   + (f" - Tally Receipt {rec.vch_no}" if rec.vch_no else ""))

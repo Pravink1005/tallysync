@@ -72,6 +72,13 @@ flowchart TD
 ## ✨ What's New
 
 ### v2.1.3
+* **Edit and delete on the Customers side.** In **Customer Statements** and **Unpaid Invoices**:
+  * **Delete a receipt:** the invoice it settled is open again.
+  * **Delete an invoice** that has nothing received against it. Its number is never given out again.
+  * **Edit an invoice** (date, lines, GST, credit days) that has nothing received against it. The customer and the invoice number stay. The old invoice is replaced in Tally by the new one; if Tally refuses the new one, the old one is put back.
+  * **Edit a receipt** (amount, date, how it was received, bank and reference). The customer and the invoice stay. A receipt with TDS or a write-off can be deleted but not edited.
+  * Every change asks first, is done in Tally by the voucher's own id (never by number), and is written to the audit log with the before and after.
+  * Invoices and receipts **waiting in Pending** can now be edited too (the **Edit** pencil on the Pending screen).
 * **No TDS anywhere until it is switched on.** For a company that does not use TDS, the TDS master button in Settings and the TDS and Supplier PAN items in the Lists menu are hidden for everyone, administrators included. Switch it on under **Settings ⚙️ → Rules → TDS**.
 
 ### v2.1.2

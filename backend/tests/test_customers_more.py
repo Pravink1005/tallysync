@@ -186,14 +186,33 @@ def test_offline_receipt_rules_still_apply(client, superadmin_headers, tally):
     assert r.status_code == 422
 
 
-def test_saved_invoice_cannot_be_edited_in_pending(client, superadmin_headers, tally):
+def test_saved_invoice_and_receipt_can_be_edited_in_pending(client, superadmin_headers, tally):
     tally["online"] = False
-    pid = client.post("/api/customers/invoices", json=INV, headers=superadmin_headers).json()["pending_id"]
-    r = client.put(f"/api/pending/{pid}", json=INV, headers=superadmin_headers)
-    assert r.status_code == 409 and "Delete it and enter it again" in r.text
-    rows = client.get("/api/pending", headers=superadmin_headers).json()
-    row = next(x for x in rows if x["id"] == pid)
-    assert (row["kind"], row["vendor"], row["amount"]) == ("invoice", "Asha Traders", 3685.0)
+    q = client.post("/api/customers/invoices", json=INV, headers=superadmin_headers).json()
+    pid, no = q["pending_id"], q["invoice_no"]
+    # change the lines: the reserved number, the customer and the company stay
+    r = client.put(f"/api/pending/{pid}", json={**INV, "invoice_no": "",
+                                                "lines": [{"ledger": "Service Income", "amount": 2000, "gst_rate": 0}]}, headers=superadmin_headers)
+    assert r.status_code == 200, r.text
+    row = next(x for x in client.get("/api/pending", headers=superadmin_headers).json() if x["id"] == pid)
+    assert (row["kind"], row["amount"], row["ref"]) == ("invoice", 2000.0, no)
+    bad = client.put(f"/api/pending/{pid}", json={**INV, "invoice_date": "not a date"}, headers=superadmin_headers)
+    assert bad.status_code in (409, 422)
+    # a receipt: amount, date and mode can change; who and which invoice cannot
+    rq = client.post("/api/customers/receipts", json={"company": "QA_Company_A", "customer": "Asha Traders", "invoice_ref": no, "receipt_mode": "Cash",
+                                                      "receipt_date": "2026-11-02", "amount": 100}, headers=superadmin_headers).json()
+    r2 = client.put(f"/api/pending/{rq['pending_id']}", json={"customer": "Bala Stores", "invoice_ref": "X", "receipt_mode": "UPI", "amount": 250,
+                                                              "bank_account": "Canara Bank", "instrument_ref": "UPI123456789"}, headers=superadmin_headers)
+    assert r2.status_code == 200, r2.text
+    row2 = next(x for x in client.get("/api/pending", headers=superadmin_headers).json() if x["id"] == rq["pending_id"])
+    assert (row2["vendor"], row2["amount"]) == ("Asha Traders", 250.0)
+    assert client.put(f"/api/pending/{rq['pending_id']}", json={"receipt_mode": "UPI", "bank_account": "", "instrument_ref": ""},
+                      headers=superadmin_headers).status_code == 422            # a UPI receipt still needs its reference
+    # Tally back: the edited entries are what gets posted
+    tally["online"] = True
+    out = client.post("/api/pending/post", json={}, headers=superadmin_headers).json()
+    assert out["posted"] == 2, [r.get("error") for r in out["results"]]
+    assert tally["receipts"][-1]["amount"] == 250 and sum(a for _n, a in tally["posted"][-1]["lines"]) == 2000
 
 
 # ----------------------------------------------------------------------------- lists, summary, Excel

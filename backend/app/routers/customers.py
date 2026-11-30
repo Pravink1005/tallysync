@@ -10,13 +10,14 @@ from datetime import date as _date
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
 from backend.app.deps import require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
-from backend.app.services import (credit_terms, customer_posting as cp, excel_export as xl, invoices, pending_queue,
+from backend.app.services import (credit_terms, customer_changes, customer_posting as cp, excel_export as xl, invoices, pending_queue,
                                   receipts, tally_gateway, unpaid_bills, voucher_folders)
 from backend.app.services.customer_posting import InvoiceRequest, ReceiptRequest  # noqa: F401  (API models)
 from backend.app.services.statement_matching import match_bills_and_payments
@@ -96,12 +97,14 @@ def unpaid_invoices(
     if due:
         rows = unpaid_bills.due_filter(rows, due)
     keep = ("company", "customer", "ref", "date", "amount", "original_amount", "paid_amount", "notes_amount", "voucher_no",
-            "due_date", "due_source", "overdue_days", "days_to_due", "payments", "is_opening", "pending")
+            "due_date", "due_source", "overdue_days", "days_to_due", "payments", "is_opening", "pending", "master_id", "vch_type")
     items = [{k: r.get(k) for k in keep} for r in rows]
     for i in items:
         i["billwise_off"] = i["customer"] in off
         i["date"] = iso(i["date"])
         i["pending"] = bool(i.get("pending"))
+        # may be changed / deleted here: a Sales invoice of Tally with nothing received against it
+        i["can_change"] = bool(i.get("master_id")) and not i.get("payments") and not i.get("is_opening") and not i["pending"]             and str(i.get("vch_type") or "").lower() == "sales"
     items = _sort(items, sort, "customer")
     if format == "xlsx":
         sheet = ("Unpaid invoices", ["Invoice date", "Customer", "Invoice no", "Tally Vch", "Amount", "Received", "Credit notes",
@@ -128,6 +131,19 @@ def _statement(db: Session, company: str, name: str, txs: List[Dict[str, Any]], 
     terms = credit_terms.get_terms(db, company, "customer")
     today = _date.today().isoformat()
     rows = []
+    by_mid = {str(t.get("master_id") or ""): t for t in recs if t.get("master_id")}
+
+    def _receipt_flags(p: Any) -> Dict[str, Any]:
+        raw = by_mid.get(str(getattr(p, "master_id", "") or ""))
+        can_del = customer_changes.receipt_can_delete(raw)
+        shape = customer_changes.receipt_shape(raw, name) if can_del else None
+        can_edit = bool(shape) and abs(shape["amount"] - float(p.amount)) < 0.01
+        out = {"master_id": getattr(p, "master_id", "") or "", "can_delete": can_del, "can_edit": can_edit}
+        if can_edit:   # what the edit form starts with
+            cash = {c.strip().lower() for c in (tally_gateway.fetch_masters(company).get("cash") or [])} | {"cash"}
+            out.update(customer_changes.receipt_prefill(raw, shape, cash), against=shape["invoice_ref"])
+        return out
+
     for inv in sorted(matched, key=lambda i: str(i.bill_date), reverse=True):
         d = iso(inv.bill_date)
         due, src = credit_terms.due_date(d, unpaid_bills._tally_due(invs, inv), terms, name)
@@ -139,8 +155,10 @@ def _statement(db: Session, company: str, name: str, txs: List[Dict[str, Any]], 
             "due_date": due if open_ else "", "due_source": src,
             "late_days": (_date.fromisoformat(today) - _date.fromisoformat(due)).days if open_ and due and due < today else 0,
             "receipts": [{"vch_no": p.voucher_no, "date": iso(p.date), "amount": round(p.amount, 2),
-                          "ref": p.reference or "", "type": p.voucher_type, "is_note": p.is_note} for p in inv.payments],
+                          "ref": p.reference or "", "type": p.voucher_type, "is_note": p.is_note, **_receipt_flags(p)} for p in inv.payments],
             "is_opening": bool(inv.is_opening),
+            "master_id": inv.master_id or "",
+            "can_change": bool(inv.master_id) and not inv.payments and not inv.is_opening and str(inv.voucher_type).lower() == "sales",
         })
     receipt_dates = [r_["date"] for row in rows for r_ in row["receipts"] if not r_["is_note"] and r_["date"]]
     receipt_dates += [iso(a.date) for a in advances if not a.is_note and iso(a.date)]
@@ -155,7 +173,7 @@ def _statement(db: Session, company: str, name: str, txs: List[Dict[str, Any]], 
         "avg_pay_days": round(sum(pay_days) / len(pay_days)) if pay_days else None,
         "company": company, "customer": name, "invoices": rows,
         "advances": [{"vch_no": a.voucher_no, "date": iso(a.date), "amount": round(a.amount, 2), "ref": a.reference or "",
-                      "type": a.voucher_type, "is_note": a.is_note} for a in advances],
+                      "type": a.voucher_type, "is_note": a.is_note, **_receipt_flags(a)} for a in advances],
         "billwise_off": name in off,
         "total_notes": round(sum(float(t.get("paid_amount") or 0) for t in recs if t.get("is_note")), 2),
         "total_invoiced": round(sum(r["amount"] for r in rows), 2),
@@ -352,3 +370,72 @@ def create_invoice(
                 "message": f"Tally Prime is offline: invoice {payload['invoice_no']} for {receipts._money(total)} is saved "
                            "and will be posted when Tally is back (see Pending)."}
     return cp.post_invoice(db, req, current_user, voucher_folders.new_tag())
+
+
+# ---------------------------------------------------------------------------- change / delete (invoices and receipts)
+
+class InvoiceEditRequest(InvoiceRequest):
+    original_ref: str = Field(..., min_length=1, description="The invoice being changed (its number stays)")
+
+
+class ReceiptEditRequest(ReceiptRequest):
+    master_id: str = Field(..., min_length=1, description="Tally's id of the receipt being changed")
+
+
+class InvoiceDeleteRequest(BaseModel):
+    company: str
+    customer: str
+    ref: str = Field(..., min_length=1)
+    reason: str = Field("", max_length=300)
+
+
+class ReceiptDeleteRequest(BaseModel):
+    company: str
+    customer: str
+    master_id: str = Field(..., min_length=1)
+    reason: str = Field("", max_length=300)
+
+
+@router.get("/invoices/detail")
+def invoice_detail(
+    company: str = Query(...), customer: str = Query(...), ref: str = Query(...),
+    current_user: User = Depends(require_permission("add_invoice")),
+) -> Dict[str, Any]:
+    """An invoice of Tally as Add Invoice needs it to edit it (lines, GST kind, a best-guess GST rate)."""
+    verify_company_scope(company, current_user)
+    cp.company_open(company)
+    cust = customer_changes.resolve_customer(company, customer)
+    raw, _item = customer_changes.find_invoice(company, cust, ref, "changed")
+    return {"company": company, "customer": cust, **customer_changes.invoice_detail(raw, cust, tally_gateway.fetch_masters(company))}
+
+
+@router.put("/invoices")
+def edit_invoice(req: InvoiceEditRequest, current_user: User = Depends(require_permission("add_invoice")),
+                 db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Change an invoice that has nothing received against it: date, lines, GST, credit days (customer and number stay)."""
+    verify_company_scope(req.company, current_user)
+    return customer_changes.edit_invoice(db, current_user, req)
+
+
+@router.delete("/invoices")
+def delete_invoice(req: InvoiceDeleteRequest, current_user: User = Depends(require_permission("add_invoice")),
+                   db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Delete an invoice that has nothing received against it (its number is not given out again)."""
+    verify_company_scope(req.company, current_user)
+    return customer_changes.delete_invoice(db, current_user, req.company, req.customer, req.ref, req.reason)
+
+
+@router.put("/receipts")
+def edit_receipt(req: ReceiptEditRequest, current_user: User = Depends(require_permission("receive_payment")),
+                 db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Change a plain receipt (amount, date, mode, bank, reference). Customer and invoice stay."""
+    verify_company_scope(req.company, current_user)
+    return customer_changes.edit_receipt(db, current_user, req)
+
+
+@router.delete("/receipts")
+def delete_receipt(req: ReceiptDeleteRequest, current_user: User = Depends(require_permission("receive_payment")),
+                   db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Delete a receipt; the invoice it settled is open again."""
+    verify_company_scope(req.company, current_user)
+    return customer_changes.delete_receipt(db, current_user, req.company, req.customer, req.master_id, req.reason)

@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Clock, FileText, Plus, Search, Trash2, WifiOff, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Clock, FileText, Pencil, Plus, Search, Trash2, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
+import { apiError } from '../utils/customerChanges';
 
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
@@ -46,7 +47,14 @@ export const AddInvoicePage: React.FC = () => {
   const { success } = useToast();
   const navigate = useNavigate();
   const qc = useQueryClient();
-
+  const [sp] = useSearchParams();
+  // Edit mode: ?edit=<invoice>&customer=<name>&company=<company> changes an invoice in Tally (nothing received against it);
+  // ?pending=<id> changes an invoice that is still waiting in Pending.
+  const editRef = sp.get('edit') || '';
+  const pendingId = sp.get('pending') || '';
+  const editMode = !!editRef || !!pendingId;
+  const [loadError, setLoadError] = useState('');
+  const [loaded, setLoaded] = useState(!editMode);
   const [date, setDate] = useState(today());
   const [customer, setCustomer] = useState('');
   const [listOpen, setListOpen] = useState(false);
@@ -74,6 +82,42 @@ export const AddInvoicePage: React.FC = () => {
     setLines((ls) => ls.map((l) => (l.ledger ? l : { ...l, ledger: remembered(`tf_invoice_ledger|${company}`) || s.income_ledgers[0] || 'Sales' })));
     if (!group) setGroup(remembered(`tf_invoice_group|${company}`) || 'Sundry Debtors');
   }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!editMode || loaded) return;
+    const co = sp.get('company');
+    if (co && co !== company) { setCompany(co); return; }
+    if (!company) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let d: any;
+        if (editRef) {
+          d = (await api.get('/customers/invoices/detail', { params: { company, customer: sp.get('customer') || '', ref: editRef } })).data;
+        } else {
+          const e = ((await api.get('/pending')).data as any[]).find((x) => x.id === pendingId && x.kind === 'invoice');
+          if (!e) throw new Error('This invoice is no longer waiting in Pending.');
+          d = { ...e.payload };
+        }
+        if (cancelled) return;
+        setCustomer(d.customer || sp.get('customer') || '');
+        setInvoiceNo(d.invoice_no || '');
+        setDate(d.invoice_date || today());
+        setCreditDays(d.credit_days != null ? String(d.credit_days) : '');
+        setKind(d.gst_kind === 'inter' ? 'inter' : 'intra');
+        if (d.customer_group) setGroup(d.customer_group);
+        setLines((d.lines || []).map((l: any) => {
+          const r = Number(l.gst_rate) || 0;
+          const preset = [5, 12, 18, 28].includes(r);
+          return { ...newLine(l.ledger), description: l.description || '', amount: String(l.amount), rate: r ? (preset ? String(r) : 'custom') : '', customRate: r && !preset ? String(r) : '' };
+        }));
+        setLoaded(true);
+      } catch (e: any) {
+        if (!cancelled) setLoadError(e?.message && !e?.response ? e.message : apiError(e, 'Could not open this invoice.'));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [editMode, loaded, company]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const existing = s?.customers.find((c) => norm(c) === norm(customer));
   const isNew = !!customer.trim() && !existing;
@@ -109,8 +153,8 @@ export const AddInvoicePage: React.FC = () => {
   const problems = useMemo(() => {
     const p: string[] = [];
     if (!customer.trim()) p.push('Enter the customer.');
-    if (isNew && !finalGroup) p.push('Choose a group for the new customer.');
-    if (ownNo && !invoiceNo.trim()) p.push('Type the invoice number, or use the automatic one.');
+    if (isNew && !finalGroup && !editMode) p.push('Choose a group for the new customer.');
+    if (ownNo && !invoiceNo.trim() && !editMode) p.push('Type the invoice number, or use the automatic one.');
     lines.forEach((l, i) => {
       const n = lines.length > 1 ? ` (line ${i + 1})` : '';
       if (!l.ledger.trim()) p.push(`Choose the sales / income ledger${n}.`);
@@ -124,13 +168,28 @@ export const AddInvoicePage: React.FC = () => {
   }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines]);
 
   const save = useMutation({
-    mutationFn: async () => (await api.post('/customers/invoices', {
-      company, customer: existing || customer, customer_group: finalGroup || 'Sundry Debtors',
-      invoice_no: ownNo ? invoiceNo.trim() : '', invoice_date: date, gst_kind: kind,
-      lines: lines.map((l) => ({ ledger: l.ledger.trim(), description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
-      credit_days: creditDays.trim() === '' ? null : days,
-    })).data,
+    mutationFn: async () => {
+      const body = {
+        invoice_date: date, gst_kind: kind,
+        lines: lines.map((l) => ({ ledger: l.ledger.trim(), description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
+        credit_days: creditDays.trim() === '' ? null : days,
+      };
+      if (editRef) return (await api.put('/customers/invoices', { ...body, company, customer: existing || customer, original_ref: editRef })).data;
+      if (pendingId) return (await api.put(`/pending/${pendingId}`, body)).data;
+      return (await api.post('/customers/invoices', {
+        ...body, company, customer: existing || customer, customer_group: finalGroup || 'Sundry Debtors', invoice_no: ownNo ? invoiceNo.trim() : '',
+      })).data;
+    },
     onSuccess: (r) => {
+      if (editMode) {
+        success(pendingId ? 'Saved' : 'Invoice changed', pendingId ? 'The invoice will be posted with these details.' : (r.message || 'The invoice was changed in Tally.'));
+        qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
+        qc.invalidateQueries({ queryKey: ['customer-statement'] });
+        qc.invalidateQueries({ queryKey: ['customer-summary'] });
+        qc.invalidateQueries({ queryKey: ['pending'] });
+        navigate(pendingId ? '/pending' : `/customers?customer=${encodeURIComponent(customer)}`);
+        return;
+      }
       remember(`tf_invoice_ledger|${company}`, lines[0].ledger.trim());
       if (isNew && finalGroup) remember(`tf_invoice_group|${company}`, finalGroup);
       setDone({ no: r.invoice_no, customer: r.customer, total: r.total, vch: r.voucher_no ? `${r.vch_type} ${r.voucher_no}` : null,
@@ -154,8 +213,10 @@ export const AddInvoicePage: React.FC = () => {
     <div className="space-y-5 max-w-6xl">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2"><FileText className="w-6 h-6 text-primary" /> Add Invoice</h2>
-          <p className="text-sm text-text-muted mt-1">A sales invoice to a customer, saved in Tally. New customers are created for you.</p>
+          <h2 className="text-xl font-bold text-text flex items-center gap-2">
+            {editMode ? <Pencil className="w-6 h-6 text-primary" /> : <FileText className="w-6 h-6 text-primary" />} {editMode ? `Edit Invoice ${invoiceNo}` : 'Add Invoice'}
+          </h2>
+          <p className="text-sm text-text-muted mt-1">{editMode ? 'The customer and the invoice number stay the same.' : 'A sales invoice to a customer, saved in Tally. New customers are created for you.'}</p>
         </div>
         <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
@@ -164,7 +225,19 @@ export const AddInvoicePage: React.FC = () => {
         </select>
       </div>
 
-      {s?.offline && (
+      {editMode && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm" role="status">
+          <button type="button" onClick={() => navigate(pendingId ? '/pending' : `/customers?customer=${encodeURIComponent(sp.get('customer') || '')}`)}
+            className="inline-flex items-center gap-1.5 text-primary font-semibold hover:underline"><ArrowLeft className="w-4 h-4" /> Back</button>
+          <span className="text-text-muted">
+            {pendingId ? 'This invoice is waiting in Pending and has not reached Tally yet.' : 'The old invoice is replaced in Tally by this one. If Tally refuses the new one, the old one is put back. GST rates are worked out from the old invoice: check them before saving.'}
+          </span>
+          {!loaded && !loadError && <span className="text-text-muted">Opening the invoice...</span>}
+        </div>
+      )}
+      {loadError && <div className="text-sm text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5" role="alert">{loadError}</div>}
+
+      {s?.offline && !editRef && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
           <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
           <div><b className="text-text">Tally Prime is offline.</b> <span className="text-text-muted">
@@ -207,10 +280,10 @@ export const AddInvoicePage: React.FC = () => {
           <Step n={1} title="Customer" done={!!customer.trim() && (!isNew || !!finalGroup)}>
             <div className="relative">
               <Search className="w-4 h-4 text-text-muted absolute left-3 top-3.5" />
-              <input value={customer} aria-label="Customer" autoComplete="off" placeholder="Search a customer, or type a new name"
+              <input value={customer} aria-label="Customer" autoComplete="off" disabled={editMode} placeholder="Search a customer, or type a new name"
                 onChange={(e) => { setCustomer(e.target.value); setListOpen(true); }} onFocus={() => setListOpen(true)}
                 onBlur={() => setTimeout(() => setListOpen(false), 150)} className={`${input} pl-9`} />
-              {listOpen && (matches.length > 0 || isNew) && (
+              {listOpen && !editMode && (matches.length > 0 || isNew) && (
                 <ul className="absolute z-10 mt-1 w-full max-h-64 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl divide-y divide-border" role="listbox">
                   {isNew && (
                     <li role="option" aria-selected="false">
@@ -230,7 +303,7 @@ export const AddInvoicePage: React.FC = () => {
               )}
             </div>
             {existing && <p className="text-xs text-emerald-400 mt-2">Existing customer in Tally.</p>}
-            {isNew && (
+            {isNew && !editMode && (
               <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
                 <div className="text-sm text-text"><b>New customer:</b> "{customer.trim()}" will be created in Tally (bill-wise on).</div>
                 <label className={lbl} htmlFor="inv-group">Put in group</label>
@@ -254,14 +327,18 @@ export const AddInvoicePage: React.FC = () => {
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="sm:col-span-1">
                 <span className={lbl}>Invoice number</span>
-                {ownNo ? (
+                {editMode ? (
+                  <div className={`${input} font-mono bg-surface-raised`} aria-label="Invoice number (stays the same)">{invoiceNo || '...'}</div>
+                ) : ownNo ? (
                   <input aria-label="Invoice number" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} className={`${input} font-mono`} placeholder="Your number" />
                 ) : (
                   <div className={`${input} font-mono bg-surface-raised`} aria-label="Automatic invoice number">{s?.next_invoice_no || '...'}</div>
                 )}
-                <button type="button" onClick={() => { setOwnNo(!ownNo); setInvoiceNo(''); }} className="text-xs text-primary font-semibold mt-1 hover:underline">
-                  {ownNo ? 'Use the automatic number' : 'Type my own number'}
-                </button>
+                {!editMode && (
+                  <button type="button" onClick={() => { setOwnNo(!ownNo); setInvoiceNo(''); }} className="text-xs text-primary font-semibold mt-1 hover:underline">
+                    {ownNo ? 'Use the automatic number' : 'Type my own number'}
+                  </button>
+                )}
               </div>
               <div>
                 <label className={lbl} htmlFor="inv-date">Invoice date</label>
@@ -349,7 +426,7 @@ export const AddInvoicePage: React.FC = () => {
           <dl className="text-sm space-y-2">
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
               <dd className="font-semibold text-right truncate">{customer.trim() || '-'}{isNew && <span className="ml-1 text-2xs text-primary font-bold">NEW</span>}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-mono">{ownNo ? invoiceNo || '-' : s?.next_invoice_no || '-'}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-mono">{editMode || ownNo ? invoiceNo || '-' : s?.next_invoice_no || '-'}</dd></div>
             {lines.length > 1 && <div className="flex justify-between"><dt className="text-text-muted">Lines</dt><dd>{lines.length}</dd></div>}
             <div className="flex justify-between"><dt className="text-text-muted">Amount{anyGst ? ' before GST' : ''}</dt><dd className="font-mono">{formatINR(taxable)}</dd></div>
             {taxes.map(([n, v]) => (
@@ -361,9 +438,9 @@ export const AddInvoicePage: React.FC = () => {
           {tried && problems.length > 0 && (
             <ul className="mt-3 text-xs text-rose-400 space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
           )}
-          <button type="submit" disabled={save.isPending || !s}
+          <button type="submit" disabled={save.isPending || !s || !loaded}
             className="mt-4 w-full py-3 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-60 transition">
-            {save.isPending ? 'Saving...' : `${s?.offline ? 'Save to Pending' : 'Save invoice'}${total > 0 ? ` of ${formatINR(total)}` : ''}`}
+            {save.isPending ? 'Saving...' : editMode ? `Save changes${total > 0 ? ` (${formatINR(total)})` : ''}` : `${s?.offline ? 'Save to Pending' : 'Save invoice'}${total > 0 ? ` of ${formatINR(total)}` : ''}`}
           </button>
         </aside>
       </form>

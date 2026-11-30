@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, Download, Search, Users } from 'lucide-react';
+import { ChevronRight, Download, Pencil, Search, Trash2, Users } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -9,14 +9,21 @@ import { downloadError, downloadFile } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
+import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
+import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
+import { apiError, deleteInvoice, deleteReceipt, editInvoiceUrl, editReceipt } from '../utils/customerChanges';
 
 interface Row {
   invoice_ref: string; date: string; vch_no: string; amount: number; received: number; balance: number;
-  status: string; due_date: string; is_opening?: boolean;
-  receipts: { vch_no: string; date: string; amount: number; ref: string; type?: string; is_note?: boolean }[];
+  status: string; due_date: string; is_opening?: boolean; master_id?: string; can_change?: boolean;
+  receipts: ReceiptRow[];
+}
+interface ReceiptRow {
+  vch_no: string; date: string; amount: number; ref: string; type?: string; is_note?: boolean;
+  master_id?: string; can_delete?: boolean; can_edit?: boolean; account?: string; mode?: string; instrument_ref?: string; against?: string;
 }
 interface Statement {
-  customer: string; invoices: Row[]; advances: { vch_no: string; date: string; amount: number; ref: string; type?: string }[];
+  customer: string; invoices: Row[]; advances: ReceiptRow[];
   total_invoiced: number; total_received: number; balance: number; total_notes?: number; billwise_off?: boolean;
   late?: number; open_invoices?: number; last_received?: string; avg_pay_days?: number | null;
 }
@@ -40,7 +47,27 @@ export const CustomerStatementsPage: React.FC = () => {
   const [customer, setCustomer] = useState(sp.get('customer') || '');  // '' = all customers
   const [find, setFind] = useState('');
   const [exporting, setExporting] = useState(false);
-  const { error } = useToast();
+  const { error, success } = useToast();
+  const qc = useQueryClient();
+  const [delInvoice, setDelInvoice] = useState<Row | null>(null);
+  const [delReceipt, setDelReceipt] = useState<ReceiptRow | null>(null);
+  const [editRec, setEditRec] = useState<ReceiptRow | null>(null);
+  const [busyChange, setBusyChange] = useState(false);
+  const [changeError, setChangeError] = useState('');
+  const closeChange = () => { setDelInvoice(null); setDelReceipt(null); setEditRec(null); setChangeError(''); };
+  const changed = (title: string, message: string) => {
+    success(title, message);
+    closeChange();
+    qc.invalidateQueries({ queryKey: ['customer-statement'] });
+    qc.invalidateQueries({ queryKey: ['customer-summary'] });
+    qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
+  };
+  const run = async (fn: () => Promise<{ message?: string }>, title: string) => {
+    setBusyChange(true); setChangeError('');
+    try { changed(title, (await fn()).message || 'Done.'); }
+    catch (e) { setChangeError(apiError(e, 'Tally did not accept the change.')); }
+    finally { setBusyChange(false); }
+  };
 
   const { data: masters } = useQuery<{ customers?: string[] }>({
     queryKey: ['masters', company],
@@ -81,8 +108,39 @@ export const CustomerStatementsPage: React.FC = () => {
   const receive = (ref: string) =>
     navigate(`/receive-payment?company=${encodeURIComponent(company)}&customer=${encodeURIComponent(customer)}&invoice=${encodeURIComponent(ref)}`);
 
+  const ReceiptActions: React.FC<{ r: ReceiptRow }> = ({ r }) => !hasPermission('receive_payment') ? null : (
+    <span className="flex items-center gap-1">
+      {r.can_edit && (
+        <button type="button" onClick={() => { setChangeError(''); setEditRec(r); }} aria-label={`Edit receipt ${r.vch_no}`} title="Edit this receipt"
+          className="p-1.5 rounded text-text-muted hover:text-text hover:bg-surface-raised"><Pencil className="w-3.5 h-3.5" /></button>
+      )}
+      {r.can_delete && (
+        <button type="button" onClick={() => { setChangeError(''); setDelReceipt(r); }} aria-label={`Delete receipt ${r.vch_no}`} title="Delete this receipt"
+          className="p-1.5 rounded text-rose-400 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button>
+      )}
+    </span>
+  );
+
   return (
     <div className="space-y-5 max-w-6xl">
+      {delInvoice && (
+        <ConfirmDeleteModal title={`Delete invoice ${delInvoice.invoice_ref}?`} confirmLabel="Delete invoice" busy={busyChange} error={changeError} onClose={closeChange}
+          onConfirm={(reason) => run(() => deleteInvoice(company, customer, delInvoice.invoice_ref, reason), 'Invoice deleted')}>
+          {formatINR(delInvoice.amount)} for {customer} will be removed from Tally. Nothing was received against it. Its number is not used again.
+        </ConfirmDeleteModal>
+      )}
+      {delReceipt && (
+        <ConfirmDeleteModal title="Delete this receipt?" confirmLabel="Delete receipt" busy={busyChange} error={changeError} onClose={closeChange}
+          onConfirm={(reason) => run(() => deleteReceipt(company, customer, delReceipt.master_id || '', reason), 'Receipt deleted')}>
+          The receipt of {formatINR(delReceipt.amount)} ({dmy(delReceipt.date)}) is removed from Tally{delReceipt.against ? `, and invoice ${delReceipt.against} is open again` : (s?.invoices.some((i) => i.receipts.some((x) => x.master_id === delReceipt.master_id)) ? ', and the invoice it settled is open again' : '')}.
+        </ConfirmDeleteModal>
+      )}
+      {editRec && (
+        <ReceiptEditModal title={`Edit receipt ${editRec.vch_no}`} company={company} customer={customer} against={editRec.against || ''} busy={busyChange} error={changeError}
+          initial={{ amount: String(editRec.amount), receipt_date: editRec.date, receipt_mode: editRec.mode || 'Net Banking (NEFT)', bank_account: editRec.account || '', instrument_ref: editRec.instrument_ref || '' }}
+          onClose={closeChange}
+          onSubmit={(v: ReceiptValues) => run(() => editReceipt(company, customer, editRec.master_id || '', editRec.against || '', v), 'Receipt changed')} />
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><Users className="w-6 h-6 text-blue-400" /> Customer Statement</h2>
@@ -240,20 +298,34 @@ export const CustomerStatementsPage: React.FC = () => {
                   {r.receipts.length > 0 && (
                     <ol className="mt-3 space-y-1.5 text-sm">
                       {r.receipts.map((p, i) => (
-                        <li key={p.vch_no + p.date} className="flex justify-between gap-3">
+                        <li key={p.vch_no + p.date} className="flex items-center justify-between gap-3">
                           <span className="text-text-muted">{i + 1}. {dmy(p.date)} · {p.type || 'Receipt'} {p.vch_no}{p.is_note ? ' (return, not money)' : ''}{p.ref ? ` · ${p.ref}` : ''}</span>
-                          <span className={`font-mono ${p.is_note ? 'text-amber-300' : 'text-emerald-400'}`}>{formatINR(p.amount)}</span>
+                          <span className="flex items-center gap-2">
+                            <span className={`font-mono ${p.is_note ? 'text-amber-300' : 'text-emerald-400'}`}>{formatINR(p.amount)}</span>
+                            <ReceiptActions r={p} />
+                          </span>
                         </li>
                       ))}
                     </ol>
                   )}
-                  {r.balance > 0.01 && hasPermission('receive_payment') && (
-                    <div className="mt-3 text-right">
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                    {r.can_change && hasPermission('add_invoice') && (
+                      <>
+                        <button type="button" onClick={() => navigate(editInvoiceUrl(company, customer, r.invoice_ref))} aria-label={`Edit invoice ${r.invoice_ref}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-text text-sm font-semibold hover:bg-surface-raised"><Pencil className="w-3.5 h-3.5" /> Edit</button>
+                        <button type="button" onClick={() => setDelInvoice(r)} aria-label={`Delete invoice ${r.invoice_ref}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/40 text-rose-400 text-sm font-semibold hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+                      </>
+                    )}
+                    {r.balance > 0.01 && hasPermission('receive_payment') && (
                       <button type="button" onClick={() => receive(r.invoice_ref)}
                         className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold">
                         Receive payment
                       </button>
-                    </div>
+                    )}
+                  </div>
+                  {!r.can_change && r.receipts.length > 0 && !r.is_opening && hasPermission('add_invoice') && (
+                    <p className="mt-2 text-xs text-text-muted text-right">To change or delete this invoice, delete the receipts above first.</p>
                   )}
                 </article>
               );
@@ -268,9 +340,9 @@ export const CustomerStatementsPage: React.FC = () => {
               <h3 className="text-sm font-bold text-text mb-3">Received without an invoice (advance)</h3>
               <ul className="space-y-1.5 text-sm">
                 {s.advances.map((a) => (
-                  <li key={a.vch_no + a.date} className="flex justify-between gap-3">
+                  <li key={a.vch_no + a.date} className="flex items-center justify-between gap-3">
                     <span className="text-text-muted">{a.date ? dmy(a.date) : 'Opening'} · {a.type || 'Receipt'} {a.vch_no}{a.ref ? ` · ${a.ref}` : ''}</span>
-                    <span className="font-mono">{formatINR(a.amount)}</span>
+                    <span className="flex items-center gap-2"><span className="font-mono">{formatINR(a.amount)}</span><ReceiptActions r={a} /></span>
                   </li>
                 ))}
               </ul>

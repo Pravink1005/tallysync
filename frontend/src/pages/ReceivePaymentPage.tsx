@@ -23,6 +23,7 @@ export interface OpenInvoice {
   paid_amount: number; voucher_no: string; due_date: string; overdue_days: number | null; days_to_due: number | null;
   payments?: { voucher_no: string; date: string; amount: number; type?: string; is_note?: boolean }[];
   notes_amount?: number; is_opening?: boolean; billwise_off?: boolean; pending?: boolean;
+  master_id?: string; can_change?: boolean;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

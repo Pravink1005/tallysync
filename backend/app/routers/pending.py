@@ -12,7 +12,7 @@ from backend.app.db import get_db
 from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
 from backend.app.schemas import BillCreateRequest, PaymentRequest
-from backend.app.services import pending_queue, tds_register
+from backend.app.services import customer_posting as cp, pending_queue, tds_register
 
 router = APIRouter(prefix="/api/pending", tags=["Saved while Tally offline"])
 
@@ -82,11 +82,17 @@ def edit_entry(
     """Change a waiting (or failed) entry before it is posted. Same checks as Add Bill / Pay Bill."""
     entry = pending_queue.get_visible(db, current_user, entry_id)
     _check_permission(entry, current_user)
-    if entry.kind in ("invoice", "receipt"):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail=f"A saved {entry.kind} cannot be edited here. Delete it and enter it again.")
-    model = BillCreateRequest if entry.kind == "bill" else PaymentRequest
+    model = {"bill": BillCreateRequest, "payment": PaymentRequest, "invoice": cp.InvoiceRequest, "receipt": cp.ReceiptRequest}[entry.kind]
     old_payload = pending_queue.payload_of(entry)
+    if entry.kind in ("invoice", "receipt"):
+        payload = {**old_payload, **payload}                               # a field that is not sent keeps its value
+        if entry.kind == "invoice":
+            payload["invoice_no"] = " ".join(str(payload.get("invoice_no") or old_payload.get("invoice_no") or "").split())
+            other = pending_queue.waiting_invoice(db, entry.company, payload["invoice_no"])
+            if other is not None and other.id != entry.id:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"Invoice {payload['invoice_no']} is already saved and waiting (see Pending).")
+        else:
+            payload["customer"], payload["invoice_ref"] = old_payload.get("customer"), old_payload.get("invoice_ref", "")  # who and which invoice stay
     if entry.kind == "bill":
         # This screen has no TDS fields: keep the bill's TDS choice and GST, and re-calculate TDS on the new amount below.
         payload = {**{k: old_payload[k] for k in ("tds", "gst_amount") if old_payload.get(k) is not None and k not in payload}, **payload}
@@ -103,6 +109,10 @@ def edit_entry(
                                                  clean.get("gst_amount"), clean.get("tds"), exclude_ids=[e.id for e in old_tds_entries])
         if new_dec:
             clean.update(tds_register.queue_fields(new_dec))
+    if entry.kind == "invoice":
+        cp.check_invoice_offline(cp.InvoiceRequest(**clean))
+    if entry.kind == "receipt":
+        cp.check_receipt_offline(db, cp.ReceiptRequest(**clean))
     if entry.kind == "payment":
         from backend.app.routers.payments import validate_instrument
         from backend.app.services import cash_limit

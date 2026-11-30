@@ -188,7 +188,7 @@ def test_customer_statement(client, superadmin_headers, tally):
     st = client.get("/api/customers/Asha%20Traders/statement?company=QA_Company_A", headers=superadmin_headers).json()
     rows = {r["invoice_ref"]: r for r in st["invoices"]}
     assert (rows["INV-1"]["status"], rows["INV-1"]["received"], rows["INV-1"]["balance"]) == ("Partly received", 5000.0, 6800.0)
-    assert rows["INV-1"]["receipts"] == [{"vch_no": "1", "date": "2026-11-02", "amount": 5000.0, "ref": "", "type": "Receipt", "is_note": False}]
+    assert rows["INV-1"]["receipts"] == [{"vch_no": "1", "date": "2026-11-02", "amount": 5000.0, "ref": "", "type": "Receipt", "is_note": False, "master_id": "R1", "can_delete": True, "can_edit": False}]
     assert rows["INV-2"]["status"] == "Not received" and rows["INV-2"]["due_date"] == "2026-11-26"
     assert [a["amount"] for a in st["advances"]] == [150000.0]  # on account
     assert (st["total_invoiced"], st["total_received"], st["balance"]) == (61800.0, 155000.0, -93200.0)

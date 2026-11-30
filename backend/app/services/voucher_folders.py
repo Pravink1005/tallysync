@@ -269,8 +269,8 @@ def attach_more(db: Session, company: str, kind: str, ref: str, atts: List[Attac
             _write_folder(rec, atts)
 
 
-def mark_bill_deleted(db: Session, company: str, ref: str, user: User) -> None:
-    for rec in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status != "deleted").all():
+def mark_bill_deleted(db: Session, company: str, ref: str, user: User, kind: str = "bill") -> None:
+    for rec in db.query(VoucherRecord).filter(VoucherRecord.kind == kind, VoucherRecord.status != "deleted").all():
         if rec.company.strip().lower() == company.strip().lower() and (rec.ref or "").strip().lower() == ref.strip().lower():
             rec.status = "deleted"
             _move_to_current_name(rec)
@@ -313,3 +313,30 @@ def to_dict(rec: VoucherRecord) -> Dict[str, Any]:
     return {"id": rec.id, "company": rec.company, "kind": rec.kind, "ref": rec.ref, "vendor": rec.vendor,
             "vch_type": rec.vch_type, "vch_no": rec.vch_no, "vch_date": rec.vch_date, "status": rec.status,
             "folder": rec.folder, "full_path": str(vouchers_root() / rec.folder)}
+
+
+def tag_for(db: Session, company: str, kind: str, ref: str) -> str:
+    """The tag of the posted record of this invoice / receipt (kept when it is edited), else a new one."""
+    for rec in db.query(VoucherRecord).filter(VoucherRecord.kind == kind, VoucherRecord.status == "posted").all():
+        if rec.company.strip().lower() == company.strip().lower() and (rec.ref or "").strip().lower() == ref.strip().lower():
+            return rec.id
+    return new_tag()
+
+
+def _by_vch(db: Session, company: str, kind: str, vch_no: str):
+    return [r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == kind, VoucherRecord.status != "deleted").all()
+            if r.company.strip().lower() == company.strip().lower() and vch_no and (r.vch_no or "").strip() == str(vch_no).strip()]
+
+
+def mark_deleted_by_vch(db: Session, company: str, kind: str, vch_no: str) -> None:
+    """Mark the record of ONE voucher (by its Tally voucher number) deleted; several receipts can share an invoice."""
+    for rec in _by_vch(db, company, kind, vch_no):
+        rec.status = "deleted"
+        _move_to_current_name(rec)
+        db.commit()
+        _write_folder(rec, [])
+
+
+def tag_for_vch(db: Session, company: str, kind: str, vch_no: str) -> str:
+    found = _by_vch(db, company, kind, vch_no)
+    return found[0].id if found else new_tag()

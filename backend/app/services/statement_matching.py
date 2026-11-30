@@ -101,6 +101,7 @@ def match_bills_and_payments(
                         narration=p_narr_val or None,
                         voucher_type=str(p.get("type") or "Payment"),
                         is_note=bool(p.get("is_note")),
+                        master_id=str(p.get("master_id") or ""),
                     )
                 )
                 if needed <= 0.001:
@@ -140,6 +141,7 @@ def match_bills_and_payments(
                     narration=p_narr_val or None,
                     voucher_type=str(p.get("type") or "Payment"),
                     is_note=bool(p.get("is_note")),
+                    master_id=str(p.get("master_id") or ""),
                 )
             )
             if needed <= 0.001:
@@ -187,6 +189,7 @@ def match_bills_and_payments(
                 settlement_days=settlement_days,
                 payments=matched_payments,
                 is_opening=bool(b.get("is_opening")),
+                master_id=str(b.get("master_id") or ""),
             )
         )
 
@@ -206,6 +209,7 @@ def match_bills_and_payments(
                     narration=str(p.get("narration", "")) or None,
                     voucher_type=str(p.get("type") or "Payment"),
                     is_note=bool(p.get("is_note")),
+                    master_id=str(p.get("master_id") or ""),
                 )
             )
 

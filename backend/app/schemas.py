@@ -300,6 +300,7 @@ class PaymentDisbursementDetail(BaseModel):
     narration: Optional[str] = None
     voucher_type: str = "Payment"  # Payment / Receipt, or Debit Note / Credit Note (a return, not money)
     is_note: bool = False
+    master_id: str = ""  # Tally's unique id of the voucher (used to change / delete exactly this voucher)
 
 
 class BillJourneyItem(BaseModel):
@@ -317,6 +318,7 @@ class BillJourneyItem(BaseModel):
     settlement_days: Optional[int] = None
     payments: List[PaymentDisbursementDetail] = Field(default_factory=list)
     is_opening: bool = False  # an opening-balance bill (entered in the ledger in Tally)
+    master_id: str = ""
 
 
 class VendorStatementItem(BaseModel):

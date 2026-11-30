@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Download, Hourglass, Search, WifiOff } from 'lucide-react';
+import { Download, Hourglass, Pencil, Search, Trash2, WifiOff } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -9,6 +9,8 @@ import { downloadError, downloadFile, SORTS } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy, type OpenInvoice } from './ReceivePaymentPage';
+import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
+import { apiError, deleteInvoice, editInvoiceUrl } from '../utils/customerChanges';
 
 type Due = '' | 'late' | 'week';
 type Age = '' | '0-30' | '31-60' | '61-90' | '90+';
@@ -29,7 +31,24 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
   const [age, setAge] = useState<Age>('');
   const [busy, setBusy] = useState(false);
-  const { error } = useToast();
+  const { error, success } = useToast();
+  const qc = useQueryClient();
+  const [del, setDel] = useState<OpenInvoice | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  const [delError, setDelError] = useState('');
+  const confirmDelete = async (reason: string) => {
+    if (!del) return;
+    setDelBusy(true); setDelError('');
+    try {
+      const r = await deleteInvoice(company, del.customer, del.ref, reason);
+      success('Invoice deleted', r.message || 'Done.');
+      setDel(null);
+      qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
+      qc.invalidateQueries({ queryKey: ['customer-statement'] });
+      qc.invalidateQueries({ queryKey: ['customer-summary'] });
+    } catch (e) { setDelError(apiError(e, 'Tally did not accept the change.')); }
+    finally { setDelBusy(false); }
+  };
   const params = { company, search: search || undefined, due: due || undefined, sort };
   const exportExcel = async () => {
     setBusy(true);
@@ -56,6 +75,12 @@ export const UnpaidInvoicesPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-6xl">
+      {del && (
+        <ConfirmDeleteModal title={`Delete invoice ${del.ref}?`} confirmLabel="Delete invoice" busy={delBusy} error={delError}
+          onClose={() => { setDel(null); setDelError(''); }} onConfirm={confirmDelete}>
+          {formatINR(del.original_amount)} for {del.customer} will be removed from Tally. Nothing was received against it. Its number is not used again.
+        </ConfirmDeleteModal>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><Hourglass className="w-6 h-6 text-amber-400" /> Unpaid Invoices</h2>
@@ -161,7 +186,15 @@ export const UnpaidInvoicesPage: React.FC = () => {
                         {i.overdue_days ? <span className="text-rose-400 font-bold">Late {i.overdue_days} days</span>
                           : i.due_date ? <span className="text-text-muted">{i.days_to_due === 0 ? 'Today' : `Due ${dmy(i.due_date)}`}</span> : '-'}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {i.can_change && hasPermission('add_invoice') && (
+                          <span className="inline-flex items-center gap-1 mr-2">
+                            <button type="button" onClick={() => navigate(editInvoiceUrl(company, i.customer, i.ref))} aria-label={`Edit invoice ${i.ref}`} title="Edit this invoice"
+                              className="p-1.5 rounded text-text-muted hover:text-text hover:bg-surface-raised"><Pencil className="w-3.5 h-3.5" /></button>
+                            <button type="button" onClick={() => { setDelError(''); setDel(i); }} aria-label={`Delete invoice ${i.ref}`} title="Delete this invoice"
+                              className="p-1.5 rounded text-rose-400 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button>
+                          </span>
+                        )}
                         {hasPermission('receive_payment') && (
                           <button type="button"
                             onClick={() => navigate(`/receive-payment?company=${encodeURIComponent(company)}&customer=${encodeURIComponent(i.customer)}&invoice=${encodeURIComponent(i.ref)}`)}

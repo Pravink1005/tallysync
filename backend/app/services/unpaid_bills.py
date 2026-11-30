@@ -64,6 +64,7 @@ def from_transactions(company: str, per_vendor: Dict[str, List[Dict[str, Any]]],
                 "outstanding": amt,
                 "voucher_no": inv.voucher_no,
                 "master_id": str(raw.get("master_id") or ""),
+                "vch_type": str(raw.get("type") or ""),
                 "tally_due": _tally_due(bills, inv),
                 "label": f"Bill #{inv.bill_ref} ({inv.bill_date}) — ₹{amt:,.2f}{part}",
             })

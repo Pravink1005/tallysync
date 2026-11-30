@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { CloudOff, CloudUpload, Pencil, Trash2, X, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { PendingEntry } from '../types';
 import { usePendingSummary, usePostPending, useRefreshPending } from '../components/Pending/usePending';
 import { AttachmentButton } from '../components/Attachments/AttachmentViewer';
+import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
+import { apiError } from '../utils/customerChanges';
 
 type Show = 'open' | 'posted' | 'cancelled';
 
@@ -36,6 +39,9 @@ const ddmmyyyy = (d?: string | null) => {
 export const PendingPage: React.FC = () => {
   const [show, setShow] = useState<Show>('open');
   const [editing, setEditing] = useState<PendingEntry | null>(null);
+  const [editingReceipt, setEditingReceipt] = useState<PendingEntry | null>(null);
+  const [receiptError, setReceiptError] = useState('');
+  const navigate = useNavigate();
   const { data: summary } = usePendingSummary();
   const post = usePostPending();
   const refresh = useRefreshPending();
@@ -187,15 +193,19 @@ export const PendingPage: React.FC = () => {
                         >
                           Post
                         </button>
-                        {(e.kind === 'bill' || e.kind === 'payment') && <button
+                        <button
                           type="button"
-                          onClick={() => setEditing(e)}
+                          onClick={() => {
+                            if (e.kind === 'invoice') navigate(`/add-invoice?pending=${encodeURIComponent(e.id)}&company=${encodeURIComponent(e.company)}`);
+                            else if (e.kind === 'receipt') { setReceiptError(''); setEditingReceipt(e); }
+                            else setEditing(e);
+                          }}
                           className="p-1.5 rounded text-text-muted hover:text-text hover:bg-surface-raised"
                           title="Edit before posting"
                           aria-label="Edit"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                        </button>}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -220,6 +230,26 @@ export const PendingPage: React.FC = () => {
       </div>
 
       {editing && <EditPendingModal entry={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
+      {editingReceipt && (
+        <ReceiptEditModal
+          title={`Edit waiting receipt ${editingReceipt.tag}`} company={editingReceipt.company} customer={editingReceipt.vendor}
+          against={editingReceipt.payload.invoice_ref || ''} error={receiptError}
+          initial={{ amount: String(editingReceipt.payload.amount ?? ''), receipt_date: editingReceipt.payload.receipt_date || '',
+            receipt_mode: editingReceipt.payload.receipt_mode || 'UPI', bank_account: editingReceipt.payload.bank_account || '', instrument_ref: editingReceipt.payload.instrument_ref || '' }}
+          onClose={() => setEditingReceipt(null)}
+          onSubmit={async (v: ReceiptValues) => {
+            try {
+              await api.put(`/pending/${editingReceipt.id}`, {
+                amount: parseFloat(v.amount), receipt_date: v.receipt_date, receipt_mode: v.receipt_mode,
+                bank_account: v.receipt_mode === 'Cash' ? null : v.bank_account || null, instrument_ref: v.receipt_mode === 'Cash' ? null : v.instrument_ref || null,
+              });
+              refresh();
+              success('Saved', 'The receipt will be posted with these details.');
+              setEditingReceipt(null);
+            } catch (err) { setReceiptError(apiError(err, 'The receipt could not be saved.')); }
+          }}
+        />
+      )}
     </div>
   );
 };
