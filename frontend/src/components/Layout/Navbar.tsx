@@ -76,9 +76,9 @@ export const Navbar: React.FC = () => {
     { to: '/unpaid-bills', label: 'Unpaid Bills', icon: Clock, visible: hasPermission('unpaid_bills') },
     { to: '/to-pay', label: 'What to Pay', icon: Landmark, visible: hasPermission('reports') },
     { to: '/suppliers', label: 'Supplier Statements', icon: BookOpen, visible: hasPermission('all_suppliers') },
-    // TDS is off until an administrator switches it on for the company; only administrators see these before that
-    { to: '/tds', label: 'TDS', icon: BadgePercent, visible: hasPermission('reports') && (!!tds.data?.enabled || isAdmin()) },
-    { to: '/supplier-tax', label: 'Supplier PAN', icon: BadgeCheck, visible: hasPermission('all_suppliers') && (!!tds.data?.enabled || isAdmin()) },
+    // TDS is off until an administrator switches it on for the company (Settings > Rules > TDS); nobody sees these before that
+    { to: '/tds', label: 'TDS', icon: BadgePercent, visible: hasPermission('reports') && !!tds.data?.enabled },
+    { to: '/supplier-tax', label: 'Supplier PAN', icon: BadgeCheck, visible: hasPermission('all_suppliers') && !!tds.data?.enabled },
   ];
   const customerItems: Item[] = [
     { to: '/add-invoice', label: 'Add Invoice', icon: FileText, visible: hasPermission('add_invoice') },

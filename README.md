@@ -71,27 +71,14 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.3
+* **No TDS anywhere until it is switched on.** For a company that does not use TDS, the TDS master button in Settings and the TDS and Supplier PAN items in the Lists menu are hidden for everyone, administrators included. Switch it on under **Settings ⚙️ → Rules → TDS**.
+
 ### v2.1.2
 * **What to Pay** (under **Lists ▾**): one list of what the company has to pay, soonest first: open supplier bills plus TDS deducted but not yet paid to the government (tick a month as paid). Filters (Suppliers, Government, Late, Due this week), Excel, and **Pay now** opens Pay Bill filled in. GST payable, salary, rent and the bank balance are not included yet. TDS due dates are the usual ones (7th of the next month, 30 April for March): confirm them with your CA.
 * **Deduct TDS on this bill? Yes / No.** On Add Bill, **No** is one click (recorded as "Not deducted"); **Yes** opens the TDS choices. The starting choice can be set per company (**Settings ⚙️ → Rules → TDS**) and per supplier (**Supplier PAN → Edit**); a warning shows on **No** when the supplier already had TDS this tax year.
 * **The bill preview shows GST and TDS:** the TDS Payable credit line, the GST included, the amount before GST, the TDS rate and base, and the amount payable to the supplier.
 * **Customers pages:** Unpaid Invoices has a *Due this week* total and age buttons (0-30, 31-60, 61-90, 90+ days); Customer Statements show *Oldest late* and *Last received* (and how fast a customer usually pays); Add Invoice lines are compact rows.
-
-### v2.1.1
-* **Add Bill:** GST is picked as a percentage (the amount is worked out), Product / Item is optional, and a new supplier is asked for its PAN. The default-TDS-section field is gone, the 393(2) categories are available, and the TDS settings are simpler.
-
-### v2.1.0
-* **TDS on supplier bills (Income-tax Act 2025, section 393).** Off until an administrator switches it on per company (**Settings ⚙️ → Rules → TDS on supplier bills**). Add Bill then has a TDS panel: deduct TDS (choose schedule and category; it shows the rate, limit, the PAN's year total and why), exempt, or not applicable. The higher rate applies without a PAN, and the TDS is posted to Tally with the bill. **The rates come from a compiled reference: your CA must verify each section in the TDS master, and try it on a test company first.** See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md).
-* **Supplier PAN** (PAN and TDS details per supplier) and a **TDS register** report, both under **Lists ▾** on the Suppliers side.
-* **Shorter top bar.** Only the two daily screens are tabs (Add Bill · Pay Bill, or Add Invoice · Receive Payment). Unpaid lists, statements, TDS and Supplier PAN are under **Lists ▾**; Reports and Audit Log under **More ▾**; **Pending** sits on the right and lights up when entries are waiting. All keyboard shortcuts are unchanged.
-
-### v2.0.16
-* **Invoices and receipts while Tally is offline.** Add Invoice and Receive Payment now work like Add Bill / Pay Bill: when Tally is closed they are saved in **Pending** (the invoice number is reserved at once) and posted when Tally is back, invoices before the receipts against them. Unpaid Invoices shows them as *Waiting in Pending*.
-* **Several lines in one invoice.** Add as many lines as you need (up to 50), each with its own sales / income ledger, description, amount and GST.
-* **Any GST rate.** Each line has *No GST*, 5 / 12 / 18 / 28 %, or **Custom rate** (e.g. 3 % or 0.25 %).
-* **Your own invoice prefix.** **Settings ⚙️ → Rules → Invoice numbers**: e.g. *SK* gives *SK/2026-27/001*. Set per company.
-* **Customer Statement for all customers.** Choose *All customers* to see what each customer was invoiced, paid and still owes (click one for the details).
-* **Sort and Excel.** Unpaid Invoices and Unpaid Bills can be sorted by date, due date, amount or name and downloaded to Excel; Customer Statements download to Excel (one customer, or all customers with every invoice and receipt).
 
 Older changes are in the [GitHub releases](https://github.com/Pravink1005/tallysync/releases).
 

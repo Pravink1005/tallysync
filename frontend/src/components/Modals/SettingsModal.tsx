@@ -315,7 +315,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   ) : '...'}
                 </Card>
                 <Card title={`TDS${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
-                  action={<ActionButton onClick={() => setTdsMasterOpen(true)}>TDS master</ActionButton>}>
+                  action={tdsSettings.data?.enabled ? <ActionButton onClick={() => setTdsMasterOpen(true)}>TDS master</ActionButton> : undefined}>
                   {!selectedCompany ? 'Choose a company first.' : tdsSettings.data ? (
                     <div className="space-y-2">
                       <label className="flex items-center gap-2 font-semibold text-text">
