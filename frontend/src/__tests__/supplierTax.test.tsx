@@ -51,14 +51,13 @@ const renderPage = () =>
 describe('Supplier PAN screen', () => {
   beforeEach(() => put.mockClear());
 
-  it('lists suppliers with PAN status, default section and linked names, and says TDS is off', async () => {
+  it('lists suppliers with PAN status and linked names, and says TDS is off', async () => {
     renderPage();
     expect(await screen.findByText('Blue Star')).toBeTruthy();
     expect(screen.getByText('Kokila')).toBeTruthy();
     expect(screen.getAllByText('PAN OK').length).toBe(2); // the filter button and Blue Star's badge
     expect(screen.getByText('No PAN')).toBeTruthy();
     expect(screen.getByText(/Blue Star \(Old\)/)).toBeTruthy();
-    expect(await screen.findByText(/Contractor \(Company \/ Firm \/ LLP\) - 393\(1\) Sl\. 6\(i\)\(b\)/)).toBeTruthy();
     expect(screen.getByText(/switched off/i)).toBeTruthy();
   });
 
@@ -94,7 +93,7 @@ describe('Supplier PAN screen', () => {
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     const [url, body] = put.mock.calls[0] as [string, Record<string, unknown>];
     expect(url).toBe('/tds/suppliers');
-    expect(body).toMatchObject({ company: 'QA Co', supplier: 'Kokila', pan: 'ABCPE1234F', deductee_type: 'INDIVIDUAL_HUF', save_in_tally: false, default_section_id: null });
+    expect(body).toMatchObject({ company: 'QA Co', supplier: 'Kokila', pan: 'ABCPE1234F', deductee_type: 'INDIVIDUAL_HUF', save_in_tally: false });
   });
 
   it('offers to write the PAN into Tally only for a valid PAN, and never by default', async () => {

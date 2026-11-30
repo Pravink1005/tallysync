@@ -30,6 +30,7 @@ import { uploadFiles, useRefreshAttachments } from '../components/Attachments/at
 import api from '../services/api';
 import { MastersData, PagedBillsResponse } from '../types';
 import { TdsPanel, TdsPanelState } from '../components/Tds/TdsPanel';
+import { checkPan, normalizePan } from '../utils/pan';
 import { useTdsSettings } from '../components/Tds/useTds';
 
 interface SimpleAutocompleteProps {
@@ -209,7 +210,13 @@ export const AddBillPage: React.FC = () => {
   // TDS (only when an administrator switched it on for the company)
   const tdsSettings = useTdsSettings(selectedCompany);
   const tdsOn = !!tdsSettings.data?.enabled;
-  const [gst, setGst] = useState('');
+  // GST is typed as a percentage; the amount in the bill is worked out from it (GST is inside the bill amount).
+  const [gstRate, setGstRate] = useState('');
+  const [gstCustom, setGstCustom] = useState('');
+  const [supplierPan, setSupplierPan] = useState('');
+  const [panTick, setPanTick] = useState(0);
+  const gstPct = gstRate === 'custom' ? parseFloat(gstCustom) || 0 : parseFloat(gstRate) || 0;
+  const gst = gstPct > 0 && parseFloat(amount) > 0 ? String(Math.round((parseFloat(amount) * gstPct / (100 + gstPct)) * 100) / 100) : '';
   const [tdsState, setTdsState] = useState<TdsPanelState>({ ready: false, choice: null, decision: null });
   const [tdsPanelKey, setTdsPanelKey] = useState(0);
 
@@ -351,7 +358,7 @@ export const AddBillPage: React.FC = () => {
         company: selectedCompany,
         vendor: vendor.trim(),
         ref: ref.trim(),
-        item: item.trim(),
+        item: item.trim() || 'Goods/Services',
         group: group,
         amount: numAmount,
         date,
@@ -391,7 +398,9 @@ export const AddBillPage: React.FC = () => {
       setAmount('');
       setDate(todayStr);
       setCreditDays('');
-      setGst('');
+      setGstRate('');
+      setGstCustom('');
+      setSupplierPan('');
       setTdsState({ ready: false, choice: null, decision: null });
       setTdsPanelKey((k) => k + 1);
       setTouched({ vendor: false, ref: false, item: false, group: false, amount: false });
@@ -408,6 +417,19 @@ export const AddBillPage: React.FC = () => {
       error('Posting Failed', msg);
     },
   });
+
+  const newSupplier = tdsOn && !!vendor.trim() && !!masters && !(masters.vendors || []).some((v) => v.toLowerCase() === vendor.trim().toLowerCase());
+  const panCheck = checkPan(supplierPan);
+  // Save a valid PAN for a new supplier as soon as it is typed, so the TDS shown below uses it.
+  useEffect(() => {
+    if (!newSupplier || panCheck.status !== 'valid' || !selectedCompany) return;
+    const t = setTimeout(() => {
+      api.put('/tds/suppliers', { company: selectedCompany, supplier: vendor.trim(), pan: supplierPan, deductee_type: panCheck.deducteeType || null })
+        .then(() => setPanTick((n) => n + 1)).catch(() => { /* the bill can still be posted; the PAN can be added under Supplier PAN */ });
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supplierPan, newSupplier, vendor, selectedCompany]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -429,8 +451,8 @@ export const AddBillPage: React.FC = () => {
       error('Invoice Required', 'Bill / Invoice Number cannot be empty.');
       return;
     }
-    if (!item.trim() || item.trim().length < 2) {
-      error('Item Required', 'Product or Expense Item must be at least 2 characters.');
+    if (item.trim() && item.trim().length < 2) {
+      error('Item', 'Product / Item must be at least 2 characters, or leave it empty.');
       return;
     }
     if (!group.trim()) {
@@ -443,6 +465,10 @@ export const AddBillPage: React.FC = () => {
       return;
     }
     if (tdsOn) {
+      if (newSupplier && supplierPan && panCheck.status === 'invalid') {
+        error('PAN', panCheck.message);
+        return;
+      }
       const g = parseFloat(gst) || 0;
       if (g < 0 || g >= numAmt) {
         error('GST', 'GST must be less than the bill amount.');
@@ -526,8 +552,8 @@ export const AddBillPage: React.FC = () => {
           </div>
 
           {/* Form Card */}
-          <div className="bg-surface border border-border rounded-xl shadow-xs p-6">
-            <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-5">
+            <form onSubmit={handleSubmit} className="space-y-3.5">
               {/* Supplier / Vendor Name */}
               <div>
                 <SimpleAutocomplete
@@ -625,15 +651,14 @@ export const AddBillPage: React.FC = () => {
                 {/* Product / Item */}
                 <div>
                   <SimpleAutocomplete
-                    label="Product / Item"
+                    label="Product / Item (optional)"
                     value={item}
                     onChange={(val) => setItem(val)}
                     options={masters?.items || []}
                     placeholder="e.g. Laptop, Split AC, Office Furniture"
                     icon={<Package className="w-4 h-4" />}
-                    required
                   />
-                  {touched.item && (!item.trim() || item.trim().length < 2) && (
+                  {touched.item && item.trim().length === 1 && (
                     <p className="text-2xs text-error flex items-center gap-1 mt-1">
                       <AlertCircle className="w-3 h-3" /> Product / Item must be at least 2 characters.
                     </p>
@@ -710,24 +735,51 @@ export const AddBillPage: React.FC = () => {
               </div>
 
               {tdsOn && (
-                <div className="space-y-3">
-                  <div className="max-w-xs">
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {newSupplier && (
+                    <div>
+                      <label htmlFor="supplier-pan" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
+                        PAN of the new supplier
+                      </label>
+                      <input
+                        id="supplier-pan"
+                        value={supplierPan}
+                        maxLength={10}
+                        onChange={(e) => setSupplierPan(normalizePan(e.target.value).slice(0, 10))}
+                        placeholder="AAAAA9999A"
+                        className={`w-full bg-background border text-text text-xs font-mono font-bold tracking-wider rounded py-2.5 px-3 focus:outline-none ${panCheck.status === 'invalid' ? 'border-error' : 'border-border focus:border-primary'}`}
+                      />
+                      <span className={`text-2xs mt-1 block ${panCheck.status === 'invalid' ? 'text-error' : 'text-text-muted'}`}>
+                        {supplierPan ? panCheck.message : 'Without a PAN, TDS is deducted at the higher rate.'}
+                      </span>
+                    </div>
+                  )}
+                  <div>
                     <label htmlFor="bill-gst" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                      GST included in the amount (₹)
+                      GST in the amount (%)
                     </label>
-                    <input
-                      id="bill-gst"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={gst}
-                      onChange={(e) => setGst(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full bg-background border border-border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none focus:border-primary"
-                    />
+                    <div className="flex gap-2">
+                      <select
+                        id="bill-gst"
+                        value={gstRate}
+                        onChange={(e) => setGstRate(e.target.value)}
+                        className="flex-1 bg-background border border-border text-text text-xs font-bold rounded py-2.5 px-3 focus:outline-none focus:border-primary"
+                      >
+                        <option value="">No GST</option>
+                        {['5', '12', '18', '28'].map((r) => <option key={r} value={r}>{r}%</option>)}
+                        <option value="custom">Other rate...</option>
+                      </select>
+                      {gstRate === 'custom' && (
+                        <input type="number" min="0" max="100" step="0.01" aria-label="Custom GST rate" value={gstCustom}
+                          onChange={(e) => setGstCustom(e.target.value)} placeholder="%"
+                          className="w-20 bg-background border border-border text-text text-xs font-mono font-bold rounded py-2.5 px-2 focus:outline-none focus:border-primary" />
+                      )}
+                    </div>
                     <span className="text-2xs text-text-muted mt-1 block">
-                      TDS is worked out on the amount before GST, when the invoice shows GST separately.
+                      {gst ? `GST ₹${gst}; TDS is worked out on ₹${(Math.round((parseFloat(amount) - parseFloat(gst)) * 100) / 100).toFixed(2)}.` : 'Pick the rate if the bill shows GST separately. TDS is then worked out before GST.'}
                     </span>
+                  </div>
                   </div>
                   <TdsPanel
                     key={tdsPanelKey}
@@ -736,6 +788,7 @@ export const AddBillPage: React.FC = () => {
                     date={date}
                     amount={parseFloat(amount) || 0}
                     gst={parseFloat(gst) || 0}
+                    refreshKey={panTick}
                     onChange={setTdsState}
                   />
                 </div>

@@ -86,7 +86,8 @@ def list_sections(db: Session, *, schedule: Optional[str] = None, include_hidden
     if not include_inactive:
         query = query.filter(TdsSection.active == 1)
     if not include_hidden:
-        query = query.filter(TdsSection.hidden_default == 0)
+        # 393(2) (non-resident) rows are always offered; the other hidden rows are bank / platform specific.
+        query = query.filter((TdsSection.hidden_default == 0) | (TdsSection.schedule == "393(2)"))
     rows = query.order_by(TdsSection.sort_order, TdsSection.id).all()
     out = [to_dict(r) for r in rows]
     needle = (q or "").strip().lower()

@@ -118,7 +118,7 @@ def test_key_rates_and_thresholds_match_the_pdf():
 
 def test_hidden_rows_are_the_non_resident_and_payer_specific_ones():
     rows = tds_seed.rows()
-    assert all(r["hidden_default"] for r in rows if r["schedule"] == "393(2)")
+    assert not any(r["hidden_default"] for r in rows if r["schedule"] == "393(2)")  # non-resident rows are offered
     assert not any(r["hidden_default"] for r in rows if r["show_common"])
     assert not any(r["hidden_default"] for r in rows if r["schedule"] == "EXEMPT")
 
@@ -160,8 +160,8 @@ def test_sections_list_hides_hidden_rows_from_everyone_but_admin_editor(client, 
     assert r.status_code == 200
     body = r.json()
     assert body["sections"] and not any(s["hidden"] for s in body["sections"])
-    assert not any(s["schedule"] == "393(2)" for s in body["sections"])
-    assert {s["key"] for s in body["schedules"]} == {"393(1)", "393(3)", "EXEMPT"}          # no 393(2) choice for a normal user
+    assert any(s["schedule"] == "393(2)" for s in body["sections"])                        # non-resident rows are offered to everyone
+    assert {s["key"] for s in body["schedules"]} == {"393(1)", "393(3)", "EXEMPT", "393(2)"}
     # a normal user asking for hidden rows still does not get them
     assert not any(s["hidden"] for s in client.get("/api/tds/sections?include_hidden=true", headers=customer_demo_headers).json()["sections"])
     admin = client.get("/api/tds/sections?include_hidden=true", headers=superadmin_headers).json()
@@ -228,11 +228,9 @@ def test_custom_section_and_hiding_a_schedule(client, seeded, superadmin_headers
     assert client.post("/api/tds/sections", json={"category": "N", "schedule": "EXEMPT", "rate": 1}, headers=superadmin_headers).status_code == 422
     assert client.post("/api/tds/sections", json={"category": "N", "rate": 300}, headers=superadmin_headers).status_code == 422
     assert client.post("/api/tds/sections", json={"category": "N"}, headers=superadmin_headers).status_code == 422                # fixed rate needs a rate
-    # show the non-resident rows to everyone, then hide them again
-    assert client.put("/api/tds/sections/visibility", json={"schedule": "393(2)", "hidden": False}, headers=superadmin_headers).json()["changed"] == 17
+    # the non-resident rows are always offered (the old hide switch no longer hides them)
     seen = client.get("/api/tds/sections", headers=customer_demo_headers).json()
     assert any(s["schedule"] == "393(2)" for s in seen["sections"]) and "393(2)" in {s["key"] for s in seen["schedules"]}
-    assert client.put("/api/tds/sections/visibility", json={"schedule": "393(2)", "hidden": True}, headers=superadmin_headers).json()["changed"] == 17
     assert client.put("/api/tds/sections/visibility", json={"schedule": "nonsense", "hidden": True}, headers=superadmin_headers).status_code == 422
 
 

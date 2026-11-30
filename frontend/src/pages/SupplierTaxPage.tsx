@@ -65,13 +65,6 @@ export const SupplierTaxPage: React.FC = () => {
     enabled: allowed && !!selectedCompany,
     staleTime: 0,
   });
-  const sections = useQuery<TdsSectionsResponse>({
-    queryKey: ['tds-sections'],
-    queryFn: async () => (await api.get<TdsSectionsResponse>('/tds/sections')).data,
-    enabled: allowed,
-    staleTime: 60000,
-  });
-  const deductionSections = useMemo(() => (sections.data?.sections ?? []).filter((s) => s.schedule !== 'EXEMPT'), [sections.data]);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -97,7 +90,6 @@ export const SupplierTaxPage: React.FC = () => {
         supplier: editing.supplier,
         pan: draft.pan,
         deductee_type: draft.deductee_type || null,
-        default_section_id: draft.default_section_id ? Number(draft.default_section_id) : null,
         cert_no: draft.cert_no || null,
         cert_rate: draft.cert_rate === '' ? null : Number(draft.cert_rate),
         cert_from: draft.cert_from || null,
@@ -179,14 +171,12 @@ export const SupplierTaxPage: React.FC = () => {
               <th className="text-left px-3 py-2">Supplier</th>
               <th className="text-left px-3 py-2">PAN</th>
               <th className="text-left px-3 py-2">Type</th>
-              <th className="text-left px-3 py-2">Default TDS section</th>
               <th className="text-left px-3 py-2">Also used by</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const sec = deductionSections.find((s) => s.id === r.default_section_id);
               return (
                 <tr key={r.supplier} className="border-t border-border align-top">
                   <td className="px-3 py-2 font-semibold text-text">
@@ -198,7 +188,6 @@ export const SupplierTaxPage: React.FC = () => {
                     <Badge status={r.pan_status} />
                   </td>
                   <td className="px-3 py-2 text-text-muted">{r.deductee_label || '-'}</td>
-                  <td className="px-3 py-2 text-text-muted">{sec ? sec.label : r.default_section_id ? '(section no longer in use)' : '-'}</td>
                   <td className="px-3 py-2 text-text-muted">
                     {r.same_pan_as.length ? <span className="inline-flex items-center gap-1"><Link2 className="w-3 h-3" />{r.same_pan_as.join(', ')}</span> : '-'}
                   </td>
@@ -211,7 +200,7 @@ export const SupplierTaxPage: React.FC = () => {
               );
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-8 text-center text-text-muted">{isLoading ? 'Loading...' : 'No suppliers match.'}</td></tr>
+              <tr><td colSpan={5} className="px-3 py-8 text-center text-text-muted">{isLoading ? 'Loading...' : 'No suppliers match.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -254,20 +243,6 @@ export const SupplierTaxPage: React.FC = () => {
                     <option value="COMPANY_FIRM_OTHER">Company / Firm / LLP / Other</option>
                   </select>
                   {typeMismatch && <span className="block mt-1 text-amber-600">The PAN's 4th letter says {live.holder}; check this choice.</span>}
-                </label>
-                <label>
-                  <span className={label}>Default TDS section for this supplier</span>
-                  <select className={input} value={draft.default_section_id} onChange={(e) => set({ default_section_id: e.target.value })}>
-                    <option value="">None (choose on each bill)</option>
-                    {(['393(1)', '393(3)', '393(2)'] as const).map((sch) => {
-                      const list = deductionSections.filter((s) => s.schedule === sch);
-                      return list.length ? (
-                        <optgroup key={sch} label={sch}>
-                          {list.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                        </optgroup>
-                      ) : null;
-                    })}
-                  </select>
                 </label>
               </div>
 

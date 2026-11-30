@@ -53,6 +53,8 @@ interface Props {
   gst: number;
   /** Register rows to leave out of the PAN's totals (the bill being edited). */
   excludeEntryIds?: string[];
+  /** Change it to re-work the TDS (e.g. after the supplier's PAN was saved). */
+  refreshKey?: number;
   onChange: (s: TdsPanelState) => void;
 }
 
@@ -68,7 +70,7 @@ const OUTCOME_TEXT: Record<string, string> = {
 };
 
 /** TDS on one supplier bill: Deduct / Exempt / Not applicable, then Schedule -> Category, then the rate, limit and the reason. */
-export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst, excludeEntryIds, onChange }) => {
+export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst, excludeEntryIds, refreshKey, onChange }) => {
   const [mode, setMode] = useState<TdsChoicePayload['mode']>('DEDUCT');
   const [schedule, setSchedule] = useState<string>('393(1)');
   const [q, setQ] = useState('');
@@ -115,7 +117,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
     !!company && supplier.trim().length > 0 && amount > 0 && gst >= 0 && gst < amount && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     (mode === 'NOT_APPLICABLE' ? reference.trim().length >= 3 : choice.section_id != null) &&
     (mode !== 'DEDUCT' || !override || (ovr != null && overrideReason.trim().length >= 3));
-  const key = JSON.stringify({ company, supplier: supplier.trim(), date, amount, gst, choice, ex: excludeEntryIds ?? [] });
+  const key = JSON.stringify({ company, supplier: supplier.trim(), date, amount, gst, choice, ex: excludeEntryIds ?? [], r: refreshKey ?? 0 });
 
   const seq = useRef(0);
   const onChangeRef = useRef(onChange);
@@ -168,7 +170,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
   const pickMode = (m: TdsChoicePayload['mode']) => setMode(m);
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-4 space-y-3 shadow-xs" aria-label="TDS">
+    <section className="rounded-xl border border-border bg-surface p-3 space-y-2 shadow-xs" aria-label="TDS">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-bold text-text flex items-center gap-2"><BadgePercent className="w-4 h-4 text-primary" /> TDS on this bill</h3>
         <div className="flex rounded-lg border border-border overflow-hidden text-xs font-bold" role="radiogroup" aria-label="TDS choice">

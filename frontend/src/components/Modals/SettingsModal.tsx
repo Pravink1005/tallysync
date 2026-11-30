@@ -314,36 +314,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     </ul>
                   ) : '...'}
                 </Card>
-                <Card title={`TDS on supplier bills${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
+                <Card title={`TDS${selectedCompany ? ` - ${selectedCompany}` : ''}`} icon={<Scale className="w-4 h-4 text-primary" />}
                   action={<ActionButton onClick={() => setTdsMasterOpen(true)}>TDS master</ActionButton>}>
                   {!selectedCompany ? 'Choose a company first.' : tdsSettings.data ? (
                     <div className="space-y-2">
                       <label className="flex items-center gap-2 font-semibold text-text">
                         <input type="checkbox" disabled={tdsSaving} checked={tdsSettings.data.enabled} onChange={(e) => saveTds({ enabled: e.target.checked })} />
-                        Use TDS for this company
+                        Deduct TDS on supplier bills
                       </label>
-                      <p>
-                        {tdsSettings.data.enabled
-                          ? 'On. Supplier PANs are kept under Supplier PAN. TDS is not yet applied to bills; that comes in the next release.'
-                          : 'Off. Bills and payments are posted exactly as before.'}
-                      </p>
-                      <label className="flex items-center gap-2 text-text">
-                        <input type="checkbox" disabled={tdsSaving} checked={tdsSettings.data.goods_buyer} onChange={(e) => saveTds({ goods_buyer: e.target.checked })} />
-                        This company is a buyer covered by the purchase-of-goods rule (0.1% above ₹50 lakh)
-                      </label>
-                      <label className="flex items-start gap-2 text-text">
-                        <input type="checkbox" className="mt-0.5" disabled={tdsSaving} checked={tdsSettings.data.catch_up} onChange={(e) => saveTds({ catch_up: e.target.checked })} />
-                        <span>When a supplier crosses a yearly limit, also deduct tax on the payments made earlier in the year (catch-up). Your CA decides whether this is right.</span>
-                      </label>
-                      <label className="flex items-center gap-2 text-text">
-                        Round TDS to
-                        <select disabled={tdsSaving} value={tdsSettings.data.rounding} onChange={(e) => saveTds({ rounding: e.target.value as 'rupee' | 'paise' })}
-                          className="bg-background border border-border rounded px-2 py-1 text-xs text-text">
-                          <option value="rupee">the nearest rupee</option>
-                          <option value="paise">paise</option>
-                        </select>
-                      </label>
-                      <p className="text-2xs">Rates and limits in the TDS master come from a compiled reference. Your CA must confirm them before TDS is used on real books.</p>
+                      <p>{tdsSettings.data.enabled ? 'On. Choose the TDS on each bill. Your CA should check the TDS master first.' : 'Off. Bills are posted exactly as before.'}</p>
+                      {tdsSettings.data.enabled && (
+                        <details className="text-text">
+                          <summary className="cursor-pointer text-text-muted font-semibold">More options</summary>
+                          <div className="space-y-2 pt-2">
+                            <label className="flex items-center gap-2">
+                              <input type="checkbox" disabled={tdsSaving} checked={tdsSettings.data.goods_buyer} onChange={(e) => saveTds({ goods_buyer: e.target.checked })} />
+                              Buyer covered by the purchase-of-goods rule (0.1% above ₹50 lakh)
+                            </label>
+                            <label className="flex items-start gap-2">
+                              <input type="checkbox" className="mt-0.5" disabled={tdsSaving} checked={tdsSettings.data.catch_up} onChange={(e) => saveTds({ catch_up: e.target.checked })} />
+                              <span>When a yearly limit is crossed, also deduct on earlier payments (catch-up)</span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              Round TDS to
+                              <select disabled={tdsSaving} value={tdsSettings.data.rounding} onChange={(e) => saveTds({ rounding: e.target.value as 'rupee' | 'paise' })}
+                                className="bg-background border border-border rounded px-2 py-1 text-xs text-text">
+                                <option value="rupee">the nearest rupee</option>
+                                <option value="paise">paise</option>
+                              </select>
+                            </label>
+                          </div>
+                        </details>
+                      )}
                     </div>
                   ) : '...'}
                 </Card>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import List, Optional, Any, Dict
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 
 
 # ==============================================================================
@@ -205,7 +205,7 @@ class BillCreateRequest(BaseModel):
     ref: str = Field(..., min_length=1, description="Invoice / Bill reference is required")
     date: str = Field(..., description="Date (YYYY-MM-DD or DD-MMM-YYYY)")
     amount: float = Field(..., gt=0, description="Amount must be greater than zero")
-    item: str = Field(..., min_length=2, description="Item / Service description must be at least 2 characters")
+    item: str = Field(default="Goods/Services", description="Item / Service description (optional)")
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense (Fixed Assets, Indirect Expenses, Direct Expenses, Duties & Taxes, Purchase Accounts)")
     allow_duplicate: bool = Field(default=False, description="Post even if this supplier already has a bill with this number in Tally")
     attachment_ids: List[str] = Field(default_factory=list, description="Uploaded bill images / PDFs (POST /api/attachments first)")
@@ -213,17 +213,37 @@ class BillCreateRequest(BaseModel):
     gst_amount: float = Field(default=0, ge=0, description="GST shown separately on the invoice and included in `amount`; TDS is computed without it")
     tds: Optional[TdsChoice] = Field(default=None, description="Required when TDS is switched on for the company")
 
+    @field_validator("item", mode="before")
+    @classmethod
+    def _item_optional(cls, v):
+        v = (v or "").strip() if isinstance(v, str) or v is None else v
+        if not v:
+            return "Goods/Services"
+        if len(v) < 2:
+            raise ValueError("Item / Service description must be at least 2 characters (or leave it out)")
+        return v
+
 
 class BillEditRequest(BaseModel):
     company: str
     vendor: str = Field(..., min_length=1)
     date: str = Field(..., min_length=1)
     amount: float = Field(..., gt=0)
-    item: str = Field(..., min_length=2)
+    item: str = Field(default="Goods/Services")
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense")
     credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days; omit for the default")
     gst_amount: Optional[float] = Field(default=None, ge=0, description="GST included in `amount`; omit to keep the bill's earlier GST")
     tds: Optional[TdsChoice] = Field(default=None, description="Omit to keep the bill's earlier TDS choice and re-calculate it on the new amount")
+
+    @field_validator("item", mode="before")
+    @classmethod
+    def _item_optional(cls, v):
+        v = (v or "").strip() if isinstance(v, str) or v is None else v
+        if not v:
+            return "Goods/Services"
+        if len(v) < 2:
+            raise ValueError("Item / Service description must be at least 2 characters (or leave it out)")
+        return v
 
 
 class BillDeleteRequest(BaseModel):
