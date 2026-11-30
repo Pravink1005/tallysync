@@ -18,10 +18,11 @@ interface Row {
 interface Statement {
   customer: string; invoices: Row[]; advances: { vch_no: string; date: string; amount: number; ref: string; type?: string }[];
   total_invoiced: number; total_received: number; balance: number; total_notes?: number; billwise_off?: boolean;
+  late?: number; open_invoices?: number; last_received?: string; avg_pay_days?: number | null;
 }
 
 interface SummaryRow {
-  customer: string; invoiced: number; received: number; notes: number; balance: number; late: number; open_invoices: number; billwise_off?: boolean;
+  customer: string; invoiced: number; received: number; notes: number; balance: number; late: number; open_invoices: number; billwise_off?: boolean; last_received?: string; oldest_late_days?: number;
 }
 interface Summary { customers: SummaryRow[]; totals: { invoiced: number; received: number; notes: number; balance: number; late: number } }
 
@@ -115,13 +116,14 @@ export const CustomerStatementsPage: React.FC = () => {
           )}
           {all.data && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {([['Invoiced', all.data.totals.invoiced, 'text-text'], ['Received', all.data.totals.received, 'text-emerald-400'],
-                  ['Still to receive', all.data.totals.balance, all.data.totals.balance > 0.01 ? 'text-rose-400' : 'text-emerald-400']] as [string, number, string][]).map(([label, v, tone]) => (
+                  ['Still to receive', all.data.totals.balance, all.data.totals.balance > 0.01 ? 'text-rose-400' : 'text-emerald-400'],
+                  ['Late', all.data.totals.late, all.data.totals.late > 0.01 ? 'text-rose-400' : 'text-emerald-400']] as [string, number, string][]).map(([label, v, tone]) => (
                   <div key={label} className="bg-surface border border-border rounded-xl p-5">
                     <div className="text-sm font-semibold text-text-muted">{label}</div>
                     <div className={`text-2xl font-bold font-mono mt-1.5 ${tone}`}>{formatINR(v)}</div>
-                    {label === 'Still to receive' && all.data!.totals.late > 0.01 && <div className="text-xs text-rose-400 mt-1">{formatINR(all.data!.totals.late)} is late</div>}
+                    {label === 'Late' && <div className="text-xs text-text-muted mt-1">{all.data!.totals.late > 0.01 ? 'Past the due date' : 'Nothing is late'}</div>}
                   </div>
                 ))}
               </div>
@@ -139,6 +141,7 @@ export const CustomerStatementsPage: React.FC = () => {
                       <tr>
                         <th className="text-left p-2.5">Customer</th><th className="text-right p-2.5">Invoiced</th><th className="text-right p-2.5">Received</th>
                         <th className="text-right p-2.5">Credit notes</th><th className="text-right p-2.5">Still to receive</th><th className="text-right p-2.5">Late</th>
+                        <th className="text-left p-2.5">Oldest late</th><th className="text-left p-2.5">Last received</th>
                         <th className="text-right p-2.5">Open invoices</th><th className="p-2.5" />
                       </tr>
                     </thead>
@@ -152,11 +155,13 @@ export const CustomerStatementsPage: React.FC = () => {
                           <td className={`px-3 py-2.5 text-right font-mono font-bold ${r.balance > 0.01 ? 'text-rose-400' : r.balance < -0.01 ? 'text-emerald-400' : 'text-text-muted'}`}>
                             {r.balance < -0.01 ? `${formatINR(-r.balance)} advance` : formatINR(r.balance)}</td>
                           <td className="px-3 py-2.5 text-right font-mono text-rose-400">{r.late > 0.01 ? formatINR(r.late) : '-'}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">{r.oldest_late_days ? <span className="inline-block px-2 py-0.5 rounded-full border text-xs font-bold bg-rose-500/10 text-rose-400 border-rose-500/30">Late {r.oldest_late_days} days</span> : '-'}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-text-muted">{r.last_received ? dmy(r.last_received) : '-'}</td>
                           <td className="px-3 py-2.5 text-right">{r.open_invoices || '-'}</td>
                           <td className="px-3 py-2.5 text-right"><ChevronRight className="w-4 h-4 text-text-muted inline" /></td>
                         </tr>
                       ))}
-                      {shown.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-text-muted">No customers found.</td></tr>}
+                      {shown.length === 0 && <tr><td colSpan={10} className="p-6 text-center text-text-muted">No customers found.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -186,7 +191,7 @@ export const CustomerStatementsPage: React.FC = () => {
               the ledger and set <i>Maintain balances bill-by-bill</i> to Yes.
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               ['Invoiced', s.total_invoiced, 'text-text'],
               [s.total_notes ? 'Received (money)' : 'Received', s.total_received, 'text-emerald-400'],
@@ -196,8 +201,16 @@ export const CustomerStatementsPage: React.FC = () => {
                 <div className="text-sm font-semibold text-text-muted">{label}</div>
                 <div className={`text-2xl font-bold font-mono mt-1.5 ${tone}`}>{formatINR(v as number)}</div>
                 {label === 'Received (money)' && <div className="text-xs text-amber-300 mt-1">+ {formatINR(s.total_notes || 0)} credit notes (returns)</div>}
+                {label === 'Received' && s.last_received && <div className="text-xs text-text-muted mt-1">Last received {dmy(s.last_received)}</div>}
               </div>
             ))}
+            <div className="bg-surface border border-border rounded-xl p-5">
+              <div className="text-sm font-semibold text-text-muted">Late</div>
+              <div className={`text-2xl font-bold font-mono mt-1.5 ${(s.late || 0) > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(s.late || 0)}</div>
+              <div className="text-xs text-text-muted mt-1">
+                {s.avg_pay_days != null ? `Usually pays in about ${s.avg_pay_days} day${s.avg_pay_days === 1 ? '' : 's'}` : 'Not enough paid invoices to say how fast they pay'}
+              </div>
+            </div>
           </div>
 
           <div className="space-y-3">

@@ -296,6 +296,7 @@ export interface TdsSettings {
   rounding: 'rupee' | 'paise';
   goods_buyer: boolean;
   catch_up: boolean;
+  default_choice: 'ask' | 'yes' | 'no';
 }
 
 export interface SupplierTaxRow {
@@ -307,6 +308,7 @@ export interface SupplierTaxRow {
   deductee_type: 'INDIVIDUAL_HUF' | 'COMPANY_FIRM_OTHER' | null;
   deductee_label: string;
   default_section_id: number | null;
+  tds_default: '' | 'yes' | 'no';
   cert_no: string | null;
   cert_rate: number | null;
   cert_from: string | null;

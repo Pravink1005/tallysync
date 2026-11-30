@@ -1,0 +1,181 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { Download, Landmark, WifiOff } from 'lucide-react';
+import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { downloadError, downloadFile } from '../utils/download';
+import { useCompanies } from '../components/Common/useCompanies';
+import { formatINR } from '../utils/formatters';
+
+interface Item {
+  id: string; kind: 'bill' | 'tds'; party: string; what: string; ref: string; date: string; due_date: string;
+  days_to_due: number | null; overdue_days: number | null; status: 'late' | 'week' | 'later' | 'paid'; amount: number; pending: boolean; paid?: boolean;
+}
+interface Report {
+  company: string; today: string; as_of: string | null; items: Item[];
+  totals: { total: number; late: number; week: number; later: number; suppliers: number; government: number; count: number; late_count: number };
+}
+type Kind = 'all' | 'suppliers' | 'government';
+type Due = '' | 'late' | 'week';
+
+const dmy = (s: string) => (s && s.length === 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '-');
+const STATUS: Record<Item['status'], { text: (i: Item) => string; cls: string }> = {
+  late: { text: (i) => `Late ${i.overdue_days} day${i.overdue_days === 1 ? '' : 's'}`, cls: 'bg-rose-500/10 text-rose-400 border-rose-500/30' },
+  week: { text: (i) => (i.days_to_due === 0 ? 'Today' : `In ${i.days_to_due} day${i.days_to_due === 1 ? '' : 's'}`), cls: 'bg-amber-500/10 text-amber-400 border-amber-500/30' },
+  later: { text: () => 'Later', cls: 'bg-surface-raised text-text-muted border-border' },
+  paid: { text: () => 'Paid', cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' },
+};
+
+export const ToPayPage: React.FC = () => {
+  const { companies, company, setCompany } = useCompanies();
+  const { hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { error } = useToast();
+  const [kind, setKind] = useState<Kind>('all');
+  const [due, setDue] = useState<Due>('');
+  const [busy, setBusy] = useState(false);
+  const params = { company, kind, due: due || undefined };
+
+  const q = useQuery<Report>({
+    queryKey: ['to-pay', company, kind, due],
+    queryFn: async () => (await api.get('/reports/to-pay', { params })).data,
+    enabled: !!company,
+    retry: false,
+  });
+  const d = q.data;
+
+  const tick = useMutation({
+    mutationFn: async (v: { month: string; paid: boolean }) => (await api.put('/reports/to-pay/tds-paid', { company, ...v })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['to-pay'] }),
+    onError: (e: any) => error('Could not save', e?.response?.data?.detail || 'Try again.'),
+  });
+  const exportExcel = async () => {
+    setBusy(true);
+    try { await downloadFile('/reports/to-pay', { ...params, format: 'xlsx' }, 'What_to_pay.xlsx'); }
+    catch (e) { error('Download failed', await downloadError(e, 'Could not make the Excel file.')); }
+    finally { setBusy(false); }
+  };
+  const payNow = (i: Item) =>
+    navigate(`/pay-bill?company=${encodeURIComponent(company)}&vendor=${encodeURIComponent(i.party)}&ref=${encodeURIComponent(i.ref)}&amount=${i.amount}`);
+
+  const Tile: React.FC<{ label: string; value: number; sub: string; tone?: string }> = ({ label, value, sub, tone = 'text-text' }) => (
+    <div className="bg-surface border border-border rounded-xl p-5">
+      <div className="text-sm font-semibold text-text-muted">{label}</div>
+      <div className={`text-2xl font-bold font-mono mt-1.5 ${tone}`}>{formatINR(value)}</div>
+      <div className="text-sm text-text-muted mt-1">{sub}</div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-text flex items-center gap-2"><Landmark className="w-6 h-6 text-primary" /> What to Pay</h2>
+          <p className="text-sm text-text-muted mt-1">Supplier bills still open, and TDS deducted that is not yet paid to the government.</p>
+        </div>
+        <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
+          {companies.length === 0 && <option value="">No company open in Tally</option>}
+          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Pay to">
+          {([['all', 'Everything'], ['suppliers', 'Suppliers'], ['government', 'Government (TDS)']] as [Kind, string][]).map(([k, t]) => (
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
+              className={`px-4 py-2.5 font-semibold ${kind === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{t}</button>
+          ))}
+        </div>
+        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Due">
+          {([['', 'Any date'], ['late', 'Late'], ['week', 'Due this week']] as [Due, string][]).map(([k, t]) => (
+            <button key={k || 'any'} type="button" aria-pressed={due === k} onClick={() => setDue(k)}
+              className={`px-4 py-2.5 font-semibold ${due === k ? (k === 'late' ? 'bg-rose-500 text-white' : 'bg-primary text-white') : 'bg-surface text-text-muted hover:text-text'}`}>{t}</button>
+          ))}
+        </div>
+        <button type="button" onClick={exportExcel} disabled={busy || !d || d.items.length === 0}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface text-text font-semibold hover:bg-surface-raised disabled:opacity-50">
+          <Download className="w-4 h-4" /> {busy ? 'Making...' : 'Excel'}
+        </button>
+      </div>
+
+      {d?.as_of && (
+        <div className="flex items-center gap-2 text-xs text-amber-300 p-3 rounded-lg border border-amber-500/30 bg-amber-500/5">
+          <WifiOff className="w-4 h-4" /> Tally Prime is offline: supplier bills are the last copy read ({d.as_of}), plus bills waiting in Pending.
+        </div>
+      )}
+      {q.isFetching && !d && <div className="text-xs text-text-muted p-6 text-center">Reading Tally Prime...</div>}
+      {q.isError && !d && (
+        <div className="text-xs text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5">
+          {(q.error as any)?.response?.data?.detail || 'Could not work out what to pay.'}
+        </div>
+      )}
+
+      {d && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <Tile label="Total to pay" value={d.totals.total} sub={`${d.totals.count} item${d.totals.count === 1 ? '' : 's'}`} />
+            <Tile label="Late" value={d.totals.late} sub={d.totals.late_count ? `${d.totals.late_count} past the due date` : 'Nothing is late'} tone={d.totals.late > 0.01 ? 'text-rose-400' : 'text-emerald-400'} />
+            <Tile label="Due this week" value={d.totals.week} sub="Today and the next 6 days" tone={d.totals.week > 0.01 ? 'text-amber-400' : 'text-text'} />
+            <Tile label="Later" value={d.totals.later} sub={`Suppliers ${formatINR(d.totals.suppliers)} · Government ${formatINR(d.totals.government)}`} />
+          </div>
+
+          <section className="bg-surface border border-border rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-surface-raised text-text-muted">
+                  <tr>
+                    <th className="text-left p-2.5">Due</th><th className="text-left p-2.5">Pay to</th><th className="text-left p-2.5">For</th>
+                    <th className="text-left p-2.5">Status</th><th className="text-right p-2.5">Amount</th><th className="px-4 py-3" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.items.map((i) => (
+                    <tr key={i.id} className={`border-t border-border ${i.status === 'paid' ? 'opacity-60' : ''}`}>
+                      <td className="px-4 py-3 font-mono whitespace-nowrap">{dmy(i.due_date)}</td>
+                      <td className="px-4 py-3 font-bold">{i.party}</td>
+                      <td className="px-4 py-3">{i.what}{i.pending && <div className="text-2xs text-amber-300">Waiting in Pending</div>}
+                        {i.kind === 'tds' && <div className="text-2xs text-text-muted">Usual due date. Confirm with your CA.</div>}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded-full border text-xs font-bold ${STATUS[i.status].cls}`}>{STATUS[i.status].text(i)}</span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold">{formatINR(i.amount)}</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {i.kind === 'bill' && !i.pending && hasPermission('pay_bill') && (
+                          <button type="button" onClick={() => payNow(i)} className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">Pay now</button>
+                        )}
+                        {i.kind === 'tds' && (
+                          <button type="button" disabled={tick.isPending} onClick={() => tick.mutate({ month: i.ref, paid: !i.paid })}
+                            className="px-3.5 py-1.5 rounded-lg border border-border text-text text-xs font-bold hover:bg-surface-raised disabled:opacity-50">
+                            {i.paid ? 'Mark not paid' : 'Mark as paid'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {d.items.length === 0 && (
+                    <tr><td colSpan={6} className="p-6 text-center text-text-muted">{due || kind !== 'all' ? 'Nothing here.' : 'Nothing to pay.'}</td></tr>
+                  )}
+                </tbody>
+                {d.items.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-border bg-surface-raised font-bold">
+                      <td className="px-4 py-3" colSpan={4}>Total to pay</td>
+                      <td className="px-4 py-3 text-right font-mono">{formatINR(d.totals.total)}</td><td />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </section>
+          <p className="text-xs text-text-muted">
+            Not included yet: GST payable, salary, rent and bank balance. Those are not read from Tally. TDS counts only what TallyFlow recorded; tick a month once the challan is paid.
+          </p>
+        </>
+      )}
+    </div>
+  );
+};

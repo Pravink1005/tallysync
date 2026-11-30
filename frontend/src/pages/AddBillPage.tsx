@@ -418,6 +418,17 @@ export const AddBillPage: React.FC = () => {
     },
   });
 
+  // Where "Deduct TDS?" starts: the supplier's own choice, else the company's (looked up once the name has settled)
+  const [vendorSettled, setVendorSettled] = useState('');
+  useEffect(() => { const t = setTimeout(() => setVendorSettled(vendor.trim()), 400); return () => clearTimeout(t); }, [vendor]);
+  const supplierDefault = useQuery<{ default: 'ask' | 'yes' | 'no'; source: string; deducted_this_year: number }>({
+    queryKey: ['tds-supplier-default', selectedCompany, vendorSettled],
+    queryFn: async () => (await api.get('/tds/supplier-default', { params: { company: selectedCompany, supplier: vendorSettled } })).data,
+    enabled: tdsOn && !!selectedCompany && !!vendorSettled,
+    staleTime: 0,
+    retry: false,
+  });
+  const tdsStart: 'ask' | 'yes' | 'no' = supplierDefault.data?.default ?? tdsSettings.data?.default_choice ?? 'ask';
   const newSupplier = tdsOn && !!vendor.trim() && !!masters && !(masters.vendors || []).some((v) => v.toLowerCase() === vendor.trim().toLowerCase());
   const panCheck = checkPan(supplierPan);
   // Save a valid PAN for a new supplier as soon as it is typed, so the TDS shown below uses it.
@@ -484,6 +495,14 @@ export const AddBillPage: React.FC = () => {
   };
 
   const parsedAmount = parseFloat(amount) || 0;
+  // What the voucher will really contain (TDS is credited to its own ledger; with gross-up the company bears it)
+  const dec = tdsOn && tdsState.ready ? tdsState.decision : null;
+  const tdsAmt = dec && dec.outcome === 'DEDUCTED' ? dec.tds_amount : 0;
+  const gstAmt = tdsOn ? parseFloat(gst) || 0 : 0;
+  const grossUp = !!tdsState.choice?.gross_up && tdsAmt > 0;
+  const drAmt = parsedAmount + (grossUp ? tdsAmt : 0);
+  const supplierAmt = grossUp ? parsedAmount : parsedAmount - tdsAmt;
+  const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
   return (
     <div className="w-full space-y-6">
@@ -789,6 +808,8 @@ export const AddBillPage: React.FC = () => {
                     amount={parseFloat(amount) || 0}
                     gst={parseFloat(gst) || 0}
                     refreshKey={panTick}
+                    defaultChoice={tdsStart}
+                    deductedThisYear={supplierDefault.data?.deducted_this_year ?? 0}
                     onChange={setTdsState}
                   />
                 </div>
@@ -857,40 +878,72 @@ export const AddBillPage: React.FC = () => {
 
               <div className="border-t border-border pt-3 space-y-2 text-xs">
                 {/* Debit Line */}
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex justify-between items-center gap-3">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
-                    <span className="text-text font-medium">{item || 'Product / Item'}</span>
+                    <span className="text-text font-medium truncate">{item.trim() || 'Goods/Services'}</span>
                     <span className="text-3xs text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">
                       {group}
                     </span>
                   </div>
-                  <span className="font-mono font-bold text-text">
-                    ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
-                  </span>
+                  <span className="font-mono font-bold text-text">{inr(drAmt)}</span>
                 </div>
 
-                {/* Credit Line */}
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
+                {/* Credit Line: supplier */}
+                <div className="flex justify-between items-center gap-3">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-2xs font-bold text-accent bg-accent/10 px-1 rounded">Cr</span>
-                    <span className="text-text font-medium">{vendor || 'Supplier / Vendor'}</span>
+                    <span className="text-text font-medium truncate">{vendor || 'Supplier / Vendor'}</span>
                     <span className="text-3xs text-accent font-bold bg-accent/10 px-1.5 py-0.2 rounded">
                       Sundry Creditors
                     </span>
                   </div>
-                  <span className="font-mono font-bold text-text">
-                    ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
-                  </span>
+                  <span className="font-mono font-bold text-text">{inr(supplierAmt)}</span>
                 </div>
+
+                {/* Credit Line: TDS Payable */}
+                {tdsAmt > 0 && (
+                  <div className="flex justify-between items-center gap-3" data-testid="preview-tds-line">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-2xs font-bold text-accent bg-accent/10 px-1 rounded">Cr</span>
+                      <span className="text-text font-medium truncate">{tdsState.ledger || 'TDS Payable'}</span>
+                      <span className="text-3xs text-accent font-bold bg-accent/10 px-1.5 py-0.2 rounded">Duties &amp; Taxes</span>
+                    </div>
+                    <span className="font-mono font-bold text-text">{inr(tdsAmt)}</span>
+                  </div>
+                )}
               </div>
+
+              {/* GST and TDS working */}
+              {tdsOn && parsedAmount > 0 && (
+                <dl className="border-t border-border pt-3 space-y-1.5 text-xs" data-testid="preview-working">
+                  <div className="flex justify-between gap-3"><dt className="text-text-muted">Bill amount</dt><dd className="font-mono">{inr(parsedAmount)}</dd></div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-text-muted">GST included{gstPct > 0 ? ` (${gstPct}%)` : ''}</dt>
+                    <dd className="font-mono">{gstAmt > 0 ? inr(gstAmt) : 'None'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3"><dt className="text-text-muted">Amount before GST</dt><dd className="font-mono">{inr(parsedAmount - gstAmt)}</dd></div>
+                  {dec ? (
+                    <>
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-text-muted">TDS{dec.outcome === 'DEDUCTED' ? ` at ${dec.rate}%` : ''}</dt>
+                        <dd className={`font-mono ${tdsAmt > 0 ? 'font-bold text-text' : 'text-text-muted'}`}>
+                          {tdsAmt > 0 ? `${inr(tdsAmt)} on ${inr(dec.base_amount)}` : dec.outcome === 'BELOW_THRESHOLD' ? 'None: below the limit' : dec.outcome === 'EXEMPT' ? 'None: exempt' : 'None: not deducted'}
+                        </dd>
+                      </div>
+                      {dec.pan && <div className="flex justify-between gap-3"><dt className="text-text-muted">Supplier PAN</dt><dd className="font-mono">{dec.pan}</dd></div>}
+                      {grossUp && <div className="text-text-muted">Company bears the tax: the supplier gets the full amount and the expense is debited with the tax added.</div>}
+                    </>
+                  ) : (
+                    <div className="flex justify-between gap-3"><dt className="text-text-muted">TDS</dt><dd className="text-text-muted">Not worked out yet</dd></div>
+                  )}
+                </dl>
+              )}
 
               {/* Grand Total */}
               <div className="border-t border-border pt-3 flex justify-between items-baseline">
-                <span className="text-xs uppercase font-bold text-text-muted">Total Payable:</span>
-                <span className="text-lg font-mono font-bold text-success">
-                  ₹{parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </span>
+                <span className="text-xs uppercase font-bold text-text-muted">{tdsAmt > 0 ? 'Payable to supplier:' : 'Total Payable:'}</span>
+                <span className="text-lg font-mono font-bold text-success">{inr(supplierAmt)}</span>
               </div>
             </div>
           </div>

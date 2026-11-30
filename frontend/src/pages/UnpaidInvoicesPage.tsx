@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Download, Hourglass, Search, WifiOff } from 'lucide-react';
@@ -11,6 +11,14 @@ import { formatINR } from '../utils/formatters';
 import { dmy, type OpenInvoice } from './ReceivePaymentPage';
 
 type Due = '' | 'late' | 'week';
+type Age = '' | '0-30' | '31-60' | '61-90' | '90+';
+const AGES: [Age, string][] = [['', 'All'], ['0-30', '0-30 days'], ['31-60', '31-60 days'], ['61-90', '61-90 days'], ['90+', '90+ days']];
+/** How many days old the invoice is (by invoice date); opening balances count as the oldest. */
+const ageOf = (i: OpenInvoice): Age => {
+  if (!i.date) return '90+';
+  const days = Math.floor((Date.now() - new Date(i.date + 'T00:00:00').getTime()) / 86400000);
+  return days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+';
+};
 
 export const UnpaidInvoicesPage: React.FC = () => {
   const { companies, company, setCompany } = useCompanies();
@@ -19,6 +27,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [due, setDue] = useState<Due>('');
   const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
+  const [age, setAge] = useState<Age>('');
   const [busy, setBusy] = useState(false);
   const { error } = useToast();
   const params = { company, search: search || undefined, due: due || undefined, sort };
@@ -36,6 +45,14 @@ export const UnpaidInvoicesPage: React.FC = () => {
     retry: false,
   });
   const d = q.data;
+  const ages = useMemo(() => {
+    const out: Record<string, number> = { '': 0, '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 };
+    for (const i of d?.items || []) { out[''] += i.amount; out[ageOf(i)] += i.amount; }
+    return out;
+  }, [d]);
+  const rows = useMemo(() => (d?.items || []).filter((i) => !age || ageOf(i) === age), [d, age]);
+  const weekTotal = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).reduce((a, i) => a + i.amount, 0), [d]);
+  const weekCount = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).length, [d]);
 
   return (
     <div className="space-y-5 max-w-6xl">
@@ -90,7 +107,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
 
       {d && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-surface border border-border rounded-xl p-5">
               <div className="text-sm font-semibold text-text-muted">To collect</div>
               <div className="text-2xl font-bold font-mono mt-1.5 text-text">{formatINR(d.total)}</div>
@@ -101,6 +118,21 @@ export const UnpaidInvoicesPage: React.FC = () => {
               <div className={`text-2xl font-bold font-mono mt-1.5 ${d.late_total > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(d.late_total)}</div>
               <div className="text-sm text-text-muted mt-1">{d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'}</div>
             </div>
+            <div className="bg-surface border border-border rounded-xl p-5">
+              <div className="text-sm font-semibold text-text-muted">Due this week</div>
+              <div className={`text-2xl font-bold font-mono mt-1.5 ${weekTotal > 0.01 ? 'text-amber-400' : 'text-text'}`}>{formatINR(weekTotal)}</div>
+              <div className="text-sm text-text-muted mt-1">{weekCount ? `${weekCount} invoice${weekCount === 1 ? '' : 's'} today and the next 6 days` : 'Nothing due this week'}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="group" aria-label="Invoice age">
+            {AGES.map(([k, text]) => (
+              <button key={k || 'all'} type="button" aria-pressed={age === k} onClick={() => setAge(k)}
+                className={`text-left rounded-lg border px-3 py-2 ${age === k ? 'bg-primary/10 border-primary text-primary' : 'bg-surface border-border text-text-muted hover:text-text'}`}>
+                <div className="text-xs font-semibold">{text}</div>
+                <div className="font-mono font-bold text-sm">{formatINR(ages[k])}</div>
+              </button>
+            ))}
           </div>
 
           <section className="bg-surface border border-border rounded-xl overflow-hidden">
@@ -114,7 +146,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {d.items.map((i) => (
+                  {rows.map((i) => (
                     <tr key={`${i.customer}|${i.ref}`} className="border-t border-border">
                       <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
                       <td className="px-4 py-3 font-bold">{i.customer}
@@ -138,8 +170,8 @@ export const UnpaidInvoicesPage: React.FC = () => {
                       </td>
                     </tr>
                   ))}
-                  {d.items.length === 0 && (
-                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
+                  {rows.length === 0 && (
+                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due || age ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
                   )}
                 </tbody>
               </table>

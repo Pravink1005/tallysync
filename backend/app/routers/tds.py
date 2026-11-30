@@ -95,6 +95,7 @@ class TdsSettings(BaseModel):
     rounding: Optional[str] = Field(None, pattern="^(rupee|paise)$")
     goods_buyer: Optional[bool] = None
     catch_up: Optional[bool] = None
+    default_choice: Optional[str] = Field(None, pattern="^(ask|yes|no)$")
 
 
 @router.get("/settings")
@@ -150,6 +151,7 @@ class ProfileBody(BaseModel):
     cert_to: Optional[str] = None
     declaration_type: Optional[str] = None
     declaration_valid_to: Optional[str] = None
+    tds_default: Optional[str] = Field(None, pattern="^(yes|no)?$", description="yes / no: deduct TDS on this supplier's bills by default; empty: use the company default")
     save_in_tally: bool = Field(False, description="Also write the PAN into the supplier's Tally ledger (not yet verified on a live Tally)")
 
 
@@ -158,7 +160,7 @@ def put_supplier(body: ProfileBody, current_user: User = Depends(require_permiss
                  db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Save a supplier's PAN, deductee type, default section, certificate and declaration."""
     verify_company_scope(body.company, current_user)
-    saved = tds_master.save_profile(db, body.company, body.supplier, body.model_dump(exclude={"company", "supplier", "save_in_tally"}), current_user)
+    saved = tds_master.save_profile(db, body.company, body.supplier, body.model_dump(exclude={"company", "supplier", "save_in_tally"}, exclude_unset=True), current_user)
     tally_note = ""
     if body.save_in_tally and saved["pan"]:
         from backend.app.services.tally_gateway import set_supplier_pan_transaction
@@ -169,6 +171,23 @@ def put_supplier(body: ProfileBody, current_user: User = Depends(require_permiss
         saved["tally_saved"] = ok
     saved["tally_note"] = tally_note
     return saved
+
+
+@router.get("/supplier-default")
+def supplier_default(company: str, supplier: str, current_user: User = Depends(get_current_active_user),
+                     db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Add Bill: should TDS be deducted by default for this supplier? The supplier's own choice wins over the company's.
+    Also how many bills of this supplier (or its PAN) had TDS deducted in this tax year, for the warning on a "No"."""
+    verify_company_scope(company, current_user)
+    from backend.app.models import TdsEntry
+    company_default = tds_master.get_settings(db, company)["default_choice"]
+    profile = tds_master.find_profile(db, company, supplier)
+    own = (profile.tds_default or "") if profile else ""
+    q = db.query(TdsEntry).filter(TdsEntry.company == company, TdsEntry.status.in_(("posted", "pending")),
+                                  TdsEntry.outcome == "DEDUCTED", TdsEntry.tax_year == tds_report.current_tax_year())
+    key = tds_register.group_key(profile.pan if profile else None, supplier)
+    return {"default": own or company_default, "source": "supplier" if own else "company",
+            "deducted_this_year": q.filter(TdsEntry.group_key == key).count()}
 
 
 # ----------------------------------------------------------------------------- calculation preview

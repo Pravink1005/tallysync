@@ -163,6 +163,13 @@ def init_system_database() -> None:
         from src.auth_service import hash_password
 
         Base.metadata.create_all(bind=engine)
+        try:  # v2.1.2: one new column on an existing table (create_all does not add columns)
+            from sqlalchemy import inspect, text
+            if "tds_default" not in {c["name"] for c in inspect(engine).get_columns("vendor_tax_profiles")}:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE vendor_tax_profiles ADD COLUMN tds_default VARCHAR"))
+        except Exception as e:
+            logger.warning(f"vendor_tax_profiles.tds_default column check skipped: {e}")
         init_audit_db()
 
         with SessionLocal() as db:

@@ -242,7 +242,7 @@ def test_ledger_name_cleaning():
 
 def test_tds_is_off_by_default_and_only_admin_turns_it_on(client, seeded, superadmin_headers, customer_a_headers, customer_demo_headers):
     r = client.get(f"/api/tds/settings?company={CO}", headers=superadmin_headers).json()
-    assert r == {"company": CO, "enabled": False, "rounding": "rupee", "goods_buyer": False, "catch_up": True}
+    assert r == {"company": CO, "enabled": False, "rounding": "rupee", "goods_buyer": False, "catch_up": True, "default_choice": "ask"}
     assert client.put("/api/tds/settings", json={"company": CO, "enabled": True}, headers=customer_a_headers).status_code == 403
     assert client.get(f"/api/tds/settings?company={CO}", headers=customer_demo_headers).status_code == 403          # not his company
     on = client.put("/api/tds/settings", json={"company": CO, "enabled": True, "rounding": "paise"}, headers=superadmin_headers).json()
@@ -252,7 +252,7 @@ def test_tds_is_off_by_default_and_only_admin_turns_it_on(client, seeded, supera
     assert client.get("/api/tds/settings?company=Other_Co", headers=superadmin_headers).json()["enabled"] is False
     # a partial update keeps the rest; a bad rounding value is refused
     assert client.put("/api/tds/settings", json={"company": CO, "goods_buyer": True}, headers=superadmin_headers).json() == \
-        {"company": CO, "enabled": True, "rounding": "paise", "goods_buyer": True, "catch_up": True}
+        {"company": CO, "enabled": True, "rounding": "paise", "goods_buyer": True, "catch_up": True, "default_choice": "ask"}
     assert client.put("/api/tds/settings", json={"company": CO, "rounding": "ten"}, headers=superadmin_headers).status_code == 422
     assert client.put("/api/tds/settings", json={"company": CO, "enabled": False}, headers=superadmin_headers).json()["enabled"] is False
 
@@ -438,3 +438,37 @@ def test_ledger_pan_xml_shape(monkeypatch):
     assert led.findtext("INCOMETAXNUMBER") == "AAACA1234B" and led.findtext("NAME") == "Blue & Star"
     assert root.findtext(".//SVCURRENTCOMPANY") == "PK <&> Co"
     assert led.find("PARENT") is None                               # only the PAN is altered, never the ledger's group
+
+
+def test_deduct_tds_default_company_and_supplier(client, seeded, superadmin_headers, TestingSessionLocal):
+    from backend.app.models import TdsEntry
+    from datetime import datetime
+    url = f"/api/tds/supplier-default?company={CO}&supplier=Blue%20Star"
+    assert client.get(url, headers=superadmin_headers).json() == {"default": "ask", "source": "company", "deducted_this_year": 0}
+    # company default
+    assert client.put("/api/tds/settings", json={"company": CO, "default_choice": "yes"}, headers=superadmin_headers).json()["default_choice"] == "yes"
+    assert client.put("/api/tds/settings", json={"company": CO, "default_choice": "sometimes"}, headers=superadmin_headers).status_code == 422
+    assert client.get(url, headers=superadmin_headers).json()["default"] == "yes"
+    # the supplier's own choice wins; leaving it out of a later save keeps it
+    r = client.put("/api/tds/suppliers", json={"company": CO, "supplier": "Blue Star", "tds_default": "no"}, headers=superadmin_headers)
+    assert r.status_code == 200 and r.json()["tds_default"] == "no"
+    assert client.get(url, headers=superadmin_headers).json() == {"default": "no", "source": "supplier", "deducted_this_year": 0}
+    client.put("/api/tds/suppliers", json={"company": CO, "supplier": "Blue Star", "pan": "AAACB1234C"}, headers=superadmin_headers)
+    assert client.get(url, headers=superadmin_headers).json()["default"] == "no"
+    assert client.put("/api/tds/suppliers", json={"company": CO, "supplier": "Blue Star", "tds_default": "maybe"}, headers=superadmin_headers).status_code == 422
+    # empty goes back to the company's
+    client.put("/api/tds/suppliers", json={"company": CO, "supplier": "Blue Star", "tds_default": ""}, headers=superadmin_headers)
+    assert client.get(url, headers=superadmin_headers).json()["source"] == "company"
+    # a bill with TDS this tax year is counted (for the warning on a "No")
+    from backend.app.services import tds_report
+    with TestingSessionLocal() as db:
+        db.add(TdsEntry(id="TDS-DEF1", company=CO, supplier="Blue Star", group_key="AAACB1234C", pan="AAACB1234C", tax_year=tds_report.current_tax_year(),
+                        bill_date="2026-11-01", gross_amount=1000, gst_amount=0, base_amount=1000, mode="DEDUCT", outcome="DEDUCTED", rate=2, reason="r",
+                        tds_amount=20, net_payable=980, choice="{}", warnings="[]", snapshot="{}", status="posted", created_by="t", created_at=datetime.now()))
+        db.commit()
+    try:
+        assert client.get(url, headers=superadmin_headers).json()["deducted_this_year"] == 1
+    finally:
+        with TestingSessionLocal() as db:
+            db.query(TdsEntry).filter(TdsEntry.id == "TDS-DEF1").delete()
+            db.commit()

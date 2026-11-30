@@ -128,7 +128,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     }
   };
 
-  const saveTds = async (patch: { enabled?: boolean; goods_buyer?: boolean; catch_up?: boolean; rounding?: 'rupee' | 'paise' }) => {
+  const saveTds = async (patch: { enabled?: boolean; goods_buyer?: boolean; catch_up?: boolean; rounding?: 'rupee' | 'paise'; default_choice?: 'ask' | 'yes' | 'no' }) => {
     setTdsSaving(true);
     try {
       await api.put('/tds/settings', { company: selectedCompany, ...patch });
@@ -323,6 +323,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                         Deduct TDS on supplier bills
                       </label>
                       <p>{tdsSettings.data.enabled ? 'On. Choose the TDS on each bill. Your CA should check the TDS master first.' : 'Off. Bills are posted exactly as before.'}</p>
+                      {tdsSettings.data.enabled && (
+                        <label className="flex flex-wrap items-center gap-2 text-text">
+                          On a new supplier bill, "Deduct TDS?" starts as
+                          <select aria-label="TDS default on bills" disabled={tdsSaving} value={tdsSettings.data.default_choice}
+                            onChange={(e) => saveTds({ default_choice: e.target.value as 'ask' | 'yes' | 'no' })}
+                            className="bg-background border border-border rounded px-2 py-1 text-xs text-text">
+                            <option value="ask">Ask me each time</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                          </select>
+                          <span className="text-2xs text-text-muted w-full">A supplier can have its own choice under Supplier PAN.</span>
+                        </label>
+                      )}
                       {tdsSettings.data.enabled && (
                         <details className="text-text">
                           <summary className="cursor-pointer text-text-muted font-semibold">More options</summary>

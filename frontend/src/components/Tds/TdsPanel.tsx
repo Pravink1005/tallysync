@@ -43,6 +43,8 @@ export interface TdsPanelState {
   ready: boolean;
   choice: TdsChoicePayload | null;
   decision: TdsDecisionView | null;
+  /** The TDS Payable ledger the tax will be credited to (from the chosen section). */
+  ledger?: string;
 }
 
 interface Props {
@@ -55,12 +57,18 @@ interface Props {
   excludeEntryIds?: string[];
   /** Change it to re-work the TDS (e.g. after the supplier's PAN was saved). */
   refreshKey?: number;
+  /** Where "Deduct TDS?" starts: ask (must choose), yes or no. Not given: yes. */
+  defaultChoice?: 'ask' | 'yes' | 'no';
+  /** Bills of this supplier that already had TDS this tax year (for the warning on a No). */
+  deductedThisYear?: number;
   onChange: (s: TdsPanelState) => void;
 }
 
 const input =
   'w-full bg-background border border-border text-text text-xs rounded px-2.5 py-1.5 focus:outline-none focus:border-primary';
 const label = 'block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1';
+
+const NO_TDS_NOTE = 'Not deducted (chosen on the bill)';
 
 const OUTCOME_TEXT: Record<string, string> = {
   DEDUCTED: 'TDS will be deducted',
@@ -70,13 +78,18 @@ const OUTCOME_TEXT: Record<string, string> = {
 };
 
 /** TDS on one supplier bill: Deduct / Exempt / Not applicable, then Schedule -> Category, then the rate, limit and the reason. */
-export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst, excludeEntryIds, refreshKey, onChange }) => {
-  const [mode, setMode] = useState<TdsChoicePayload['mode']>('DEDUCT');
+export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst, excludeEntryIds, refreshKey, defaultChoice = 'yes', deductedThisYear = 0, onChange }) => {
+  const [want, setWant] = useState<'yes' | 'no' | null>(defaultChoice === 'ask' ? null : defaultChoice);
+  const picked = useRef(false);   // the user chose on this bill: the default no longer changes it
+  useEffect(() => { if (!picked.current) setWant(defaultChoice === 'ask' ? null : defaultChoice); }, [defaultChoice]);
+  const [modeState, setMode] = useState<TdsChoicePayload['mode']>('DEDUCT');
   const [schedule, setSchedule] = useState<string>('393(1)');
   const [q, setQ] = useState('');
   const [sectionId, setSectionId] = useState<number | null>(null);
   const [exemptId, setExemptId] = useState<number | null>(null);
-  const [reference, setReference] = useState('');
+  const [referenceState, setReference] = useState('');
+  const mode: TdsChoicePayload['mode'] = want === 'no' ? 'NOT_APPLICABLE' : modeState;
+  const reference = want === 'no' ? NO_TDS_NOTE : referenceState;
   const [typedRate, setTypedRate] = useState('');
   const [override, setOverride] = useState(false);
   const [overrideRate, setOverrideRate] = useState('');
@@ -114,7 +127,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
     gross_up: mode === 'DEDUCT' && grossUp,
   };
   const askable =
-    !!company && supplier.trim().length > 0 && amount > 0 && gst >= 0 && gst < amount && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    want !== null && !!company && supplier.trim().length > 0 && amount > 0 && gst >= 0 && gst < amount && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     (mode === 'NOT_APPLICABLE' ? reference.trim().length >= 3 : choice.section_id != null) &&
     (mode !== 'DEDUCT' || !override || (ovr != null && overrideReason.trim().length >= 3));
   const key = JSON.stringify({ company, supplier: supplier.trim(), date, amount, gst, choice, ex: excludeEntryIds ?? [], r: refreshKey ?? 0 });
@@ -147,7 +160,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         if (res.status === 200) {
           setDecision(res.data as TdsDecisionView);
           setProblem('');
-          onChangeRef.current({ ready: true, choice, decision: res.data as TdsDecisionView });
+          onChangeRef.current({ ready: true, choice, decision: res.data as TdsDecisionView, ledger: section?.tally_ledger || '' });
         } else {
           const d = res.data?.detail;
           setDecision(null);
@@ -171,9 +184,31 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
 
   return (
     <section className="rounded-xl border border-border bg-surface p-3 space-y-2 shadow-xs" aria-label="TDS">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-bold text-text flex items-center gap-2"><BadgePercent className="w-4 h-4 text-primary" /> TDS on this bill</h3>
-        <div className="flex rounded-lg border border-border overflow-hidden text-xs font-bold" role="radiogroup" aria-label="TDS choice">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-text flex items-center gap-2"><BadgePercent className="w-4 h-4 text-primary" /> Deduct TDS on this bill?</h3>
+        <div className="flex rounded-lg border border-border overflow-hidden text-xs font-bold" role="radiogroup" aria-label="Deduct TDS">
+          {([['yes', 'Yes'], ['no', 'No']] as ['yes' | 'no', string][]).map(([k, text]) => (
+            <button key={k} type="button" role="radio" aria-checked={want === k} onClick={() => { picked.current = true; setWant(k); }}
+              className={`px-5 py-1.5 ${want === k ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}>
+              {text}
+            </button>
+          ))}
+        </div>
+      </div>
+      {want === null && <div className="text-xs text-text-muted">Choose Yes or No to continue.</div>}
+      {want === 'no' && (
+        <div className="text-xs text-text-muted">
+          No TDS is deducted. The bill is recorded as "Not deducted".
+          {deductedThisYear > 0 && (
+            <span className="flex items-start gap-1.5 mt-1.5 text-amber-700" role="alert">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              TDS was deducted on {deductedThisYear} earlier bill{deductedThisYear === 1 ? '' : 's'} of this supplier this tax year. Check that No is right.
+            </span>
+          )}
+        </div>
+      )}
+      {want === 'yes' && (
+        <div className="flex rounded-lg border border-border overflow-hidden text-xs font-bold self-start w-fit" role="radiogroup" aria-label="TDS choice">
           {([['DEDUCT', 'Deduct TDS'], ['EXEMPT', 'No TDS: exempt'], ['NOT_APPLICABLE', 'Not applicable']] as [TdsChoicePayload['mode'], string][]).map(([m, text]) => (
             <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => pickMode(m)}
               className={`px-3 py-1.5 ${mode === m ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}>
@@ -181,9 +216,9 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
             </button>
           ))}
         </div>
-      </div>
+      )}
 
-      {mode === 'DEDUCT' && (
+      {want === 'yes' && mode === 'DEDUCT' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label>
             <span className={label}>Schedule</span>
@@ -209,7 +244,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         </div>
       )}
 
-      {mode === 'EXEMPT' && (
+      {want === 'yes' && mode === 'EXEMPT' && (
         <label className="block">
           <span className={label}>Which exemption applies? (393(4) to (11))</span>
           <select aria-label="TDS exemption" className={input} value={exemptId ?? ''} onChange={(e) => setExemptId(e.target.value ? Number(e.target.value) : null)}>
@@ -219,14 +254,14 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         </label>
       )}
 
-      {mode === 'NOT_APPLICABLE' && (
+      {want === 'yes' && mode === 'NOT_APPLICABLE' && (
         <label className="block">
           <span className={label}>Why does TDS not apply? (saved with the bill)</span>
           <input aria-label="Why TDS does not apply" className={input} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="e.g. refund of a deposit, reimbursement of actual expenses" />
         </label>
       )}
 
-      {section && mode !== 'NOT_APPLICABLE' && (
+      {want === 'yes' && section && mode !== 'NOT_APPLICABLE' && (
         <div className="rounded-md bg-surface-raised border border-border p-3 text-xs space-y-1.5">
           <div className="font-bold text-text">{section.label}</div>
           {section.nature && <div className="text-text-muted">{section.nature}</div>}
@@ -241,20 +276,20 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         </div>
       )}
 
-      {mode === 'DEDUCT' && section?.rate_type === 'IN_FORCE' && (
+      {want === 'yes' && mode === 'DEDUCT' && section?.rate_type === 'IN_FORCE' && (
         <label className="block max-w-xs">
           <span className={label}>Rate that applies (%)</span>
           <input aria-label="Rate in force" type="number" min="0" max="100" step="0.001" className={input} value={typedRate} onChange={(e) => setTypedRate(e.target.value)} placeholder={section.rate != null ? String(section.rate) : ''} />
         </label>
       )}
 
-      {mode === 'DEDUCT' && (
+      {want === 'yes' && mode === 'DEDUCT' && (
         <div className="flex flex-wrap items-center gap-4 text-xs">
           <label className="flex items-center gap-1.5 text-text-muted"><input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} /> Use a different rate for this bill</label>
           <label className="flex items-center gap-1.5 text-text-muted" title="The company bears the tax; the supplier receives the full amount (393(10))"><input type="checkbox" checked={grossUp} onChange={(e) => setGrossUp(e.target.checked)} /> Company bears the tax (gross-up)</label>
         </div>
       )}
-      {mode === 'DEDUCT' && override && (
+      {want === 'yes' && mode === 'DEDUCT' && override && (
         <div className="grid grid-cols-1 sm:grid-cols-[8rem_1fr] gap-3">
           <label><span className={label}>Rate %</span><input aria-label="Override rate" type="number" min="0" max="100" step="0.001" className={input} value={overrideRate} onChange={(e) => setOverrideRate(e.target.value)} /></label>
           <label><span className={label}>Reason (required, saved with the bill)</span><input aria-label="Override reason" className={input} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} /></label>

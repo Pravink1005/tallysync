@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from backend.app.db import get_db
 from backend.app.deps import require_admin, require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
-from backend.app.services import cash_limit, credit_terms, pending_queue, supplier_report, tally_gateway
+from pydantic import BaseModel
+
+from backend.app.services import cash_limit, credit_terms, pending_queue, supplier_report, tally_gateway, to_pay
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
@@ -83,3 +85,38 @@ def bills_payments_report(
     name = f"Bills_Payments_{company}_{vendor or 'All'}_{d_from}_{d_to}.{format}"
     name = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
     return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/to-pay")
+def what_to_pay(
+    company: str = Query(...),
+    kind: str = Query("all", pattern="^(all|suppliers|government)$"),
+    due: str = Query("", pattern="^(late|week)?$"),
+    format: str = Query("json", pattern="^(json|xlsx)$"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """Everything the company has to pay: supplier bills still open and TDS deducted but not yet paid to the government."""
+    verify_company_scope(company, current_user)
+    rep = to_pay.build(db, company, kind=kind, due=due)
+    if format == "xlsx":
+        return Response(to_pay.to_xlsx(rep), media_type=_MEDIA["xlsx"],
+                        headers={"Content-Disposition": f'attachment; filename="What_to_pay_{company}.xlsx"'.replace(" ", "_")})
+    return rep
+
+
+class TdsPaidBody(BaseModel):
+    company: str
+    month: str
+    paid: bool = True
+
+
+@router.put("/to-pay/tds-paid")
+def mark_tds_paid(body: TdsPaidBody, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Tick (or untick) a month of TDS as paid to the government."""
+    import re
+    verify_company_scope(body.company, current_user)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", body.month):
+        raise HTTPException(status_code=422, detail="Month must look like 2026-11.")
+    to_pay.set_tds_paid(db, body.company, body.month, body.paid, current_user.username)
+    return {"ok": True}

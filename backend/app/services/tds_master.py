@@ -31,6 +31,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "rounding": "rupee",      # 'rupee' (nearest rupee) or 'paise'
     "goods_buyer": False,     # Sl. 8(ii): this company is a buyer the rule covers
     "catch_up": True,         # when a yearly limit is crossed, also deduct on the earlier payments (CA to confirm)
+    "default_choice": "ask",  # Add Bill: "ask" (must choose), "yes" or "no" (Deduct TDS?) unless the supplier has its own default
 }
 
 
@@ -242,6 +243,7 @@ def _clean_settings(raw: Dict[str, Any]) -> Dict[str, Any]:
     out["goods_buyer"] = bool(raw.get("goods_buyer", False))
     out["catch_up"] = bool(raw.get("catch_up", True))
     out["rounding"] = raw.get("rounding") if raw.get("rounding") in ("rupee", "paise") else "rupee"
+    out["default_choice"] = raw.get("default_choice") if raw.get("default_choice") in ("ask", "yes", "no") else "ask"
     return out
 
 
@@ -290,7 +292,7 @@ def profile_to_dict(p: VendorTaxProfile, others: Optional[List[str]] = None) -> 
     return {
         "supplier": p.supplier, "pan": chk["pan"], "pan_status": chk["status"], "pan_message": chk["message"], "pan_holder": chk["holder"],
         "deductee_type": p.deductee_type, "deductee_label": tds_pan.DEDUCTEE_LABEL.get(p.deductee_type or "", ""),
-        "default_section_id": p.default_section_id,
+        "default_section_id": p.default_section_id, "tds_default": p.tds_default or "",
         "cert_no": p.cert_no, "cert_rate": p.cert_rate, "cert_from": p.cert_from, "cert_to": p.cert_to,
         "declaration_type": p.declaration_type, "declaration_valid_to": p.declaration_valid_to,
         "same_pan_as": others or [],
@@ -347,6 +349,11 @@ def save_profile(db: Session, company: str, supplier: str, data: Dict[str, Any],
     supplier = (supplier or "").strip()
     if not supplier:
         raise _http(422, "Choose a supplier.")
+    existing = find_profile(db, company, supplier)
+    if existing:   # a field that is not sent keeps its value; send null / "" to clear it
+        keep = {k: getattr(existing, k) for k in ("pan", "deductee_type", "default_section_id", "cert_no", "cert_rate", "cert_from", "cert_to",
+                                                  "declaration_type", "declaration_valid_to", "tds_default")}
+        data = {**keep, **data}
     chk = tds_pan.check(data.get("pan"))
     if chk["status"] == "invalid":
         raise _http(422, chk["message"])
@@ -375,7 +382,6 @@ def save_profile(db: Session, company: str, supplier: str, data: Dict[str, Any],
     if decl and not decl_to:
         raise _http(422, "A declaration needs its valid-to date.")
 
-    existing = find_profile(db, company, supplier)
     old = profile_to_dict(existing) if existing else None
     p = existing or VendorTaxProfile(company=company, supplier=supplier)
     if existing is None:
@@ -383,6 +389,11 @@ def save_profile(db: Session, company: str, supplier: str, data: Dict[str, Any],
     p.pan = chk["pan"] or None
     p.deductee_type = deductee
     p.default_section_id = section_id
+    if "tds_default" in data:   # only when sent: the PAN-on-bill save must not clear it
+        td = str(data.get("tds_default") or "").strip().lower()
+        if td not in ("", "yes", "no"):
+            raise _http(422, "The TDS default must be Yes, No or left empty.")
+        p.tds_default = td or None
     p.cert_no = (str(data.get("cert_no") or "").strip()[:60] or None)
     p.cert_rate, p.cert_from, p.cert_to = cert_rate, cert_from, cert_to
     p.declaration_type, p.declaration_valid_to = decl, decl_to

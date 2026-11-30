@@ -56,6 +56,44 @@ beforeEach(() => {
 });
 
 describe('TdsPanel', () => {
+  it('Deduct TDS? starts empty when the default is "ask" and nothing is worked out until Yes or No is chosen', async () => {
+    mount({ defaultChoice: 'ask' } as never);
+    expect(await screen.findByText('Choose Yes or No to continue.')).toBeTruthy();
+    expect(screen.queryByLabelText('TDS category')).toBeNull();
+    await new Promise((r) => setTimeout(r, 450));
+    expect(post).not.toHaveBeenCalled();
+    expect(last()).toEqual({ ready: false, choice: null, decision: null });
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    expect(await screen.findByLabelText('TDS category')).toBeTruthy();
+  });
+
+  it('No is one click: no reason to type, the bill is recorded as not deducted', async () => {
+    mount({ defaultChoice: 'ask' } as never);
+    fireEvent.click(await screen.findByRole('radio', { name: 'No' }));
+    expect(screen.queryByLabelText('Why TDS does not apply')).toBeNull();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({ mode: 'NOT_APPLICABLE', section_id: null, reference: 'Not deducted (chosen on the bill)' });
+    await waitFor(() => expect(last().ready).toBe(true));
+    expect(last().choice).toMatchObject({ mode: 'NOT_APPLICABLE', reference: 'Not deducted (chosen on the bill)' });
+  });
+
+  it('starts as No or Yes from the default, the user can still change it, and a late default does not override the user', async () => {
+    const { rerender } = mount({ defaultChoice: 'no' } as never);
+    expect((await screen.findByRole('radio', { name: 'No' })).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    rerender(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TdsPanel {...props} defaultChoice="no" supplier="Other" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('warns on No when the supplier already had TDS this tax year', async () => {
+    mount({ defaultChoice: 'no', deductedThisYear: 3 } as never);
+    expect((await screen.findByRole('alert')).textContent).toContain('3 earlier bills');
+  });
+
   it('lists the Common categories first and the schedule choices, without 393(2) unless the server offers it', async () => {
     mount();
     const sched = (await screen.findByLabelText('TDS schedule')) as HTMLSelectElement;

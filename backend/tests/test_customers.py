@@ -192,6 +192,8 @@ def test_customer_statement(client, superadmin_headers, tally):
     assert rows["INV-2"]["status"] == "Not received" and rows["INV-2"]["due_date"] == "2026-11-26"
     assert [a["amount"] for a in st["advances"]] == [150000.0]  # on account
     assert (st["total_invoiced"], st["total_received"], st["balance"]) == (61800.0, 155000.0, -93200.0)
+    assert st["last_received"] == "2026-11-02" or st["last_received"] > "2026-11-02"   # newest money received, advances included
+    assert st["oldest_late_days"] >= 0 and st["avg_pay_days"] is None                    # nothing fully paid yet
 
 
 def test_receive_against_invoice_with_tds_and_writeoff(client, superadmin_headers, tally):

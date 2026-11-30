@@ -142,7 +142,17 @@ def _statement(db: Session, company: str, name: str, txs: List[Dict[str, Any]], 
                           "ref": p.reference or "", "type": p.voucher_type, "is_note": p.is_note} for p in inv.payments],
             "is_opening": bool(inv.is_opening),
         })
+    receipt_dates = [r_["date"] for row in rows for r_ in row["receipts"] if not r_["is_note"] and r_["date"]]
+    receipt_dates += [iso(a.date) for a in advances if not a.is_note and iso(a.date)]
+    pay_days = []
+    for inv, row in ((i, r) for i, r in zip(sorted(matched, key=lambda i: str(i.bill_date), reverse=True), rows)):
+        paid = [r_["date"] for r_ in row["receipts"] if not r_["is_note"] and r_["date"]]
+        if inv.status == "SETTLED" and row["date"] and paid:
+            pay_days.append((_date.fromisoformat(max(paid)) - _date.fromisoformat(row["date"])).days)
     return {
+        "last_received": max(receipt_dates) if receipt_dates else "",
+        "oldest_late_days": max((r["late_days"] for r in rows), default=0),
+        "avg_pay_days": round(sum(pay_days) / len(pay_days)) if pay_days else None,
         "company": company, "customer": name, "invoices": rows,
         "advances": [{"vch_no": a.voucher_no, "date": iso(a.date), "amount": round(a.amount, 2), "ref": a.reference or "",
                       "type": a.voucher_type, "is_note": a.is_note} for a in advances],
@@ -174,7 +184,8 @@ def customers_summary(
         st = _statement(db, company, n, per.get(n, []), off)
         rows.append({"customer": n, "invoiced": st["total_invoiced"], "received": st["total_received"],
                      "notes": st["total_notes"], "balance": st["balance"], "late": st["late"],
-                     "open_invoices": st["open_invoices"], "billwise_off": n in off})
+                     "open_invoices": st["open_invoices"], "billwise_off": n in off,
+                     "last_received": st["last_received"], "oldest_late_days": st["oldest_late_days"]})
     rows.sort(key=lambda r: (-r["balance"], r["customer"].lower()))
     keys = ("invoiced", "received", "notes", "balance", "late")
     return {"company": company, "customers": rows, "totals": {k: round(sum(r[k] for r in rows), 2) for k in keys}}

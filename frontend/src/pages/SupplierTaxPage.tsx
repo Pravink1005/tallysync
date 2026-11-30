@@ -16,7 +16,7 @@ type Filter = 'all' | 'missing' | 'ok';
 interface Draft {
   pan: string;
   deductee_type: string;
-  default_section_id: string;
+  tds_default: string;
   cert_no: string;
   cert_rate: string;
   cert_from: string;
@@ -29,7 +29,7 @@ interface Draft {
 const toDraft = (r: SupplierTaxRow): Draft => ({
   pan: r.pan || '',
   deductee_type: r.deductee_type || '',
-  default_section_id: r.default_section_id ? String(r.default_section_id) : '',
+  tds_default: r.tds_default || '',
   cert_no: r.cert_no || '',
   cert_rate: r.cert_rate != null ? String(r.cert_rate) : '',
   cert_from: r.cert_from || '',
@@ -90,6 +90,7 @@ export const SupplierTaxPage: React.FC = () => {
         supplier: editing.supplier,
         pan: draft.pan,
         deductee_type: draft.deductee_type || null,
+        tds_default: draft.tds_default,
         cert_no: draft.cert_no || null,
         cert_rate: draft.cert_rate === '' ? null : Number(draft.cert_rate),
         cert_from: draft.cert_from || null,
@@ -243,6 +244,15 @@ export const SupplierTaxPage: React.FC = () => {
                     <option value="COMPANY_FIRM_OTHER">Company / Firm / LLP / Other</option>
                   </select>
                   {typeMismatch && <span className="block mt-1 text-amber-600">The PAN's 4th letter says {live.holder}; check this choice.</span>}
+                </label>
+                <label>
+                  <span className={label}>Deduct TDS on this supplier's bills</span>
+                  <select aria-label="TDS default for this supplier" className={input} value={draft.tds_default} onChange={(e) => set({ tds_default: e.target.value })}>
+                    <option value="">Use the company setting</option>
+                    <option value="yes">Yes, by default</option>
+                    <option value="no">No, by default</option>
+                  </select>
+                  <span className="block mt-1 text-text-muted">Only the starting choice on Add Bill; you can change it on each bill.</span>
                 </label>
               </div>
 

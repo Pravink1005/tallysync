@@ -22,6 +22,7 @@ const AddInvoicePage = lazy(() => import('./pages/AddInvoicePage').then((m) => (
 const ReceivePaymentPage = lazy(() => import('./pages/ReceivePaymentPage').then((m) => ({ default: m.ReceivePaymentPage })));
 const UnpaidInvoicesPage = lazy(() => import('./pages/UnpaidInvoicesPage').then((m) => ({ default: m.UnpaidInvoicesPage })));
 const CustomerStatementsPage = lazy(() => import('./pages/CustomerStatementsPage').then((m) => ({ default: m.CustomerStatementsPage })));
+const ToPayPage = lazy(() => import('./pages/ToPayPage').then((m) => ({ default: m.ToPayPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const SupplierTaxPage = lazy(() => import('./pages/SupplierTaxPage').then((m) => ({ default: m.SupplierTaxPage })));
 const TdsReportPage = lazy(() => import('./pages/TdsReportPage').then((m) => ({ default: m.TdsReportPage })));
@@ -122,6 +123,7 @@ export default function App() {
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />
+                    <Route path="to-pay" element={<ToPayPage />} />
                     <Route path="dashboard" element={<Navigate to="/reports" replace />} />
                     <Route path="add-invoice" element={<AddInvoicePage />} />
                     <Route path="receive-payment" element={<ReceivePaymentPage />} />

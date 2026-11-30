@@ -279,47 +279,49 @@ export const AddInvoicePage: React.FC = () => {
           {/* 3. What was sold */}
           <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
             <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
-            <div className="space-y-3">
-              {lines.map((l, i) => (
-                <div key={l.id} className="rounded-lg border border-border p-3" data-testid="invoice-line">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-text-muted">Line {i + 1}</span>
-                    {lines.length > 1 && (
-                      <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`}
-                        className="text-text-muted hover:text-rose-400"><Trash2 className="w-4 h-4" /></button>
-                    )}
+            <div className="divide-y divide-border rounded-lg border border-border px-3">
+              {lines.map((l, i) => {
+                const lb = i === 0 ? lbl : 'sr-only';
+                return (
+                  <div key={l.id} className="py-3" data-testid="invoice-line">
+                    <div className="grid gap-3 sm:grid-cols-[1.3fr_1.3fr_1fr_1fr_auto] items-start">
+                      <div>
+                        <label className={lb} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
+                        <input id={`inv-ledger-${l.id}`} list="inv-ledgers" value={l.ledger} onChange={(e) => setLine(l.id, { ledger: e.target.value })} className={input} autoComplete="off" />
+                        {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under Sales Accounts.</p>}
+                      </div>
+                      <div>
+                        <label className={lb} htmlFor={`inv-desc-${l.id}`}>Description (optional)</label>
+                        <input id={`inv-desc-${l.id}`} value={l.description} onChange={(e) => setLine(l.id, { description: e.target.value })} className={input} placeholder="e.g. Course fee, November" />
+                      </div>
+                      <div>
+                        <label className={lb} htmlFor={`inv-amount-${l.id}`}>Amount (₹){figures[i].rate > 0 ? ' pre-GST' : ''}</label>
+                        <input id={`inv-amount-${l.id}`} type="number" min="0.01" step="0.01" value={l.amount} onChange={(e) => setLine(l.id, { amount: e.target.value })}
+                          className={`${input} font-mono font-bold text-right`} placeholder="0.00" />
+                      </div>
+                      <div>
+                        <label className={lb} htmlFor={`inv-gst-${l.id}`}>GST</label>
+                        <select id={`inv-gst-${l.id}`} value={l.rate} onChange={(e) => setLine(l.id, { rate: e.target.value })} className={input}>
+                          <option value="">No GST</option>
+                          {(s?.gst_rates || [5, 12, 18, 28]).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
+                          <option value="custom">Custom rate...</option>
+                        </select>
+                        {l.rate === 'custom' && (
+                          <input aria-label={`Custom GST rate line ${i + 1}`} type="number" min="0.01" max="100" step="0.01" value={l.customRate}
+                            onChange={(e) => setLine(l.id, { customRate: e.target.value })} placeholder="e.g. 3 or 0.25" className={`${input} font-mono mt-2`} />
+                        )}
+                      </div>
+                      <div className={i === 0 ? 'sm:pt-5' : ''}>
+                        {lines.length > 1 ? (
+                          <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`}
+                            className="p-2 text-text-muted hover:text-rose-400"><Trash2 className="w-4 h-4" /></button>
+                        ) : <span className="inline-block w-8" />}
+                      </div>
+                    </div>
+                    {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-1.5">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · Line total {formatINR(r2(figures[i].base + figures[i].gst))}</p>}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-[1.3fr_1.3fr_1fr_1fr]">
-                    <div>
-                      <label className={lbl} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
-                      <input id={`inv-ledger-${l.id}`} list="inv-ledgers" value={l.ledger} onChange={(e) => setLine(l.id, { ledger: e.target.value })} className={input} autoComplete="off" />
-                      {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under Sales Accounts.</p>}
-                    </div>
-                    <div>
-                      <label className={lbl} htmlFor={`inv-desc-${l.id}`}>Description (optional)</label>
-                      <input id={`inv-desc-${l.id}`} value={l.description} onChange={(e) => setLine(l.id, { description: e.target.value })} className={input} placeholder="e.g. Course fee, November" />
-                    </div>
-                    <div>
-                      <label className={lbl} htmlFor={`inv-amount-${l.id}`}>Amount (₹){figures[i].rate > 0 ? ' before GST' : ''}</label>
-                      <input id={`inv-amount-${l.id}`} type="number" min="0.01" step="0.01" value={l.amount} onChange={(e) => setLine(l.id, { amount: e.target.value })}
-                        className={`${input} font-mono font-bold`} placeholder="0.00" />
-                    </div>
-                    <div>
-                      <label className={lbl} htmlFor={`inv-gst-${l.id}`}>GST</label>
-                      <select id={`inv-gst-${l.id}`} value={l.rate} onChange={(e) => setLine(l.id, { rate: e.target.value })} className={input}>
-                        <option value="">No GST</option>
-                        {(s?.gst_rates || [5, 12, 18, 28]).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                        <option value="custom">Custom rate...</option>
-                      </select>
-                      {l.rate === 'custom' && (
-                        <input aria-label={`Custom GST rate line ${i + 1}`} type="number" min="0.01" max="100" step="0.01" value={l.customRate}
-                          onChange={(e) => setLine(l.id, { customRate: e.target.value })} placeholder="e.g. 3 or 0.25" className={`${input} font-mono mt-2`} />
-                      )}
-                    </div>
-                  </div>
-                  {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-2">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · Line total {formatINR(r2(figures[i].base + figures[i].gst))}</p>}
-                </div>
-              ))}
+                );
+              })}
             </div>
             {lines.length < MAX_LINES && (
               <button type="button" onClick={() => setLines((ls) => [...ls, newLine(ls[ls.length - 1]?.ledger || lastLedger())])}

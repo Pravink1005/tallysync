@@ -199,6 +199,7 @@ class VendorTaxProfile(Base):
     cert_to = Column(String, nullable=True)
     declaration_type = Column(String, nullable=True)         # '15G' / '15H' / NULL
     declaration_valid_to = Column(String, nullable=True)
+    tds_default = Column(String, nullable=True)              # 'yes' / 'no': whether bills from this supplier deduct TDS by default (NULL: use the company's)
     updated_at = Column(DateTime, nullable=True)
     updated_by = Column(String, nullable=True)
 
@@ -256,3 +257,15 @@ class TdsEntry(Base):
     voided_by = Column(String, nullable=True)
     voided_at = Column(DateTime, nullable=True)
     void_reason = Column(Text, nullable=True)
+
+
+class TdsDeposit(Base):
+    """A month of TDS the company has paid to the government (ticked on the "What to pay" report)."""
+
+    __tablename__ = "tds_deposits"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    company = Column(String, nullable=False, index=True)
+    month = Column(String, nullable=False)                    # YYYY-MM: the month the TDS was deducted
+    paid_by = Column(String, nullable=False)
+    paid_at = Column(DateTime, nullable=False, default=datetime.now)
