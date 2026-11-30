@@ -246,3 +246,12 @@ def customer_demo_token() -> str:
 def customer_demo_headers(customer_demo_token: str) -> dict:
     return {"Authorization": f"Bearer {customer_demo_token}"}
 
+
+@pytest.fixture(autouse=True)
+def tally_not_read_for_tds_totals(monkeypatch):
+    """TDS year totals are read from Tally; in tests Tally is not running unless a test supplies vouchers."""
+    from backend.app.services import tally_gateway
+
+    def offline(company, vendors):
+        raise ConnectionError("Tally Prime is offline")
+    monkeypatch.setattr(tally_gateway, "fetch_supplier_vouchers_for_tds", offline)

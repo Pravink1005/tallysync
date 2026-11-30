@@ -25,6 +25,7 @@ from src.tally_service import (
     delete_bill_record,
     post_single_payment,
     ensure_master_ledger,
+    set_ledger_pan,
     ensure_tally_group,
     get_vendor_statement,
     append_bill_to_excel,
@@ -285,6 +286,9 @@ def create_bill_transaction(
     narration_tag: str = "",
     extra_narration: str = "",
     credit_days: Optional[int] = None,
+    tds_ledger: str = "",
+    tds_amount: float = 0.0,
+    tds_gross_up: bool = False,
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -313,6 +317,9 @@ def create_bill_transaction(
             narration_tag=narration_tag,
             extra_narration=extra_narration,
             credit_days=credit_days,
+            tds_ledger=tds_ledger,
+            tds_amount=tds_amount,
+            tds_gross_up=tds_gross_up,
         )
         success = bool(res.get("success"))
         if success:
@@ -330,8 +337,10 @@ def create_bill_transaction(
                     "item": item,
                     "date": date,
                     **({"credit_days": int(credit_days)} if credit_days else {}),
+                    **({"tds": float(tds_amount), "tds_ledger": tds_ledger} if tds_amount else {}),
                 },
-                diff_summary=f"Created Bill #{ref} for Rs. {float(amount):,.2f} ({vendor})",
+                diff_summary=f"Created Bill #{ref} for Rs. {float(amount):,.2f} ({vendor})"
+                             + (f", TDS Rs. {float(tds_amount):,.2f} deducted" if tds_amount else ""),
             )
             append_bill_to_excel(
                 date_val=date,
@@ -372,6 +381,10 @@ def update_bill_transaction(
     item_group: str = "Fixed Assets",
     narration_tag: str = "",
     credit_days: Optional[int] = None,
+    extra_narration: str = "",
+    tds_ledger: str = "",
+    tds_amount: float = 0.0,
+    tds_gross_up: bool = False,
 ) -> Tuple[bool, str]:
     def _call():
         try:
@@ -402,6 +415,10 @@ def update_bill_transaction(
             narration_tag=narration_tag,
             credit_days=credit_days,
             old_master_id=bill["master_id"],
+            extra_narration=extra_narration,
+            tds_ledger=tds_ledger,
+            tds_amount=tds_amount,
+            tds_gross_up=tds_gross_up,
         )
         if success:
             log_activity(
@@ -411,7 +428,8 @@ def update_bill_transaction(
                 company=company,
                 target_ref=orig_ref,
                 old_values={"vendor": old_vendor, "amount": old_amount, "item": old_item, "date": old_vch_date},
-                new_values={"vendor": vendor, "amount": amount, "item": item, "date": date},
+                new_values={"vendor": vendor, "amount": amount, "item": item, "date": date,
+                            **({"tds": float(tds_amount), "tds_ledger": tds_ledger} if tds_amount else {})},
                 diff_summary=f"Updated Bill #{orig_ref}: {msg}",
             )
         return success, msg
@@ -572,6 +590,16 @@ def create_ledger_transaction(company: str, ledger_name: str, parent_group: str,
     return execute_tally_write(_call)
 
 
+def set_supplier_pan_transaction(company: str, supplier: str, pan: str) -> Tuple[bool, str]:
+    """Write the PAN into the supplier's Tally ledger. Optional; unverified on a live Tally (see set_ledger_pan)."""
+    def _call():
+        res = set_ledger_pan(company=company, ledger_name=supplier, pan=pan, host=_tally_host(), port=_tally_port())
+        ok = bool(res.get("success") or (res.get("errors") == 0 and (res.get("altered") or 0) > 0))
+        return ok, ("PAN saved in the Tally ledger." if ok else
+                    f"Tally did not accept the PAN: {res.get('line_error') or 'no details'}")
+    return execute_tally_write(_call)
+
+
 def create_group_transaction(company: str, group_name: str, parent_group: str, username: str, role: str = "admin") -> bool:
     def _call():
         res = ensure_tally_group(
@@ -630,6 +658,19 @@ def fetch_supplier_transactions(company: str, vendors: List[str]) -> Dict[str, L
     from src.tally_service import get_supplier_transactions
     key = f"supplier_tx_{company}_{hash(tuple(sorted(vendors)))}"
     return execute_cached_read(key, get_supplier_transactions, ttl=10.0, company=company, vendors=vendors,
+                               host=_tally_host(), port=_tally_port())
+
+
+def fetch_supplier_vouchers_for_tds(company: str, vendors: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """The vouchers of these supplier ledgers for the TDS year totals.
+
+    Cached for 30 s (the TDS panel asks again after every change) and cleared by any write to Tally. Raises
+    ConnectionError / LookupError when Tally is offline or the company is not open; the caller then falls back
+    to TallyFlow's own register.
+    """
+    from src.tally_service import get_supplier_transactions
+    key = f"tds_supplier_tx_{company}_{hash(tuple(sorted(v.strip().lower() for v in vendors)))}"
+    return execute_cached_read(key, get_supplier_transactions, ttl=30.0, company=company, vendors=vendors,
                                host=_tally_host(), port=_tally_port())
 
 

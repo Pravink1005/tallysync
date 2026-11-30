@@ -78,7 +78,9 @@ def folder_path(rec: VoucherRecord) -> Path:
 # ---------------------------------------------------------------------------
 LABELS = {
     "bill": [("company", "Company"), ("vch", "Tally voucher"), ("date", "Bill date"), ("vendor", "Supplier"),
-             ("ref", "Bill number"), ("item", "Item / expense"), ("group", "Tally group"), ("amount", "Amount")],
+             ("ref", "Bill number"), ("item", "Item / expense"), ("group", "Tally group"), ("amount", "Amount"),
+             ("gst", "GST included"), ("tds_pan", "Supplier PAN"), ("tds_section", "TDS section"), ("tds_rate", "TDS rate %"),
+             ("tds_amount", "TDS deducted"), ("tds_net", "Payable to supplier"), ("tds_reason", "TDS decision")],
     "payment": [("company", "Company"), ("vch", "Tally voucher"), ("date", "Payment date"), ("vendor", "Paid to"),
                 ("ref", "Against bill"), ("mode", "Payment method"), ("account", "Paid from"),
                 ("instrument_ref", "UTR / cheque no."), ("instrument_date", "Cheque date"), ("amount", "Amount"),
@@ -127,7 +129,7 @@ def write_details_pdf(rec: VoucherRecord, path: Path) -> None:
         val = shown.get(key)
         if val in (None, "", 0, 0.0) and key not in ("amount",):
             continue
-        if key in ("amount", "cleared", "advance"):
+        if key in ("amount", "cleared", "advance") or (rec.kind == "bill" and key in ("gst", "tds_amount", "tds_net")):
             val = _money(val)
         rows.append([label, Paragraph(str(val), styles["BodyText"])])
     rows += [

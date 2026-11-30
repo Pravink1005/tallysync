@@ -171,6 +171,11 @@ class BillItem(BaseModel):
     days_to_due: Optional[int] = None
     is_opening: bool = False  # opening-balance bill (entered in the ledger in Tally)
     billwise_off: bool = False  # the supplier keeps no bill-wise details in Tally
+    gross_amount: Optional[float] = None  # bills with TDS: the invoice total (`amount` is what is payable after TDS)
+    tds_amount: Optional[float] = None
+    tds_section: Optional[str] = None
+    tds_outcome: Optional[str] = None
+    gst_amount: Optional[float] = None
 
 
 class PagedBillsResponse(BaseModel):
@@ -181,6 +186,17 @@ class PagedBillsResponse(BaseModel):
     page_size: int
     total_amount: float
     as_of: Optional[str] = None  # set when Tally is offline: last list seen at this time
+
+
+class TdsChoice(BaseModel):
+    """What the user chose on the bill form. The server works out the amounts itself."""
+    mode: str = Field("DEDUCT", pattern="^(DEDUCT|EXEMPT|NOT_APPLICABLE)$", description="Deduct under a section, exempt, or not applicable")
+    section_id: Optional[int] = Field(None, description="DEDUCT: the TDS section. EXEMPT: the exemption row.")
+    reference: str = Field("", max_length=500, description="NOT_APPLICABLE: why TDS does not apply")
+    typed_rate: Optional[float] = Field(None, ge=0, le=100, description="'Rates in force' sections: the rate that applies")
+    rate_override: Optional[float] = Field(None, ge=0, le=100)
+    override_reason: str = Field("", max_length=500)
+    gross_up: bool = Field(False, description="The payer bears the tax (393(10))")
 
 
 class BillCreateRequest(BaseModel):
@@ -194,6 +210,8 @@ class BillCreateRequest(BaseModel):
     allow_duplicate: bool = Field(default=False, description="Post even if this supplier already has a bill with this number in Tally")
     attachment_ids: List[str] = Field(default_factory=list, description="Uploaded bill images / PDFs (POST /api/attachments first)")
     credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days (due date = bill date + days). Omit: the supplier's / company's default (Settings > Credit days)")
+    gst_amount: float = Field(default=0, ge=0, description="GST shown separately on the invoice and included in `amount`; TDS is computed without it")
+    tds: Optional[TdsChoice] = Field(default=None, description="Required when TDS is switched on for the company")
 
 
 class BillEditRequest(BaseModel):
@@ -204,6 +222,8 @@ class BillEditRequest(BaseModel):
     item: str = Field(..., min_length=2)
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense")
     credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days; omit for the default")
+    gst_amount: Optional[float] = Field(default=None, ge=0, description="GST included in `amount`; omit to keep the bill's earlier GST")
+    tds: Optional[TdsChoice] = Field(default=None, description="Omit to keep the bill's earlier TDS choice and re-calculate it on the new amount")
 
 
 class BillDeleteRequest(BaseModel):

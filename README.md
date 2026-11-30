@@ -34,6 +34,7 @@
 * **Keeps working when Tally is offline:** bills and payments are saved and posted when Tally is back.
 * **Bill images and payment proofs:** attach the supplier's invoice (photo or PDF) to a bill, and a UTR screenshot / cheque photo / bank advice to a non-cash payment.
 * **Cash rules:** one cash payment above ₹10,000 is always refused; when a supplier's cash for the day goes above ₹10,000 (Income Tax s.40A(3)) the user must confirm a notice, and a **Cash report** lists those days for the CA.
+* **TDS on supplier bills (off until an administrator switches it on per company):** PAN per supplier, a Section 393 selector on Add Bill with the rate, limit and reason shown, a TDS Payable line in the Tally voucher, the PAN's yearly totals read from Tally, and a **TDS register** with an Excel for the CA. See [docs/TDS_User_Guide.md](docs/TDS_User_Guide.md). Rates and limits must be confirmed by your CA.
 * **Safe by design:** warns before posting the same supplier bill twice, never posts an offline entry twice, and never types into the wrong window.
 * **Program files** in `%LOCALAPPDATA%\Programs\TallyFlow`, **your data** in `%APPDATA%\TallyFlow` (see [Data and log files](#-data-and-log-files)).
 

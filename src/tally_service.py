@@ -757,6 +757,31 @@ def _is_under(group: str | None, target: str, parents: dict[str, str]) -> bool:
     return False
 
 
+def set_ledger_pan(company: str, ledger_name: str, pan: str, host: str | None = None, port: int | None = None) -> dict:
+    """Write a PAN into an existing ledger's Income Tax No. field (Tally tag INCOMETAXNUMBER).
+
+    NOT yet confirmed against a live TallyPrime: only the XML shape is covered by tests. The caller must
+    keep this optional (off by default) until it has been tried on a test company.
+    """
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "All Masters"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    static_vars = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(static_vars, "SVCURRENTCOMPANY").text = company
+    data_el = ET.SubElement(body, "DATA")
+    msg = ET.SubElement(data_el, "TALLYMESSAGE")
+    l_node = ET.SubElement(msg, "LEDGER", {"NAME": ledger_name.strip(), "ACTION": "Alter"})
+    ET.SubElement(l_node, "NAME").text = ledger_name.strip()
+    ET.SubElement(l_node, "INCOMETAXNUMBER").text = pan.strip().upper()
+    xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+    return parse_response_status(send_tally_xml(xml_bytes, host, port))
+
+
 def ensure_master_ledger(
     company: str,
     ledger_name: str,
@@ -913,8 +938,19 @@ def post_single_bill(
     narration_tag: str = "",
     extra_narration: str = "",
     credit_days: int | None = None,
+    tds_ledger: str = "",
+    tds_amount: float | Decimal = 0,
+    tds_gross_up: bool = False,
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
+
+    TDS (only when `tds_amount` > 0): the supplier is credited with the amount LESS the tax and `tds_ledger`
+    (under Duties & Taxes) is credited with the tax, so the voucher still balances:
+        Dr item          amount
+        Cr supplier      amount - tds       (bill-wise reference = this net amount)
+        Cr TDS Payable   tds
+    With `tds_gross_up` (the payer bears the tax, 393(10)) the supplier gets the full amount and the item is debited
+    with amount + tds. Nothing changes in the voucher when `tds_amount` is 0.
 
     `credit_days` sets the bill's Credit Period in Tally (due date = bill date + days).
 
@@ -936,6 +972,14 @@ def post_single_bill(
     dec_amount = Decimal(str(amount))
     if dec_amount <= 0:
         return {"success": False, "message": "Amount must be greater than zero."}
+    dec_tds = Decimal(str(tds_amount or 0)).quantize(Decimal("0.01"))
+    if dec_tds < 0 or (dec_tds > 0 and not tds_gross_up and dec_tds >= dec_amount):
+        return {"success": False, "message": "The TDS must be less than the bill amount."}
+    if dec_tds > 0 and not (tds_ledger or "").strip():
+        return {"success": False, "message": "No TDS Payable ledger was given for the TDS."}
+    # what the item ledger is debited and the supplier credited with
+    dr_amount = dec_amount + (dec_tds if tds_gross_up else Decimal(0))
+    supplier_amount = dec_amount if tds_gross_up else dec_amount - dec_tds
 
     # Ensure Tally Prime is running
     if not check_tally_online(host, port):
@@ -944,6 +988,8 @@ def post_single_bill(
     # Step 1: Provision master ledgers first
     ensure_master_ledger(company, vendor_name, vendor_group or "Sundry Creditors", host, port)
     ensure_master_ledger(company, item_name, item_group or "Fixed Assets", host, port)
+    if dec_tds > 0:
+        ensure_master_ledger(company, tds_ledger.strip(), "Duties & Taxes", host, port)
 
     # Step 2: Build Journal Voucher XML
     envelope = ET.Element("ENVELOPE")
@@ -988,13 +1034,13 @@ def post_single_bill(
     dr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
     ET.SubElement(dr_entry, "LEDGERNAME").text = item_name
     ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
-    ET.SubElement(dr_entry, "AMOUNT").text = format(-dec_amount, ".2f")
+    ET.SubElement(dr_entry, "AMOUNT").text = format(-dr_amount, ".2f")
 
     # Credit Vendor (Sundry Creditors)
     cr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
     ET.SubElement(cr_entry, "LEDGERNAME").text = vendor_name
     ET.SubElement(cr_entry, "ISDEEMEDPOSITIVE").text = "No"
-    ET.SubElement(cr_entry, "AMOUNT").text = format(dec_amount, ".2f")
+    ET.SubElement(cr_entry, "AMOUNT").text = format(supplier_amount, ".2f")
 
     # Add Bill Allocations with 'New Ref' so Tally tracks this in Bill Outstanding
     b_alloc = ET.SubElement(cr_entry, "BILLALLOCATIONS.LIST")
@@ -1004,7 +1050,13 @@ def post_single_bill(
         # Tally keeps it only in this form: JD = bill date as a Tally day number, P = the period.
         period = f"{int(credit_days)} Days"
         ET.SubElement(b_alloc, "BILLCREDITPERIOD", {"JD": str(tally_day_number(tally_date)), "P": period}).text = period
-    ET.SubElement(b_alloc, "AMOUNT").text = format(dec_amount, ".2f")
+    ET.SubElement(b_alloc, "AMOUNT").text = format(supplier_amount, ".2f")
+
+    if dec_tds > 0:  # Credit the TDS Payable ledger (Duties & Taxes) with the tax deducted
+        tds_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(tds_entry, "LEDGERNAME").text = tds_ledger.strip()
+        ET.SubElement(tds_entry, "ISDEEMEDPOSITIVE").text = "No"
+        ET.SubElement(tds_entry, "AMOUNT").text = format(dec_tds, ".2f")
 
     xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
     resp_text = send_tally_xml(xml_bytes, host, port)
@@ -1618,6 +1670,10 @@ def update_bill_record(
     narration_tag: str = "",
     credit_days: int | None = None,
     old_master_id: str = "",
+    extra_narration: str = "",
+    tds_ledger: str = "",
+    tds_amount: float = 0,
+    tds_gross_up: bool = False,
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1671,7 +1727,11 @@ def update_bill_record(
         host=host,
         port=port,
         narration_tag=narration_tag,
+        extra_narration=extra_narration,
         credit_days=credit_days,
+        tds_ledger=tds_ledger,
+        tds_amount=tds_amount,
+        tds_gross_up=tds_gross_up,
     )
 
 
@@ -1761,6 +1821,12 @@ def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "su
             continue
         entries = v.findall(".//ALLLEDGERENTRIES.LIST")
         ledgers = [(e.findtext("LEDGERNAME") or "").strip() for e in entries]
+        ledger_amounts = []  # every ledger of the voucher with its signed amount (Tally: credit is positive)
+        for e, n in zip(entries, ledgers):
+            try:
+                ledger_amounts.append([n, float(e.findtext("AMOUNT") or 0)])
+            except ValueError:
+                ledger_amounts.append([n, 0.0])
         for entry, lname in zip(entries, ledgers):
             party = lname.lower()
             if party not in names_lower:
@@ -1796,6 +1862,7 @@ def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "su
                 "master_id": v_mid,
                 "ref": v_ref,
                 "ledgers": ledgers,
+                "ledger_amounts": ledger_amounts,
                 "narration": v_narr,
                 "item": other_item or "Goods/Services",
                 "bill_amount": float(abs(amt)) if is_bill else 0.0,

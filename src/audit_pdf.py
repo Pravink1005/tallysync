@@ -126,6 +126,14 @@ ACTIVITY_LABELS = {
     "ATTACHMENT_ADDED": "File attached",
     "ATTACHMENT_REPLACED": "File replaced",
     "ATTACHMENT_VIEWED": "File viewed",
+    "TDS_MASTER_CHANGED": "TDS master changed",
+    "TDS_SETTINGS_CHANGED": "TDS switched on/off or settings changed",
+    "SUPPLIER_PAN_SET": "Supplier PAN added",
+    "SUPPLIER_PAN_CHANGED": "Supplier PAN changed",
+    "SUPPLIER_TAX_PROFILE_CHANGED": "Supplier TDS details changed",
+    "TDS_DECISION": "TDS decided on a bill",
+    "TDS_OVERRIDE": "TDS rate overridden",
+    "TDS_VOID": "TDS record voided",
 }
 
 

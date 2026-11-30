@@ -239,6 +239,9 @@ def cancel_entry(db: Session, entry: PendingEntry, user: User) -> PendingEntry:
     entry.status = CANCELLED
     entry.updated_at = datetime.now()
     db.commit()
+    if entry.kind == "bill":
+        from backend.app.services import tds_register
+        tds_register.void(db, tds_register.for_pending(db, entry.id), user, "saved entry deleted before posting")
     _audit(user.username, user.role, "OFFLINE_CANCELLED", entry,
            f"Deleted waiting entry before posting: {_summary_text(entry.kind, payload_of(entry))} [{tag_of(entry)}]")
     return entry
@@ -299,6 +302,14 @@ def _post_customer_entry(db: Session, entry: PendingEntry) -> Tuple[bool, str]:
     return True, r["message"]
 
 
+def _tds_kwargs(p: Dict[str, Any]) -> Dict[str, Any]:
+    """TDS saved with the bill (see tds_register.queue_fields); nothing when no tax was deducted."""
+    plan = p.get("tds_posting") or {}
+    if not plan.get("tds_amount"):
+        return {}
+    return {"tds_ledger": plan["tds_ledger"], "tds_amount": float(plan["tds_amount"]), "tds_gross_up": bool(plan.get("gross_up"))}
+
+
 def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None, db: Optional[Session] = None) -> Tuple[bool, str]:
     """Send one entry to Tally using the normal bill / payment / invoice / receipt path."""
     if entry.kind in ("invoice", "receipt"):
@@ -326,8 +337,9 @@ def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None, db: O
             username=entry.created_by,
             role=entry.created_role,
             narration_tag=tag,
-            extra_narration=doc_note,
+            extra_narration=f"{doc_note} {p.get('tds_note') or ''}".strip(),
             credit_days=credit_days,
+            **_tds_kwargs(p),
         )
     mode = p["payment_mode"]
     ok, msg, _meta = tally_gateway.create_payment_transaction(
@@ -412,16 +424,24 @@ def _mark_posted(db: Session, entry: PendingEntry, actor: User, msg: str) -> Non
             p = payload_of(entry)
             if entry.kind == "bill":
                 details = {"company": entry.company, "date": p.get("date"), "vendor": p.get("vendor"), "ref": p.get("ref"),
-                           "item": p.get("item"), "group": p.get("group"), "amount": float(p.get("amount") or 0)}
+                           "item": p.get("item"), "group": p.get("group"), "amount": float(p.get("amount") or 0),
+                           **(p.get("tds_details") or {})}
             else:
                 from backend.app.routers.payments import payment_details
                 details = payment_details(p, bool(p.get("confirm_over_limit")))
             atts = db.query(Attachment).filter(Attachment.pending_id == entry.id).all()
             creator = User(username=entry.created_by, role=entry.created_role)
-            voucher_folders.record(db, tag=tag_of(entry), company=entry.company, kind=entry.kind, details=details,
-                                   user=creator, atts=atts, posted=True, pending_id=entry.id)
+            rec = voucher_folders.record(db, tag=tag_of(entry), company=entry.company, kind=entry.kind, details=details,
+                                         user=creator, atts=atts, posted=True, pending_id=entry.id)
         except Exception:
-            pass  # the posting itself succeeded; the folder can be refreshed later
+            rec = None  # the posting itself succeeded; the folder can be refreshed later
+        if entry.kind == "bill":
+            try:  # the TDS decision saved with the bill becomes final now that the voucher is in Tally
+                from backend.app.services import tds_register
+                tds_register.mark_posted(db, pending_id=entry.id, voucher_tag=tag_of(entry),
+                                         vch_type=getattr(rec, "vch_type", None), vch_no=getattr(rec, "vch_no", None))
+            except Exception:
+                db.rollback()
     saved_at = entry.created_at.strftime("%d-%m-%Y %H:%M") if entry.created_at else "?"
     _audit(actor.username, actor.role, "OFFLINE_POSTED", entry,
            f"Posted to Tally (saved offline by {entry.created_by} at {saved_at}): "

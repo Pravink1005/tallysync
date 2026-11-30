@@ -50,6 +50,7 @@ export const UnpaidBillsPage: React.FC = () => {
   const [editItem, setEditItem] = useState('');
   const [editGroup, setEditGroup] = useState('Fixed Assets');
   const [editAmount, setEditAmount] = useState('');
+  const [editGst, setEditGst] = useState('');
   const [editDate, setEditDate] = useState('');
 
   // Fetch all available companies safely
@@ -103,7 +104,9 @@ export const UnpaidBillsPage: React.FC = () => {
     setEditVendor(bill.vendor);
     setEditItem(bill.item);
     setEditGroup(bill.group || 'Fixed Assets');
-    setEditAmount(bill.amount.toString());
+    // Bills with TDS: Tally holds the amount payable after TDS; the form works on the invoice total
+    setEditAmount((bill.gross_amount ?? bill.amount).toString());
+    setEditGst(bill.gst_amount != null ? String(bill.gst_amount) : '');
     setEditDate(toInputDateFormat(bill.date) || new Date().toISOString().slice(0, 10));
   };
 
@@ -119,6 +122,7 @@ export const UnpaidBillsPage: React.FC = () => {
         group: editGroup.trim() || 'Fixed Assets',
         amount: parseFloat(editAmount),
         date: editDate,
+        ...(editBill.tds_outcome ? { gst_amount: parseFloat(editGst) || 0 } : {}),
       });
     },
     onSuccess: () => {
@@ -371,6 +375,13 @@ export const UnpaidBillsPage: React.FC = () => {
                     <td className="py-2.5 px-3.5 text-text">{b.item}</td>
                     <td className="py-2.5 px-3.5 text-right font-mono font-bold text-rose-500 text-xs">
                       {formatINR(b.amount)}
+                      {b.tds_outcome && (
+                        <div className="mt-0.5 font-sans text-3xs font-normal text-text-muted" title={b.tds_section || ''}>
+                          {b.tds_outcome === 'DEDUCTED' && b.tds_amount
+                            ? `after TDS ${formatINR(b.tds_amount)} (bill ${formatINR(b.gross_amount ?? b.amount)})`
+                            : b.tds_outcome === 'BELOW_THRESHOLD' ? 'no TDS: below limit' : b.tds_outcome === 'EXEMPT' ? 'no TDS: exempt' : 'no TDS: n/a'}
+                        </div>
+                      )}
                       {b.due_date && (
                         <div className={`mt-0.5 font-sans text-3xs ${b.overdue_days ? 'text-rose-400 font-bold' : 'text-text-muted font-normal'}`}>
                           {b.overdue_days ? `Late ${b.overdue_days} days` : `Due ${b.due_date.slice(8, 10)}-${b.due_date.slice(5, 7)}-${b.due_date.slice(0, 4)}`}
@@ -614,6 +625,17 @@ export const UnpaidBillsPage: React.FC = () => {
                     onChange={(e) => setEditAmount(e.target.value)}
                     className="w-full bg-background border border-border text-text text-xs font-mono font-bold rounded px-3 py-1.5 focus:outline-none focus:border-primary"
                   />
+                  {editBill.tds_outcome && (
+                    <div className="mt-1.5 space-y-1.5" data-testid="edit-tds-note">
+                      <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">GST included (₹)
+                        <input type="number" step="0.01" min="0" value={editGst} onChange={(e) => setEditGst(e.target.value)} aria-label="GST included"
+                          className="mt-1 w-full bg-background border border-border text-text text-xs font-mono font-bold rounded px-3 py-1.5 focus:outline-none focus:border-primary" />
+                      </label>
+                      <span className="text-2xs text-text-muted block">
+                        This is the bill total. TDS ({editBill.tds_section}) is worked out again on the new amount.
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">

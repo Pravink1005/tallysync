@@ -23,6 +23,8 @@ const ReceivePaymentPage = lazy(() => import('./pages/ReceivePaymentPage').then(
 const UnpaidInvoicesPage = lazy(() => import('./pages/UnpaidInvoicesPage').then((m) => ({ default: m.UnpaidInvoicesPage })));
 const CustomerStatementsPage = lazy(() => import('./pages/CustomerStatementsPage').then((m) => ({ default: m.CustomerStatementsPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SupplierTaxPage = lazy(() => import('./pages/SupplierTaxPage').then((m) => ({ default: m.SupplierTaxPage })));
+const TdsReportPage = lazy(() => import('./pages/TdsReportPage').then((m) => ({ default: m.TdsReportPage })));
 const PendingPage = lazy(() => import('./pages/PendingPage').then((m) => ({ default: m.PendingPage })));
 
 const PageLoading: React.FC = () => (
@@ -115,6 +117,8 @@ export default function App() {
                     <Route path="pay-bill" element={<PayBillPage />} />
                     <Route path="unpaid-bills" element={<UnpaidBillsPage />} />
                     <Route path="suppliers" element={<SupplierStatementsPage />} />
+                    <Route path="supplier-tax" element={<SupplierTaxPage />} />
+                    <Route path="tds" element={<TdsReportPage />} />
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />

@@ -99,6 +99,12 @@ export interface BillItem {
   days_to_due?: number | null;
   is_opening?: boolean;
   billwise_off?: boolean;
+  /** Bills with TDS: the invoice total (`amount` is what is payable after TDS). */
+  gross_amount?: number | null;
+  tds_amount?: number | null;
+  tds_section?: string | null;
+  tds_outcome?: string | null;
+  gst_amount?: number | null;
 }
 
 export interface PagedBillsResponse {
@@ -242,4 +248,107 @@ export interface PendingPostResult {
   remaining: number;
   stopped_offline: boolean;
   results: PendingEntry[];
+}
+
+// ---------------------------------------------------------------- TDS (Income-tax Act 2025, section 393)
+export type TdsThresholdType = 'PER_PAYMENT' | 'ANNUAL' | 'PER_PAYMENT_OR_ANNUAL' | 'PER_MONTH' | 'EXCESS_ONLY' | 'NIL';
+export type TdsSchedule = '393(1)' | '393(2)' | '393(3)' | 'EXEMPT';
+
+export interface TdsSectionRow {
+  id: number;
+  schedule: TdsSchedule;
+  schedule_label: string;
+  serial: string;
+  category: string;
+  label: string;
+  nature: string;
+  payer_payee: string;
+  rate_type: 'FIXED' | 'IN_FORCE' | 'CUSTOM';
+  rate: number | null;
+  no_pan_rate: number | null;
+  threshold_type: TdsThresholdType;
+  threshold_single: number | null;
+  threshold_annual: number | null;
+  threshold_text: string;
+  notes: string;
+  review_note: string;
+  tally_ledger: string;
+  company_switch: string | null;
+  show_common: boolean;
+  hidden: boolean;
+  is_custom: boolean;
+  active: boolean;
+  ca_verified: boolean;
+  sort_order: number;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface TdsSectionsResponse {
+  schedules: { key: TdsSchedule; label: string }[];
+  threshold_types: TdsThresholdType[];
+  sections: TdsSectionRow[];
+}
+
+export interface TdsSettings {
+  company: string;
+  enabled: boolean;
+  rounding: 'rupee' | 'paise';
+  goods_buyer: boolean;
+  catch_up: boolean;
+}
+
+export interface SupplierTaxRow {
+  supplier: string;
+  pan: string;
+  pan_status: 'missing' | 'invalid' | 'valid';
+  pan_message: string;
+  pan_holder: string;
+  deductee_type: 'INDIVIDUAL_HUF' | 'COMPANY_FIRM_OTHER' | null;
+  deductee_label: string;
+  default_section_id: number | null;
+  cert_no: string | null;
+  cert_rate: number | null;
+  cert_from: string | null;
+  cert_to: string | null;
+  declaration_type: string | null;
+  declaration_valid_to: string | null;
+  same_pan_as: string[];
+  updated_at: string | null;
+  updated_by: string | null;
+  has_profile: boolean;
+  in_tally: boolean;
+  tally_saved?: boolean;
+  tally_note?: string;
+}
+
+export interface SupplierTaxResponse {
+  company: string;
+  enabled: boolean;
+  as_of: string | null;
+  tally_known: boolean;
+  suppliers: SupplierTaxRow[];
+  missing_pan: number;
+}
+
+// ---------------------------------------------------------------- TDS reports
+export interface TdsReportRow {
+  id: string; date: string; vch_type: string; vch_no: string; supplier: string; pan: string; group_key: string; invoice_no: string;
+  gross: number; gst: number; base: number; section: string; nature: string; rate: number; rate_source: string;
+  outcome: 'DEDUCTED' | 'BELOW_THRESHOLD' | 'EXEMPT' | 'NOT_APPLICABLE'; outcome_label: string; reason: string; tds: number; net: number;
+  ytd_before: number; ytd_after: number; created_by: string; posted_at: string; status: string; is_override: boolean; override_reason: string;
+  incomplete: boolean; pending: boolean;
+}
+export interface TdsReportPan {
+  key: string; pan: string; pan_status: 'valid' | 'missing'; suppliers: string[]; deductee: string; bills: number; with_tds: number; without_tds: number;
+  gross: number; base_paid: number; tds: number; status: string; cert: 'valid' | 'expired' | 'none'; cert_to: string; overrides: number;
+}
+export interface TdsReport {
+  company: string; tax_year: string; years: string[]; filters: Record<string, string | number>; truncated: boolean; unverified_sections: number;
+  summary: { bills: number; tds_total: number; base_deducted: number; with_tds: number; without_tds: number; exceptions: number; by_outcome: Record<string, number> };
+  rows: TdsReportRow[]; pans: TdsReportPan[];
+  sections: { section: string; month: string; bills: number; base: number; tds: number }[];
+  exceptions: { issue: string; date: string; vch: string; supplier: string; pan: string; invoice_no: string; section: string; tds: number; detail: string }[];
+  rules: { section: string; category: string; rate_type: string; rate: number | null; no_pan_rate: number | null; threshold_type: string;
+           threshold_single: number | null; threshold_annual: number | null; ca_verified: boolean; ledger: string; bills: number; first: string; last: string; changed_since: boolean }[];
 }

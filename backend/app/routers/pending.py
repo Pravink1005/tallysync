@@ -12,7 +12,7 @@ from backend.app.db import get_db
 from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
 from backend.app.schemas import BillCreateRequest, PaymentRequest
-from backend.app.services import pending_queue
+from backend.app.services import pending_queue, tds_register
 
 router = APIRouter(prefix="/api/pending", tags=["Saved while Tally offline"])
 
@@ -86,12 +86,23 @@ def edit_entry(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail=f"A saved {entry.kind} cannot be edited here. Delete it and enter it again.")
     model = BillCreateRequest if entry.kind == "bill" else PaymentRequest
+    old_payload = pending_queue.payload_of(entry)
+    if entry.kind == "bill":
+        # This screen has no TDS fields: keep the bill's TDS choice and GST, and re-calculate TDS on the new amount below.
+        payload = {**{k: old_payload[k] for k in ("tds", "gst_amount") if old_payload.get(k) is not None and k not in payload}, **payload}
     try:
         clean = model(**{**payload, "company": entry.company}).model_dump()
     except ValidationError as exc:
         first = exc.errors()[0]
         field = ".".join(str(x) for x in first.get("loc", []))
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"{field}: {first.get('msg')}")
+    old_tds_entries = tds_register.for_pending(db, entry.id) if entry.kind == "bill" else []
+    new_dec = None
+    if entry.kind == "bill" and (clean.get("tds") is not None or old_tds_entries):  # bills saved before TDS was switched on stay as they are
+        new_dec = tds_register.decision_for_bill(db, entry.company, clean["vendor"], clean["date"], clean["amount"],
+                                                 clean.get("gst_amount"), clean.get("tds"), exclude_ids=[e.id for e in old_tds_entries])
+        if new_dec:
+            clean.update(tds_register.queue_fields(new_dec))
     if entry.kind == "payment":
         from backend.app.routers.payments import validate_instrument
         from backend.app.services import cash_limit
@@ -100,7 +111,14 @@ def edit_entry(
             err = cash_limit.single_limit_error(cash_limit.get_rule(db), clean.get("amount") or 0)
             if err:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=err)
-    return pending_queue.to_dict(pending_queue.update_entry(db, entry, clean, current_user))
+    updated = pending_queue.update_entry(db, entry, clean, current_user)
+    if entry.kind == "bill" and (new_dec or old_tds_entries):
+        tds_register.void(db, old_tds_entries, current_user, "saved entry edited")
+        if new_dec:
+            tds_register.record(db, current_user, new_dec, bill_date=tds_register.parse_bill_date(clean["date"]), invoice_no=clean["ref"],
+                                status="pending", voucher_tag=pending_queue.tag_of(updated), pending_id=updated.id,
+                                supersedes=old_tds_entries[0].id if old_tds_entries else None)
+    return pending_queue.to_dict(updated)
 
 
 @router.delete("/{entry_id}")
