@@ -49,3 +49,6 @@ ENV/
 Thumbs.db
 .vscode/
 .idea/
+
+# Voucher folders TallyFlow writes when it runs from this folder (user data, not source)
+vouchers/
