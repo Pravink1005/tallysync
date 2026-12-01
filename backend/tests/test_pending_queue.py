@@ -358,3 +358,10 @@ def test_pending_permission_granted_once_to_users_who_add_or_pay(TestingSessionL
         db.commit()
         _grant_pending_permission_once(db)  # only once
         assert db.query(_U).filter(_U.username == "qa_customer_b").first().permissions == "pay_bill"
+
+
+@pytest.fixture(autouse=True)
+def _payment_rule_off_here(monkeypatch):
+    """These tests are about something else (cash limit, queue order, folders); the no-advance rule has its own tests (test_no_advance_payments.py)."""
+    from backend.app.routers import payments as _payments
+    monkeypatch.setattr(_payments, "require_open_bill", lambda db, req: None)

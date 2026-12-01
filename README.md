@@ -71,6 +71,14 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.7
+* **Launch Tally button.** When Tally Prime is offline the header shows **Launch Tally**: it starts Tally Prime on this PC, then watches until it answers. It starts only the Tally install that served TallyFlow before (or the only one installed), and never when some Tally is already open or when it cannot tell which one to use; it then says why.
+* **The company list follows Tally within a few seconds.** A company closed or opened in Tally shows up (or goes) within about 6 seconds, there is a **Refresh companies** button in the header, and a red notice under the menu says when the company you were working in is closed in Tally (and which company TallyFlow moved to) or when no company is open. While Tally is offline the names say *(last known, Tally offline)*.
+* **No advance payments to suppliers.** Pay Bill needs an unpaid bill and the amount cannot be more than what is due on it (a TDS bill: after TDS). The same rule is checked on the server, for payments saved offline and for edits in Pending.
+* **Supplier Statements: Excel.** *Excel* (this supplier) and *All suppliers*: a summary, every bill (status, due date, GST, TDS), every payment and return, payments not against a bill, the ledger, and what is still waiting in Pending. The timeline has numbered pages (1 2 3 ...) at the top and bottom, 5 / 10 / 25 bills per page.
+* **What to Pay shows two views**, *Unpaid bills* and *Government TDS*, instead of a mixed list; the cards follow the view.
+* **Alignment:** table headers line up with their values (Unpaid Invoices, Customer Statements, What to Pay); a one-line invoice fills its row.
+
 ### v2.1.6
 * **GST on a bill no longer needs TDS.** The GST rate, *Included / Extra* and *Same state: CGST + SGST / Other state: IGST* are on Add Bill for every company; the TDS box shows only where TDS is switched on. The split is kept when you edit the bill and when a bill saved offline is posted later.
 * **What to Pay is up to date straight after Edit or Delete.** The list could show the old row for a few seconds after a change; it now reads Tally again.

@@ -36,6 +36,7 @@ import api from '../services/api';
 import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
 import { focusSibling } from '../keyboard/keyboard';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
 
@@ -199,7 +200,7 @@ export const PayBillPage: React.FC = () => {
     );
   }, [allBills, billSearchInput]);
 
-  // Keyboard for the bill list: row 0 = "General payment / advance", rows 1..n = matching bills.
+  // Keyboard for the bill list: rows 1..n = the unpaid bills (row 0 is only a note: advance payments are not allowed).
   const [billHighlight, setBillHighlight] = useState(-1);
   const billListRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -217,11 +218,11 @@ export const PayBillPage: React.FC = () => {
         setIsBillDropdownOpen(true);
         return;
       }
-      setBillHighlight((h) => (e.key === 'ArrowDown' ? (h >= last ? 0 : h + 1) : h <= 0 ? last : h - 1));
+      if (last < 1) return;
+      setBillHighlight((h) => (e.key === 'ArrowDown' ? (h >= last ? 1 : Math.max(h + 1, 1)) : h <= 1 ? last : h - 1));
     } else if (e.key === 'Enter' && !e.shiftKey && isBillDropdownOpen) {
       e.preventDefault();
-      if (billHighlight === 0) handleClearBill();
-      else if (billHighlight > 0 && matchingBills[billHighlight - 1]) handleSelectBill(matchingBills[billHighlight - 1]);
+      if (billHighlight > 0 && matchingBills[billHighlight - 1]) handleSelectBill(matchingBills[billHighlight - 1]);
       else setIsBillDropdownOpen(false); // keep what was typed
       const input = e.currentTarget;
       window.setTimeout(() => focusSibling(input, 1), 0);
@@ -443,6 +444,10 @@ export const PayBillPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (!matchedBill) {
+      error('Choose the bill', 'Advance payments are not allowed. Pick the unpaid bill you are paying from the list.');
+      return;
+    }
     if (!vendor.trim()) {
       error('Vendor Required', 'Please enter or select the payee vendor.');
       return;
@@ -450,6 +455,10 @@ export const PayBillPage: React.FC = () => {
     const numAmt = parseFloat(amount);
     if (isNaN(numAmt) || numAmt <= 0) {
       error('Invalid Amount', 'Please enter a valid disbursement amount greater than ₹0.');
+      return;
+    }
+    if (numAmt > matchedBill.amount + 0.004) {
+      error('More than is due', `Bill #${matchedBill.ref} has only ₹${matchedBill.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} to pay. A payment above the bill (an advance) is not allowed.`);
       return;
     }
 
@@ -516,7 +525,7 @@ export const PayBillPage: React.FC = () => {
             <select value={selectedCompany} aria-label="Company" onChange={(e) => { setSelectedCompany(e.target.value); setAutoDetectedCompany(null); }}
               className="bg-background border border-border text-text font-bold text-xs rounded-md px-2.5 py-1.5 normal-case tracking-normal focus:outline-none focus:border-primary cursor-pointer">
               {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
-              {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+              <CompanyOptions companies={companies} />
             </select>
           </label>
           {autoDetectedCompany && (
@@ -541,7 +550,7 @@ export const PayBillPage: React.FC = () => {
               <div className="relative space-y-1" ref={billDropdownRef}>
                 <div className="flex items-center justify-between">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">
-                    Bill number (optional: leave empty for an advance)
+                    Bill number (choose the unpaid bill you are paying) <span className="text-error">*</span>
                   </label>
                   {selectedBillRef && (
                     <button
@@ -549,7 +558,7 @@ export const PayBillPage: React.FC = () => {
                       onClick={handleClearBill}
                       className="text-2xs text-primary hover:underline flex items-center gap-1"
                     >
-                      <X className="w-3 h-3" /> Clear bill (pay as advance)
+                      <X className="w-3 h-3" /> Clear bill
                     </button>
                   )}
                 </div>
@@ -568,7 +577,7 @@ export const PayBillPage: React.FC = () => {
                     role="combobox"
                     aria-expanded={isBillDropdownOpen}
                     aria-autocomplete="list"
-                    placeholder="Type bill number (e.g. 32642, INV-001) or leave empty for advance"
+                    placeholder="Type or pick the unpaid bill number (e.g. 32642, INV-001)"
                     className="w-full bg-background border border-border text-text text-xs rounded py-2.5 pl-9 pr-8 focus:outline-none focus:border-primary transition-colors"
                   />
 
@@ -610,11 +619,11 @@ export const PayBillPage: React.FC = () => {
                   ) : selectedBillRef ? (
                     <span className="text-primary flex items-center gap-1 font-medium">
                       <Check className="w-3.5 h-3.5" />
-                      Paying against bill #{selectedBillRef} (General / On-Demand Reference)
+                      Bill #{selectedBillRef} is not an unpaid bill here. Pick one from the list.
                     </span>
                   ) : billSearchInput.trim() ? (
                     <span className="text-text-muted">
-                      No matching unpaid bill found. You can still record an advance or general payment.
+                      No matching unpaid bill found. Advance payments are not allowed: pick an unpaid bill.
                     </span>
                   ) : (
                     <span className="text-text-muted">
@@ -633,16 +642,9 @@ export const PayBillPage: React.FC = () => {
 
                     <div
                       data-bidx={0}
-                      onMouseEnter={() => setBillHighlight(0)}
-                      onMouseDown={() => {
-                        handleClearBill();
-                      }}
-                      className={`px-3 py-2 text-xs cursor-pointer border-b border-border flex items-center justify-between font-medium ${
-                        billHighlight === 0 ? 'bg-primary text-white' : 'text-text-muted hover:bg-surface-raised'
-                      }`}
+                      className="px-3 py-2 text-2xs border-b border-border text-text-muted"
                     >
-                      <span>Advance payment (no specific bill)</span>
-                      {!selectedBillRef && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                      <span>Pick the bill you are paying. Advance payments are not allowed.</span>
                     </div>
 
                     {matchingBills.length > 0 ? (
@@ -1041,7 +1043,7 @@ export const PayBillPage: React.FC = () => {
               <div className="flex justify-between items-center text-xs">
                 <span className="text-text-muted">Against Bill #:</span>
                 <span className="font-mono font-bold text-primary">
-                  {selectedBillRef ? `#${selectedBillRef}` : 'Advance (no bill)'}
+                  {selectedBillRef ? `#${selectedBillRef}` : 'Choose a bill'}
                 </span>
               </div>
 
@@ -1096,9 +1098,9 @@ export const PayBillPage: React.FC = () => {
                       </span>
                     </div>
                     <div className={`p-1.5 bg-background rounded border ${splitPreview.hasAdvance ? 'border-accent bg-accent/5' : 'border-border'}`}>
-                      <span className="text-3xs text-text-muted block">Advance / Overpay:</span>
-                      <span className={`font-mono font-bold ${splitPreview.hasAdvance ? 'text-accent' : 'text-text-muted'}`}>
-                        ₹{splitPreview.advance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      <span className="text-3xs text-text-muted block">More than the bill:</span>
+                      <span className={`font-mono font-bold ${splitPreview.hasAdvance ? 'text-error' : 'text-text-muted'}`}>
+                        {splitPreview.hasAdvance ? `₹${splitPreview.advance.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (not allowed)` : '₹0.00'}
                       </span>
                     </div>
                   </div>

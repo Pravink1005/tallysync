@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent.parent
@@ -13,15 +13,18 @@ if str(ROOT_DIR) not in sys.path:
 from backend.app.models import User
 from backend.app.schemas import CompanyResponse, CompanyCreateRequest
 from backend.app.deps import get_current_active_user, require_admin
-from backend.app.services.tally_gateway import fetch_open_companies_or_last_known
+from backend.app.services.tally_gateway import clear_read_cache, fetch_open_companies_or_last_known
 from src.audit_service import log_activity
 
 router = APIRouter(prefix="/api/companies", tags=["Companies"])
 
 
 @router.get("", response_model=CompanyResponse)
-def get_companies(current_user: User = Depends(get_current_active_user)) -> CompanyResponse:
+def get_companies(refresh: bool = Query(False, description="Ask Tally again now, not the copy kept for a few seconds"),
+                  current_user: User = Depends(get_current_active_user)) -> CompanyResponse:
     """Return list of open Tally Prime companies, filtered by user's assigned scope."""
+    if refresh:
+        clear_read_cache()
     # Tally offline: the companies last seen in this Tally (as_of says when),
     # so bills can still be saved and posted later. Never made-up names.
     try:

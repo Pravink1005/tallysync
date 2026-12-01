@@ -1,0 +1,1 @@
+import{d as e,f as t}from"./AuthContext-CSCp0cVE.js";import{f as n}from"./index--wYo8Lr4.js";t();var r=e(),i=({companies:e})=>{let t=n();return(0,r.jsx)(r.Fragment,{children:e.map(e=>(0,r.jsx)(`option`,{value:e,children:t===!1?`${e} (last known, Tally offline)`:e},e))})};export{i as t};

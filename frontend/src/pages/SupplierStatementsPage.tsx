@@ -23,12 +23,15 @@ import {
   Check,
   FilePlus2,
   ExternalLink,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import type { MastersData, VendorStatementResponse, BillJourneyItem, PaymentDisbursementDetail } from '../types';
 import { formatTallyDate, formatINR } from '../utils/formatters';
+import { downloadError, downloadFile } from '../utils/download';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 const getOrdinalPaymentLabel = (index: number, total: number): string => {
   if (total === 1) return 'Payment Disbursed';
@@ -47,6 +50,16 @@ const getOrdinalPaymentLabel = (index: number, total: number): string => {
   return names[index] || `${index + 1}th Payment`;
 };
 
+/** Page buttons: all of them when there are few, otherwise 1 2 3 ... last, around the current page. */
+function pageNumbers(total: number, current: number): (number | '…')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const keep = new Set([1, 2, 3, total - 1, total, current - 1, current, current + 1].filter((n) => n >= 1 && n <= total));
+  const sorted = [...keep].sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  sorted.forEach((n, k) => { if (k > 0 && n - sorted[k - 1] > 1) out.push('…'); out.push(n); });
+  return out;
+}
+
 export const SupplierStatementsPage: React.FC = () => {
   const navigate = useNavigate();
   const { selectedCompany, setSelectedCompany, hasPermission } = useAuth();
@@ -57,9 +70,10 @@ export const SupplierStatementsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'SETTLED' | 'UNPAID'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(5);   // bills per page: 5, 10 or 25
+  const [exporting, setExporting] = useState<'one' | 'all' | ''>('');
 
   const canViewSuppliers = hasPermission('all_suppliers');
-  const PAGE_SIZE = 10;
 
   // Fetch available companies safely
   const { data: companiesList = [] } = useQuery<string[]>({
@@ -199,8 +213,46 @@ export const SupplierStatementsPage: React.FC = () => {
   const settledCount = invoices.filter((i) => i.status === 'SETTLED').length;
   const unsettledCount = invoices.filter((i) => i.status !== 'SETTLED').length;
 
-  const totalPages = Math.ceil(filteredInvoices.length / PAGE_SIZE) || 1;
-  const paginatedInvoices = filteredInvoices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.ceil(filteredInvoices.length / pageSize) || 1;
+  const paginatedInvoices = filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
+  const showBar = !statementLoading && filteredInvoices.length > 5;
+  const pagerBar = (
+    <div className="p-2.5 bg-surface-raised flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-text-muted" role="navigation" aria-label="Timeline pages">
+      <div>
+        Showing <strong className="text-text">{(page - 1) * pageSize + 1}</strong> - <strong className="text-text">{Math.min(page * pageSize, filteredInvoices.length)}</strong> of{' '}
+        <strong className="text-text">{filteredInvoices.length}</strong> bills
+        <label className="ml-3 inline-flex items-center gap-1.5">Per page
+          <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="Bills per page"
+            className="bg-background border border-border rounded px-1.5 py-0.5 text-text">
+            {[5, 10, 25].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="flex items-center gap-1">
+        <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="Previous page"
+          className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
+        {pageNumbers(totalPages, page).map((n, i) => n === '…'
+          ? <span key={`gap${i}`} className="px-1">…</span>
+          : <button key={n} type="button" onClick={() => setPage(n)} aria-label={`Page ${n}`} aria-current={n === page ? 'page' : undefined}
+              className={`min-w-7 h-7 px-2 rounded-md text-xs font-bold cursor-pointer ${n === page ? 'bg-primary text-white' : 'border border-border bg-surface hover:bg-surface-raised text-text'}`}>{n}</button>)}
+        <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label="Next page"
+          className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+      </div>
+    </div>
+  );
+
+  // Excel with all the information: every bill (status, due date, GST, TDS), every payment, the ledger. One supplier or all.
+  const exportExcel = async (all: boolean) => {
+    setExporting(all ? 'all' : 'one');
+    try {
+      await downloadFile('/vendors/statement-export', { company: filterCompany, vendor: all ? undefined : effectiveVendor },
+        all ? 'Supplier_statement_All.xlsx' : `Supplier_statement_${effectiveVendor}.xlsx`);
+    } catch (e) {
+      addToast({ title: 'Download failed', message: await downloadError(e, 'Could not make the Excel file.'), type: 'error' });
+    } finally {
+      setExporting('');
+    }
+  };
 
   const handleSettleNow = (inv: BillJourneyItem) => {
     const billRef = inv.bill_ref || inv.voucher_no;
@@ -241,11 +293,7 @@ export const SupplierStatementsPage: React.FC = () => {
               className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-text font-bold text-xs focus:outline-none focus:border-primary cursor-pointer"
             >
               {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
-              {companies.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+              <CompanyOptions companies={companies} />
             </select>
           </div>
 
@@ -285,6 +333,26 @@ export const SupplierStatementsPage: React.FC = () => {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${statementFetching ? 'animate-spin text-primary' : ''}`} />
             <span>Refresh Statement</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => exportExcel(false)}
+            disabled={!!exporting || !effectiveVendor}
+            title="Excel with every bill, payment, GST, TDS and the ledger of this supplier"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-hover text-white rounded-lg text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{exporting === 'one' ? 'Preparing...' : 'Excel'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => exportExcel(true)}
+            disabled={!!exporting || !filterCompany}
+            title="Excel with a summary and every bill and payment of all suppliers"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-raised hover:bg-border/30 text-text border border-border rounded-lg text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{exporting === 'all' ? 'Preparing...' : 'All suppliers'}</span>
           </button>
         </div>
       </div>
@@ -455,6 +523,7 @@ export const SupplierStatementsPage: React.FC = () => {
           </div>
         ) : (
           <div className="p-4 space-y-4">
+            {showBar && <div className="rounded-lg border border-border overflow-hidden -mt-1">{pagerBar}</div>}
             {paginatedInvoices.map((inv) => {
               const isSettled = inv.status === 'SETTLED';
               const isPartial = inv.status === 'PARTIALLY_PAID';
@@ -694,50 +763,7 @@ export const SupplierStatementsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Numbered Pagination Bar: Only displayed when more than 1 page exists */}
-        {filteredInvoices.length > 0 && totalPages > 1 && (
-          <div className="p-3 border-t border-border bg-surface-raised flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-text-muted">
-            <div>
-              Showing <strong className="text-text">{(page - 1) * PAGE_SIZE + 1}</strong> -{' '}
-              <strong className="text-text">{Math.min(page * PAGE_SIZE, filteredInvoices.length)}</strong> of{' '}
-              <strong className="text-text">{filteredInvoices.length}</strong> invoices ({PAGE_SIZE} per page)
-            </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 transition-colors cursor-pointer"
-                title="Previous Page"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
-                <button
-                  key={pNum}
-                  onClick={() => setPage(pNum)}
-                  className={`min-w-7 h-7 px-2 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                    pNum === page
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'border border-border bg-surface hover:bg-surface-raised text-text'
-                  }`}
-                >
-                  {pNum}
-                </button>
-              ))}
-
-              <button
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="p-1.5 rounded-md border border-border bg-surface hover:bg-surface-raised text-text disabled:opacity-40 transition-colors cursor-pointer"
-                title="Next Page"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        {showBar && <div className="border-t border-border">{pagerBar}</div>}
 
         {/* Section: Direct / Advance Payments (Unlinked to specific single bill) */}
         {unlinkedPayments.length > 0 && (

@@ -9,6 +9,7 @@ import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
 import { apiError } from '../utils/customerChanges';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
@@ -221,7 +222,7 @@ export const AddInvoicePage: React.FC = () => {
         <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CompanyOptions companies={companies} />
         </select>
       </div>
 
@@ -363,7 +364,7 @@ export const AddInvoicePage: React.FC = () => {
                 const lb = i === 0 ? lbl : 'sr-only';
                 return (
                   <div key={l.id} className="py-3" data-testid="invoice-line">
-                    <div className="grid gap-3 sm:grid-cols-[1.3fr_1.3fr_1fr_1fr_auto] items-start">
+                    <div className={`grid gap-3 items-start ${lines.length > 1 ? 'sm:grid-cols-[1.3fr_1.3fr_1fr_1fr_auto]' : 'sm:grid-cols-[1.3fr_1.3fr_1fr_1fr]'}`}>
                       <div>
                         <label className={lb} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
                         <input id={`inv-ledger-${l.id}`} list="inv-ledgers" value={l.ledger} onChange={(e) => setLine(l.id, { ledger: e.target.value })} className={input} autoComplete="off" />
@@ -390,12 +391,12 @@ export const AddInvoicePage: React.FC = () => {
                             onChange={(e) => setLine(l.id, { customRate: e.target.value })} placeholder="e.g. 3 or 0.25" className={`${input} font-mono mt-2`} />
                         )}
                       </div>
-                      <div className={i === 0 ? 'sm:pt-5' : ''}>
-                        {lines.length > 1 ? (
+                      {lines.length > 1 && (
+                        <div className={i === 0 ? 'sm:pt-5' : ''}>
                           <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`}
                             className="p-2 text-text-muted hover:text-rose-400"><Trash2 className="w-4 h-4" /></button>
-                        ) : <span className="inline-block w-8" />}
-                      </div>
+                        </div>
+                      )}
                     </div>
                     {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-1.5">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · Line total {formatINR(r2(figures[i].base + figures[i].gst))}</p>}
                   </div>

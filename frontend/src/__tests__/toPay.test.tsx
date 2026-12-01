@@ -19,10 +19,11 @@ const REPORT = { company: 'QA Co', today: '2026-11-30', as_of: null, items: ITEM
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => true }) }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }) }));
+vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }), useTallyOnline: () => true }));
 vi.mock('../components/Attachments/BillAttachments', () => ({ BillAttachments: () => null }));
+const asked: Array<Record<string, unknown>> = [];
 vi.mock('../services/api', () => {
-  const get = () => Promise.resolve({ data: REPORT });
+  const get = (_url: string, opts?: { params?: Record<string, unknown> }) => { asked.push(opts?.params ?? {}); return Promise.resolve({ data: REPORT }); };
   return { api: { get, put: vi.fn() }, default: { get, put: vi.fn(), delete: vi.fn() } };
 });
 
@@ -50,6 +51,19 @@ describe('What to Pay (it replaces Unpaid Bills)', () => {
     const tdsRow = screen.getByText('Government').closest('tr') as HTMLElement;
     expect(within(tdsRow).getByRole('button', { name: 'Mark as paid' })).toBeTruthy();
     expect(within(tdsRow).queryByRole('button', { name: /Edit bill|Delete bill|Pay now/ })).toBeNull();
+  });
+
+  it('has two views, Unpaid bills and Government TDS, and no mixed "Everything" list', async () => {
+    mount();
+    await screen.findByText('Supplier 01');
+    expect(screen.queryByRole('button', { name: 'Everything' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Unpaid bills' }).getAttribute('aria-pressed')).toBe('true');        // opens on the unpaid bills
+    expect(asked[0]).toMatchObject({ kind: 'suppliers' });
+    expect(screen.getByText('Unpaid to suppliers')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Government TDS' }));
+    await screen.findByText('TDS to pay the government');
+    expect(asked[asked.length - 1]).toMatchObject({ kind: 'government' });
+    expect(screen.getByText('Total TDS to pay')).toBeTruthy();
   });
 
   it('searches by supplier, bill number or item and sorts', async () => {

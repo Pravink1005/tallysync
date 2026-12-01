@@ -212,3 +212,10 @@ def test_ca_report_lists_supplier_days_above_limit(client, superadmin_headers, c
     from openpyxl import load_workbook
     ws = load_workbook(io.BytesIO(xl.content)).active
     assert ws["B5"].value == "Ravi Traders" and ws["D5"].value == 30000
+
+
+@pytest.fixture(autouse=True)
+def _payment_rule_off_here(monkeypatch):
+    """These tests are about something else (cash limit, queue order, folders); the no-advance rule has its own tests (test_no_advance_payments.py)."""
+    from backend.app.routers import payments as _payments
+    monkeypatch.setattr(_payments, "require_open_bill", lambda db, req: None)

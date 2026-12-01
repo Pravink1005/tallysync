@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { TdsReportPage } from './TdsReportPage';
 import { SupplierTaxPage } from './SupplierTaxPage';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 /** TDS in one place: the register and report, and the suppliers' PAN details (two tabs). */
 export const TdsHubPage: React.FC = () => {
@@ -29,7 +30,7 @@ export const TdsHubPage: React.FC = () => {
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
           className="bg-surface border border-border rounded-lg px-3 py-1.5 text-xs font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CompanyOptions companies={companies} />
         </select>
       </div>
       {tab === 'register' ? <TdsReportPage /> : <SupplierTaxPage />}

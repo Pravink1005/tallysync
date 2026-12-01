@@ -245,3 +245,64 @@ def test_reports_permission_granted_once_to_users_who_see_statements(TestingSess
     finally:
         _set_perms(TestingSessionLocal, "qa_customer_a", old_a)
         _set_perms(TestingSessionLocal, "qa_customer_b", old_b)
+
+
+# ----------------------------------------------------------------------------- Supplier Statements: Excel with all the information
+
+SX = "/api/vendors/statement-export?company=QA_Company_A"
+
+
+def _sheets(res):
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(res.content))
+    return {ws.title: [[c for c in r] for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets}
+
+
+def test_statement_excel_one_supplier_has_every_bill_payment_and_the_ledger(client, superadmin_headers, fake_tally):
+    res = client.get(SX + "&vendor=Blue Star", headers=superadmin_headers)
+    assert res.status_code == 200 and res.content[:2] == b"PK"
+    assert 'filename="Supplier_statement_QA_Company_A_Blue_Star.xlsx"' in res.headers["content-disposition"]
+    assert fake_tally[-1][1] == ("Blue Star",)
+    sh = _sheets(res)
+    assert list(sh) == ["Bills", "Payments", "Not against a bill", "Ledger"]                      # one supplier: no all-suppliers summary
+    bills = [r for r in sh["Bills"] if r[2] in ("BS-OCT", "BS-1", "BS-3")]
+    assert {r[2] for r in bills} == {"BS-OCT", "BS-1", "BS-3"}                                    # every bill, not just one month
+    bs3 = next(r for r in bills if r[2] == "BS-3")
+    assert (bs3[5], bs3[6], bs3[8], bs3[9]) == (1000.0, 500.0, 500.0, "Partly paid")               # amount, paid, still to pay, status
+    pay = [r for r in sh["Payments"] if r[2] == "BS-3"]
+    assert [(r[5], r[7]) for r in pay] == [(400.0, "111122223333"), (100.0, "222233334444")]       # both payments with their UTR
+    assert [(r[2], r[3]) for r in sh["Not against a bill"][4:]] == [("Payment 3", 5000)]
+    assert len([r for r in sh["Ledger"] if r[1] == "Blue Star"]) == 8                              # 3 bills + 5 payments
+
+
+def test_statement_excel_all_suppliers_adds_a_summary_with_totals(client, superadmin_headers, fake_tally):
+    res = client.get(SX, headers=superadmin_headers)
+    assert res.status_code == 200 and "Supplier_statement_QA_Company_A_All.xlsx" in res.headers["content-disposition"]
+    assert len(fake_tally) == 1                                                                   # one Tally read for everyone
+    sh = _sheets(res)
+    assert list(sh)[0] == "Suppliers"
+    rows = {r[0]: r for r in sh["Suppliers"] if r[0]}
+    assert rows["Kokila"][2] == 2500.0 and rows["Kokila"][5] == 2500.0
+    assert rows["Total"][5] == rows["Blue Star"][5] + rows["Kokila"][5]
+
+
+def test_statement_excel_carries_gst_and_tds_where_tallyflow_recorded_them(client, superadmin_headers, fake_tally, monkeypatch):
+    from types import SimpleNamespace
+    te = SimpleNamespace(gst_amount=180.0, tds_amount=20.0, section_label="Rent - 393(1)", outcome="DEDUCTED")
+    monkeypatch.setattr("backend.app.routers.vendors.tds_register.by_bills", lambda db, cos: {("qa_company_a", "k-9", "kokila"): te})
+    sh = _sheets(client.get(SX + "&vendor=Kokila", headers=superadmin_headers))
+    k9 = next(r for r in sh["Bills"] if r[2] == "K-9")
+    assert (k9[14], k9[15], k9[16], k9[17]) == (180.0, 20.0, "Rent - 393(1)", "DEDUCTED")
+
+
+def test_statement_excel_needs_the_supplier_statements_permission_and_an_open_company(client, superadmin_headers, customer_a_headers,
+                                                                                         fake_tally, TestingSessionLocal):
+    assert client.get(SX.replace("QA_Company_A", "Not_Open_Co"), headers=superadmin_headers).status_code == 409
+    old = _set_perms(TestingSessionLocal, "qa_customer_a", "add_bill")
+    try:
+        assert client.get(SX, headers=customer_a_headers).status_code == 403
+        _set_perms(TestingSessionLocal, "qa_customer_a", "add_bill,all_suppliers")
+        assert client.get(SX, headers=customer_a_headers).status_code == 200
+        assert client.get(SX.replace("QA_Company_A", "QA_Company_B"), headers=customer_a_headers).status_code == 403
+    finally:
+        _set_perms(TestingSessionLocal, "qa_customer_a", old)

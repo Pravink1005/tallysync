@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
 import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 import type { MastersData } from '../types';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 interface PayLine { vch_no: string; date: string; amount: number; ref: string; mode: string; type?: string; is_note?: boolean }
 interface BillRow {
@@ -165,7 +166,7 @@ export const ReportsPage: React.FC = () => {
         <label className="flex flex-col gap-1 font-bold text-text-muted">Company
           <select value={company} onChange={(e) => { setSelectedCompany(e.target.value); setVendor(''); }} className={`${field} min-w-[150px]`}>
             {companies.length === 0 && <option value="">No company open in Tally</option>}
-            {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+            <CompanyOptions companies={companies} />
           </select>
         </label>
         <label className="flex flex-col gap-1 font-bold text-text-muted">Supplier

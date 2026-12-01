@@ -92,3 +92,32 @@ def set_connection(
     except Exception:
         pass  # never block the switch on audit logging
     return _status()
+
+
+class LaunchResult(BaseModel):
+    started: bool
+    online: bool
+    message: str
+
+
+@router.post("/launch", response_model=LaunchResult)
+def launch_tally(current_user: User = Depends(get_current_active_user)) -> LaunchResult:
+    """Start Tally Prime on this PC. Only when it is safe: the install that served the chosen Tally before
+    (or the only one installed), and no Tally open at all (see tally_connection.tally_to_launch).
+    Returns at once; the screen watches the Tally status until it answers."""
+    import threading
+
+    from src import tally_service
+
+    if tally_service.check_tally_online(None, None):
+        return LaunchResult(started=False, online=True, message="Tally Prime is already running.")
+    exe, reason = tally_connection.tally_to_launch()
+    if exe is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason or "TallyFlow could not start Tally Prime. Please open it yourself.")
+    threading.Thread(target=tally_service.ensure_tally_running, kwargs={"timeout": 90}, daemon=True, name="launch-tally").start()
+    try:
+        log_activity(username=current_user.username, role=current_user.role, action="TALLY_LAUNCHED", company="-", target_ref=str(exe),
+                     diff_summary=f"Started Tally Prime ({exe})", status="SUCCESS")
+    except Exception:
+        pass  # never block the start on audit logging
+    return LaunchResult(started=True, online=False, message="Starting Tally Prime. Open your company in Tally when it is ready.")

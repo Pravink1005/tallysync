@@ -12,6 +12,7 @@ import { dmy, type OpenInvoice } from './ReceivePaymentPage';
 import { Pager, pageOf } from '../components/Common/Pager';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { apiError, deleteInvoice, editInvoiceUrl } from '../utils/customerChanges';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 type Due = '' | 'late' | 'week';
 type Age = '' | '0-30' | '31-60' | '61-90' | '90+';
@@ -95,7 +96,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CompanyOptions companies={companies} />
         </select>
       </div>
 
@@ -171,9 +172,9 @@ export const UnpaidInvoicesPage: React.FC = () => {
               <table className="w-full text-sm">
                 <thead className="bg-surface-raised text-text-muted">
                   <tr>
-                    <th className="text-left p-2.5">Invoice date</th><th className="text-left p-2.5">Customer</th><th className="text-left p-2.5">Invoice no</th>
-                    <th className="text-right p-2.5">Amount</th><th className="text-right p-2.5">Received</th><th className="text-right p-2.5">To collect</th>
-                    <th className="text-left p-2.5">Due</th><th className="px-4 py-3" />
+                    <th className="text-left px-4 py-3">Invoice date</th><th className="text-left px-4 py-3">Customer</th><th className="text-left px-4 py-3">Invoice no</th>
+                    <th className="text-right px-4 py-3">Amount</th><th className="text-right px-4 py-3">Received</th><th className="text-right px-4 py-3">To collect</th>
+                    <th className="text-left px-4 py-3">Due</th><th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody>

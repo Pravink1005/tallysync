@@ -9,6 +9,7 @@ import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
 import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 import { formatINR } from '../utils/formatters';
 import type { MastersData } from '../types';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 const MODES = [
   ['UPI', 'UPI'],
@@ -210,7 +211,7 @@ export const ReceivePaymentPage: React.FC = () => {
         <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CompanyOptions companies={companies} />
         </select>
       </div>
 

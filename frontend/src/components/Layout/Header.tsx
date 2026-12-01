@@ -1,11 +1,13 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Building2, LogOut, Settings, Users, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, LogOut, Power, RefreshCw, Settings, Users, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PaletteCustomizer } from './PaletteCustomizer';
 import api from '../../services/api';
 import { HealthStatus } from '../../types';
 import { Logo } from '../Brand/Logo';
+import { refreshCompanies } from '../Common/useCompanies';
+import { useLaunchTally } from '../Tally/useLaunchTally';
 
 interface HeaderProps {
   onOpenSettings: () => void;
@@ -14,6 +16,9 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManagement }) => {
   const { user, selectedCompany, setSelectedCompany, logout, isAdmin } = useAuth();
+  const queryClient = useQueryClient();
+  const { launch, launching } = useLaunchTally();
+  const [refreshing, setRefreshing] = useState(false);
 
   // Fetch loaded companies
   const { data: companiesData } = useQuery<string[]>({
@@ -24,9 +29,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       if (res.data && Array.isArray(res.data.companies)) return res.data.companies;
       return [];
     },
-    staleTime: 10000,
-    // a company opened or created in Tally shows up in every company list within ~15 s
-    refetchInterval: 15000,
+    staleTime: 4000,
+    // a company opened, created or closed in Tally shows up in every company list within a few seconds
+    refetchInterval: 6000,
   });
 
   // Poll health status every 10 seconds
@@ -69,6 +74,27 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
           <span className={`w-1.5 h-1.5 rounded-full ${isTallyOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'}`} />
           <span className="text-2xs font-bold tracking-wide">{isTallyOnline ? `TALLY PORT ${tallyPort} ONLINE` : `TALLY PORT ${tallyPort} OFFLINE`}</span>
         </div>
+        {!isTallyOnline && healthData && (
+          <button
+            type="button"
+            onClick={launch}
+            disabled={launching}
+            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-bold border border-primary/40 bg-primary text-white hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+            title="Start Tally Prime on this PC"
+          >
+            <Power className="w-3 h-3" />
+            {launching ? 'Starting Tally...' : 'Launch Tally'}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => { setRefreshing(true); refreshCompanies(queryClient).finally(() => setRefreshing(false)); }}
+          className="hidden md:inline-flex p-1.5 rounded-full text-text-muted hover:text-text border border-border bg-surface hover:bg-surface-raised cursor-pointer"
+          title="Refresh the list of companies open in Tally"
+          aria-label="Refresh companies"
+        >
+          <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
       </div>
 
       {/* Right: Actions, Palette Customizer, Settings, User Info */}

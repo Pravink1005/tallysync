@@ -2,18 +2,55 @@
 
 from __future__ import annotations
 
-from typing import List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query
-from backend.app.models import User
+from typing import List, Dict, Any, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.orm import Session
+from backend.app.db import get_db
+from backend.app.models import PendingEntry, User
 from backend.app.schemas import (
     VendorStatementResponse,
     VendorStatementItem,
 )
 from backend.app.deps import require_permission, verify_company_scope
+from backend.app.services import credit_terms, pending_queue, supplier_report, tally_gateway, tds_register
 from backend.app.services.statement_matching import match_bills_and_payments
 from backend.app.services.tally_gateway import fetch_vendor_statement
 
 router = APIRouter(prefix="/api/vendors", tags=["Vendors & Statements"])
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/statement-export")
+def statement_export(
+    company: str = Query(...),
+    vendor: Optional[str] = Query(None, description="One supplier; omit for all suppliers"),
+    current_user: User = Depends(require_permission("all_suppliers")),
+    db: Session = Depends(get_db),
+):
+    """Excel: the whole statement of one supplier (or all): summary, every bill (status, due date, GST, TDS),
+    every payment and return, payments not against a bill, the ledger, and entries still waiting in Pending."""
+    verify_company_scope(company, current_user)
+    vendor = (vendor or "").strip() or None
+    tally_gateway.ensure_tally_online()
+    if company not in tally_gateway.fetch_open_companies():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Company '{company}' is not open in Tally Prime. Open it in Tally and try again.")
+    vendors = [vendor] if vendor else list(tally_gateway.fetch_masters(company).get("vendors") or [])
+    try:
+        per_vendor = tally_gateway.fetch_supplier_transactions(company, vendors) if vendors else {}
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tally Prime is offline. Open Tally Prime and try again.")
+    entries = pending_queue.visible_query(db, current_user).filter(
+        PendingEntry.company == company, PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).all()
+    rep = supplier_report.compute(company, per_vendor, "1900-01-01", "2999-12-31", "all",
+                                  pending=supplier_report.pending_rows(entries, "1900-01-01", "2999-12-31", vendor),
+                                  terms=credit_terms.get_terms(db, company))
+    body = supplier_report.statement_xlsx(rep, tds_register.by_bills(db, {company}), vendor)
+    name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"Supplier_statement_{company}_{vendor or 'All'}") + ".xlsx"
+    return Response(body, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/{name}/statement", response_model=VendorStatementResponse)

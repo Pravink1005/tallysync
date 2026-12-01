@@ -218,7 +218,7 @@ def fetch_unpaid_bills_or_last_known(companies: List[str]) -> Tuple[List[Dict[st
 
 # Gateway Facade Methods
 def fetch_open_companies() -> List[str]:
-    return execute_cached_read("open_companies", get_open_companies, ttl=10.0, host=_tally_host(), port=_tally_port())
+    return execute_cached_read("open_companies", get_open_companies, ttl=3.0, host=_tally_host(), port=_tally_port())
 
 
 def _not_open(company: str) -> HTTPException:

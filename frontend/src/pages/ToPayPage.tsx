@@ -12,6 +12,7 @@ import type { BillItem } from '../types';
 import { BillAttachments } from '../components/Attachments/BillAttachments';
 import { BillDeleteModal, BillEditModal } from '../components/Bills/BillChangeModals';
 import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 interface Item {
   id: string; kind: 'bill' | 'tds'; party: string; what: string; ref: string; date: string; due_date: string;
@@ -22,7 +23,7 @@ interface Report {
   company: string; today: string; as_of: string | null; items: Item[];
   totals: { total: number; late: number; week: number; later: number; suppliers: number; government: number; count: number; late_count: number };
 }
-type Kind = 'all' | 'suppliers' | 'government';
+type Kind = 'suppliers' | 'government';
 type Due = '' | 'late' | 'week';
 
 const dmy = (s: string) => (s && s.length === 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '-');
@@ -45,7 +46,9 @@ export const ToPayPage: React.FC = () => {
   const [editBill, setEditBill] = useState<BillItem | null>(null);
   const [deleteBill, setDeleteBill] = useState<BillItem | null>(null);
   const { error } = useToast();
-  const [kind, setKind] = useState<Kind>('all');
+  const canGov = hasPermission('reports');                       // the government TDS rows are for people who may see Reports
+  const [kindChoice, setKind] = useState<Kind>('suppliers');
+  const kind: Kind = canGov ? kindChoice : 'suppliers';
   const [due, setDue] = useState<Due>('');
   const [busy, setBusy] = useState(false);
   const params = { company, kind, due: due || undefined };
@@ -102,18 +105,18 @@ export const ToPayPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><Landmark className="w-6 h-6 text-primary" /> What to Pay</h2>
-          <p className="text-sm text-text-muted mt-1">Supplier bills still open, and TDS deducted that is not yet paid to the government.</p>
+          <p className="text-sm text-text-muted mt-1">Two things to pay: the supplier bills still unpaid, and the TDS you deducted that is still to be paid to the government.</p>
         </div>
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CompanyOptions companies={companies} />
         </select>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Pay to">
-          {([['all', 'Everything'], ['suppliers', 'Suppliers'], ['government', 'Government (TDS)']] as [Kind, string][]).map(([k, t]) => (
+          {([['suppliers', 'Unpaid bills'], ['government', 'Government TDS']] as [Kind, string][]).filter(([k]) => k === 'suppliers' || canGov).map(([k, t]) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
               className={`px-4 py-2.5 font-semibold ${kind === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{t}</button>
           ))}
@@ -155,10 +158,10 @@ export const ToPayPage: React.FC = () => {
       {d && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Tile label="Total to pay" value={d.totals.total} sub={`${d.totals.count} item${d.totals.count === 1 ? '' : 's'}`} />
+            <Tile label={kind === 'government' ? 'TDS to pay the government' : 'Unpaid to suppliers'} value={d.totals.total} sub={`${d.totals.count} ${kind === 'government' ? (d.totals.count === 1 ? 'month' : 'months') : (d.totals.count === 1 ? 'bill' : 'bills')}`} />
             <Tile label="Late" value={d.totals.late} sub={d.totals.late_count ? `${d.totals.late_count} past the due date` : 'Nothing is late'} tone={d.totals.late > 0.01 ? 'text-rose-400' : 'text-emerald-400'} />
             <Tile label="Due this week" value={d.totals.week} sub="Today and the next 6 days" tone={d.totals.week > 0.01 ? 'text-amber-400' : 'text-text'} />
-            <Tile label="Later" value={d.totals.later} sub={`Suppliers ${formatINR(d.totals.suppliers)} · Government ${formatINR(d.totals.government)}`} />
+            <Tile label="Later" value={d.totals.later} sub="Not due yet" />
           </div>
 
           <section className="bg-surface border border-border rounded-xl overflow-hidden">
@@ -166,8 +169,8 @@ export const ToPayPage: React.FC = () => {
               <table className="w-full text-sm">
                 <thead className="bg-surface-raised text-text-muted">
                   <tr>
-                    <th className="text-left p-2.5">Due</th><th className="text-left p-2.5">Pay to</th><th className="text-left p-2.5">For</th>
-                    <th className="text-left p-2.5">Status</th><th className="text-right p-2.5">Amount</th><th className="px-4 py-3" />
+                    <th className="text-left px-4 py-3">Due</th><th className="text-left px-4 py-3">Pay to</th><th className="text-left px-4 py-3">For</th>
+                    <th className="text-left px-4 py-3">Status</th><th className="text-right px-4 py-3">Amount</th><th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody>
@@ -213,13 +216,13 @@ export const ToPayPage: React.FC = () => {
                     </tr>
                   ))}
                   {rows.length === 0 && (
-                    <tr><td colSpan={6} className="p-6 text-center text-text-muted">{find ? `Nothing matches "${find}".` : due || kind !== 'all' ? 'Nothing here.' : 'Nothing to pay.'}</td></tr>
+                    <tr><td colSpan={6} className="p-6 text-center text-text-muted">{find ? `Nothing matches "${find}".` : due ? 'Nothing here.' : kind === 'government' ? 'No TDS to pay.' : 'No unpaid bills.'}</td></tr>
                   )}
                 </tbody>
                 {d.items.length > 0 && (
                   <tfoot>
                     <tr className="border-t border-border bg-surface-raised font-bold">
-                      <td className="px-4 py-3" colSpan={4}>Total to pay</td>
+                      <td className="px-4 py-3" colSpan={4}>{kind === 'government' ? 'Total TDS to pay' : 'Total unpaid'}</td>
                       <td className="px-4 py-3 text-right font-mono">{formatINR(d.totals.total)}</td><td />
                     </tr>
                   </tfoot>

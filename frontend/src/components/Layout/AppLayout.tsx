@@ -5,6 +5,7 @@ import { Navbar } from './Navbar';
 import { SettingsModal } from '../Modals/SettingsModal';
 import { UserManagementModal } from '../Modals/UserManagementModal';
 import { TallyChooserModal } from '../Modals/TallyChooserModal';
+import { CompanyNotice } from '../Tally/CompanyNotice';
 import { KeyboardShortcuts } from '../../keyboard/KeyboardShortcuts';
 import { PendingBanner } from '../Pending/PendingBanner';
 import { useAuth } from '../../context/AuthContext';
@@ -44,6 +45,7 @@ export const AppLayout: React.FC = () => {
       {/* Navigation Tabs */}
       <Navbar />
       <PendingBanner />
+      <CompanyNotice />
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 md:p-5 max-w-[1800px] w-full mx-auto">

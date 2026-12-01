@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { FileSpreadsheet, IndianRupee, X } from 'lucide-react';
 import api from '../../services/api';
+import { CompanyOptions } from '../Common/CompanyOptions';
 
 interface Row {
   supplier: string;
@@ -76,7 +77,7 @@ export const CashReportModal: React.FC<{ companies: string[]; defaultCompany?: s
               <span className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">Company</span>
               <select value={company} onChange={(e) => setCompany(e.target.value)}
                 className="bg-background border border-border text-text rounded px-2 py-1.5">
-                {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+                <CompanyOptions companies={companies} />
               </select>
             </label>
             <label>

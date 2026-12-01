@@ -32,6 +32,7 @@ import { MastersData, PagedBillsResponse } from '../types';
 import { TdsPanel, TdsPanelState } from '../components/Tds/TdsPanel';
 import { checkPan, normalizePan } from '../utils/pan';
 import { useTdsSettings } from '../components/Tds/useTds';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 interface SimpleAutocompleteProps {
   label: string;
@@ -533,7 +534,7 @@ export const AddBillPage: React.FC = () => {
             <select value={selectedCompany} onChange={(e) => setSelectedCompany(e.target.value)} aria-label="Company"
               className="bg-background border border-border text-text font-bold text-xs rounded-md px-2.5 py-1.5 normal-case tracking-normal focus:outline-none focus:border-primary cursor-pointer">
               {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
-              {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+              <CompanyOptions companies={companies} />
             </select>
           </label>
           <button type="button" onClick={() => setIsCreateCompanyOpen(true)} title="Create a new company in Tally Prime"

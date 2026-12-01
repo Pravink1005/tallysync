@@ -10,7 +10,7 @@ from backend.app.db import get_db
 from backend.app.models import User
 from backend.app.schemas import PaymentRequest, PaymentResponse, SmartSplitInfo
 from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
-from backend.app.services import attachments, cash_limit, pending_queue, voucher_folders
+from backend.app.services import attachments, cash_limit, pending_queue, tally_gateway, voucher_folders
 from backend.app.services.tally_gateway import create_payment_transaction, is_tally_reachable
 
 router = APIRouter(prefix="/api/payments", tags=["Payments"])
@@ -74,6 +74,44 @@ def validate_instrument(req: PaymentRequest) -> str:
     return inst_ref
 
 
+def _same_ref(a: object, b: object) -> bool:
+    n = lambda x: "".join(str(x or "").split()).lstrip("#").lower()  # noqa: E731
+    return n(a) == n(b)
+
+
+def require_open_bill(db: Session, req: PaymentRequest) -> None:
+    """No advance payments: a payment is made against an unpaid bill, and never for more than is due on it.
+
+    The bill is looked up among the unpaid bills read from Tally (or the last copy when Tally is offline) and
+    among bills saved in Pending. When nothing can be read at all (offline, no copy) the payment is not blocked.
+    """
+    ref = (req.ref or "").strip()
+    if not ref or ref == "On Account":
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="Choose the bill you are paying. Advance payments are not allowed.")
+    due = None
+    waiting = pending_queue.waiting_bill(db, req.company, ref, req.vendor)
+    if waiting is not None:
+        p = pending_queue.payload_of(waiting)
+        due = float(p.get("amount") or 0) - float((p.get("tds_posting") or {}).get("tds_amount") or 0)
+    else:
+        try:
+            bills, _ = tally_gateway.fetch_unpaid_bills_or_last_known([req.company])
+        except Exception:  # noqa: BLE001 - cannot tell: do not block
+            return
+        if not bills and not is_tally_reachable():
+            return
+        mine = [b for b in bills if str(b.get("vendor") or "").strip().lower() == req.vendor.strip().lower() and _same_ref(b.get("ref"), ref)]
+        if not mine:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail=f"Bill #{ref} from {req.vendor} is not an unpaid bill in {req.company}. "
+                                       "Advance payments are not allowed: pick an unpaid bill.")
+        due = float(mine[0].get("amount") or 0)
+    if due is not None and req.amount > due + 0.004:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=f"Bill #{ref} has only Rs. {due:,.2f} to pay. A payment above the bill (an advance) is not allowed.")
+
+
 @router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
 def record_payment(
     req: PaymentRequest,
@@ -90,6 +128,7 @@ def record_payment(
     # 1. Mandatory Banking Instrument Validation
     pmode = req.payment_mode
     inst_ref = validate_instrument(req)
+    require_open_bill(db, req)
 
     # 2. Cash rules: one cash payment above the limit is refused (no exceptions);
     #    the day's cash to a supplier above the day limit needs the user's confirmation.

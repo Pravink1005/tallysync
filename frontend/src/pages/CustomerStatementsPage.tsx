@@ -13,6 +13,7 @@ import { Pager, pageOf } from '../components/Common/Pager';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
 import { apiError, deleteInvoice, deleteReceipt, editInvoiceUrl, editReceipt } from '../utils/customerChanges';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
 
 interface Row {
   invoice_ref: string; date: string; vch_no: string; amount: number; received: number; balance: number;
@@ -154,7 +155,7 @@ export const CustomerStatementsPage: React.FC = () => {
           <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setCustomer(''); }}
             className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
             {companies.length === 0 && <option value="">No company open in Tally</option>}
-            {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+            <CompanyOptions companies={companies} />
           </select>
           <select value={customer} aria-label="Customer" onChange={(e) => setCustomer(e.target.value)}
             className="min-w-[220px] bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
@@ -201,10 +202,10 @@ export const CustomerStatementsPage: React.FC = () => {
                   <table className="w-full text-sm">
                     <thead className="bg-surface-raised text-text-muted">
                       <tr>
-                        <th className="text-left p-2.5">Customer</th><th className="text-right p-2.5">Invoiced</th><th className="text-right p-2.5">Received</th>
-                        <th className="text-right p-2.5">Credit notes</th><th className="text-right p-2.5">Still to receive</th><th className="text-right p-2.5">Late</th>
-                        <th className="text-left p-2.5">Oldest late</th><th className="text-left p-2.5">Last received</th>
-                        <th className="text-right p-2.5">Open invoices</th><th className="p-2.5" />
+                        <th className="text-left px-3 py-2.5">Customer</th><th className="text-right px-3 py-2.5">Invoiced</th><th className="text-right px-3 py-2.5">Received</th>
+                        <th className="text-right px-3 py-2.5">Credit notes</th><th className="text-right px-3 py-2.5">Still to receive</th><th className="text-right px-3 py-2.5">Late</th>
+                        <th className="text-left px-3 py-2.5">Oldest late</th><th className="text-left px-3 py-2.5">Last received</th>
+                        <th className="text-right px-3 py-2.5">Open invoices</th><th className="p-2.5" />
                       </tr>
                     </thead>
                     <tbody>

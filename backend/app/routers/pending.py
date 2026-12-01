@@ -114,9 +114,10 @@ def edit_entry(
     if entry.kind == "receipt":
         cp.check_receipt_offline(db, cp.ReceiptRequest(**clean))
     if entry.kind == "payment":
-        from backend.app.routers.payments import validate_instrument
+        from backend.app.routers.payments import require_open_bill, validate_instrument
         from backend.app.services import cash_limit
         validate_instrument(PaymentRequest(**clean))
+        require_open_bill(db, PaymentRequest(**clean))
         if clean.get("payment_mode") == "Cash":
             err = cash_limit.single_limit_error(cash_limit.get_rule(db), clean.get("amount") or 0)
             if err:

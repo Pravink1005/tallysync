@@ -284,6 +284,62 @@ def to_xlsx(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
     return out.getvalue()
 
 
+def statement_xlsx(rep: Dict[str, Any], tds_map: Dict[tuple, Any], vendor: Optional[str] = None) -> bytes:
+    """Supplier Statements download: everything about one supplier (or all): the summary, every bill with its
+    status, due date, GST and TDS, every payment and return, payments not against a bill, the Tally ledger
+    (bill, paid, running balance) and what is still waiting in Pending. `rep` is `compute()` over all dates."""
+    from backend.app.services import excel_export as xl
+
+    t = rep["totals"]
+    company = rep["company"]
+    sheets = []
+    if not vendor:
+        sheets.append(("Suppliers", ["Supplier", "Bills", "Bill amount", "Paid", "Debit notes (returns)", "Still to pay", "Late (past due date)",
+                                     "Late bills", "Oldest unpaid (days)", "Paid, not against a bill"],
+                       [[x["vendor"], x["bills_count"], x["bills_amount"], x["paid_on_bills"], x["notes_on_bills"], x["balance_on_bills"],
+                         x["late_amount"], x["late_count"], x["oldest_unpaid_days"] if x["oldest_unpaid_days"] is not None else "",
+                         x["advances"]] for x in rep["suppliers"]]
+                       + [["Total", t["bills_count"], t["bills_amount"], t["paid_on_bills"], t["notes_on_bills"], t["balance_on_bills"],
+                           t["late_amount"], t["late_count"], "", t["advances"]]],
+                       [3, 4, 5, 6, 7, 10], [34, 8, 16, 16, 20, 16, 20, 11, 20, 22]))
+
+    bill_rows, pay_rows = [], []
+    for b in rep["bills"]:
+        te = tds_map.get((company.strip().lower(), str(b["bill_ref"] or "").strip().lower(), str(b["vendor"]).strip().lower()))
+        bill_rows.append([ddmmyyyy(b["date"]) if not b["is_opening"] else "Opening", b["vendor"], b["bill_ref"], f"{b['vch_type']} {b['vch_no']}", b["item"],
+                          b["amount"], b["paid"], b["notes"], b["balance"], b["status_label"], ddmmyyyy(b.get("due_date") or ""),
+                          b.get("overdue_days") or "", b["age_days"] if b["age_days"] is not None else "", ddmmyyyy(b.get("last_paid") or ""),
+                          te.gst_amount if te else "", te.tds_amount if te else "", te.section_label if te else "", te.outcome if te else "",
+                          "Yes" if b["is_opening"] else ""])
+        for p in b["payments"]:
+            pay_rows.append([ddmmyyyy(p["date"]), b["vendor"], b["bill_ref"], f"{p.get('type') or 'Payment'} {p['vch_no']}",
+                             "Debit note (a return, not money)" if p["is_note"] else "Payment", p["amount"], p["mode"], p["ref"]])
+    bill_rows.append(["Total", "", "", "", "", t["bills_amount"], t["paid_on_bills"], t["notes_on_bills"], t["balance_on_bills"]])
+    sheets.append(("Bills", ["Bill date", "Supplier", "Bill no", "Tally Vch", "Item", "Bill amount", "Paid", "Debit notes (returns)", "Still to pay",
+                             "Status", "Due date", "Days late", "Days unpaid", "Last paid on", "GST in the bill", "TDS deducted", "TDS section",
+                             "TDS outcome", "Opening balance"],
+                   bill_rows, [6, 7, 8, 9, 15, 16], [12, 28, 16, 16, 24, 14, 14, 18, 14, 11, 12, 10, 12, 13, 14, 14, 40, 16, 16]))
+    sheets.append(("Payments", ["Date", "Supplier", "Against bill", "Tally Vch", "Kind", "Amount", "Mode", "UTR / Ref"],
+                   pay_rows, [6], [12, 28, 16, 18, 30, 14, 14, 24]))
+    if rep["advances"]:
+        sheets.append(("Not against a bill", ["Date", "Supplier", "Tally Vch", "Amount", "Mode", "UTR / Ref"],
+                       [[ddmmyyyy(a["date"]), a["vendor"], f"Payment {a['vch_no']}", a["amount"], a["mode"], a["ref"]] for a in rep["advances"]],
+                       [4], [12, 28, 16, 14, 14, 24]))
+    ledger_rows = []
+    for x in rep["suppliers"]:
+        for e in x["ledger"]:
+            ledger_rows.append([ddmmyyyy(e["date"]), x["vendor"], f"{e['vch_type']} {e['vch_no']}", e["ref"], e["bill"], e["paid"], e["balance"]])
+    sheets.append(("Ledger", ["Date", "Supplier", "Tally Vch", "Reference", "Bill (owed)", "Paid", "Balance owed"],
+                   ledger_rows, [5, 6, 7], [12, 28, 18, 26, 14, 14, 16]))
+    if rep["pending"]:
+        sheets.append(("Not in Tally yet", ["Date", "Type", "Supplier", "Bill no", "Amount", "Mode", "Status"],
+                       [[ddmmyyyy(p["date"]), p["kind"], p["vendor"], p["ref"], p["amount"], p["mode"], p["status"]] for p in rep["pending"]],
+                       [5], [12, 10, 28, 16, 14, 12, 12]))
+    title = [f"Supplier statement - {vendor or 'All suppliers'}",
+             f"{company} - as of {ddmmyyyy(rep['as_of'])}, read from Tally Prime. Every bill and payment, with GST and TDS where TallyFlow recorded them."]
+    return xl.workbook(title, sheets)
+
+
 def to_pdf(rep: Dict[str, Any], vendor: Optional[str] = None) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape

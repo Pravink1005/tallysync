@@ -183,3 +183,10 @@ def test_find_voucher_by_tag_reads_tally_xml(monkeypatch):
     assert tally_service.find_voucher_by_tag("PK", "2026-11-23", "TF-ABCD1234") == \
         {"voucher_no": "12", "type": "Payment", "date": "20261123"}
     assert tally_service.find_voucher_by_tag("PK", "2026-11-23", "TF-00000000") is None
+
+
+@pytest.fixture(autouse=True)
+def _payment_rule_off_here(monkeypatch):
+    """These tests are about something else (cash limit, queue order, folders); the no-advance rule has its own tests (test_no_advance_payments.py)."""
+    from backend.app.routers import payments as _payments
+    monkeypatch.setattr(_payments, "require_open_bill", lambda db, req: None)
