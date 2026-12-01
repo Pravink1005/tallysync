@@ -32,8 +32,8 @@ const remembered = (key: string) => { try { return localStorage.getItem(key) || 
 const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* not important */ } };
 
 const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
-  <section className="bg-surface border border-border rounded-xl p-5">
-    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-4">
+  <section className="bg-surface border border-border rounded-xl p-4">
+    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-3">
       <span className={`w-6 h-6 rounded-full grid place-items-center text-xs ${done ? 'bg-emerald-500 text-white' : 'bg-primary/15 text-primary'}`}>{done ? '✓' : n}</span>
       {title}
     </h3>
@@ -210,7 +210,7 @@ export const AddInvoicePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-6xl">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2">
@@ -274,8 +274,8 @@ export const AddInvoicePage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-5 lg:grid-cols-[1fr_340px]" onSubmit={submit} noValidate>
-        <div className="space-y-5">
+      <form className="grid gap-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] lg:grid-cols-[1fr_340px] items-start" onSubmit={submit} noValidate>
+        <div className="space-y-3">
           {/* 1. Customer */}
           <Step n={1} title="Customer" done={!!customer.trim() && (!isNew || !!finalGroup)}>
             <div className="relative">
@@ -353,6 +353,8 @@ export const AddInvoicePage: React.FC = () => {
             </div>
           </Step>
 
+        </div>
+        <div className="space-y-3 lg:col-span-1">
           {/* 3. What was sold */}
           <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
             <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
@@ -421,7 +423,7 @@ export const AddInvoicePage: React.FC = () => {
         </div>
 
         {/* Summary */}
-        <aside className="lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-5">
+        <aside className="lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
           <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
           <dl className="text-sm space-y-2">
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>

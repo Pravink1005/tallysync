@@ -13,7 +13,6 @@ import { handleEnterKey } from './keyboard/keyboard';
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const AddBillPage = lazy(() => import('./pages/AddBillPage').then((m) => ({ default: m.AddBillPage })));
 const PayBillPage = lazy(() => import('./pages/PayBillPage').then((m) => ({ default: m.PayBillPage })));
-const UnpaidBillsPage = lazy(() => import('./pages/UnpaidBillsPage').then((m) => ({ default: m.UnpaidBillsPage })));
 const SupplierStatementsPage = lazy(() =>
   import('./pages/SupplierStatementsPage').then((m) => ({ default: m.SupplierStatementsPage })),
 );
@@ -24,8 +23,7 @@ const UnpaidInvoicesPage = lazy(() => import('./pages/UnpaidInvoicesPage').then(
 const CustomerStatementsPage = lazy(() => import('./pages/CustomerStatementsPage').then((m) => ({ default: m.CustomerStatementsPage })));
 const ToPayPage = lazy(() => import('./pages/ToPayPage').then((m) => ({ default: m.ToPayPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
-const SupplierTaxPage = lazy(() => import('./pages/SupplierTaxPage').then((m) => ({ default: m.SupplierTaxPage })));
-const TdsReportPage = lazy(() => import('./pages/TdsReportPage').then((m) => ({ default: m.TdsReportPage })));
+const TdsHubPage = lazy(() => import('./pages/TdsHubPage').then((m) => ({ default: m.TdsHubPage })));
 const PendingPage = lazy(() => import('./pages/PendingPage').then((m) => ({ default: m.PendingPage })));
 
 const PageLoading: React.FC = () => (
@@ -73,7 +71,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
 const DefaultRedirect: React.FC = () => {
   const { hasPermission } = useAuth();
   if (hasPermission('unpaid_bills')) {
-    return <Navigate to="/unpaid-bills" replace />;
+    return <Navigate to="/to-pay" replace />;
   }
   if (hasPermission('add_bill')) {
     return <Navigate to="/add-bill" replace />;
@@ -84,7 +82,7 @@ const DefaultRedirect: React.FC = () => {
   if (hasPermission('all_suppliers')) {
     return <Navigate to="/suppliers" replace />;
   }
-  return <Navigate to="/unpaid-bills" replace />;
+  return <Navigate to="/to-pay" replace />;
 };
 
 export default function App() {
@@ -116,10 +114,10 @@ export default function App() {
                     <Route index element={<DefaultRedirect />} />
                     <Route path="add-bill" element={<AddBillPage />} />
                     <Route path="pay-bill" element={<PayBillPage />} />
-                    <Route path="unpaid-bills" element={<UnpaidBillsPage />} />
+                    <Route path="unpaid-bills" element={<Navigate to="/to-pay" replace />} />   {/* Unpaid Bills is now What to Pay */}
                     <Route path="suppliers" element={<SupplierStatementsPage />} />
-                    <Route path="supplier-tax" element={<SupplierTaxPage />} />
-                    <Route path="tds" element={<TdsReportPage />} />
+                    <Route path="supplier-tax" element={<Navigate to="/tds?tab=pan" replace />} />   {/* Supplier PAN is a tab of TDS */}
+                    <Route path="tds" element={<TdsHubPage />} />
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />

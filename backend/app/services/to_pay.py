@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from backend.app.models import PendingEntry, TdsDeposit, TdsEntry
-from backend.app.services import credit_terms, pending_queue, supplier_report, unpaid_bills
+from backend.app.services import credit_terms, pending_queue, supplier_report, tds_register, unpaid_bills
 
 WEEK_DAYS = 6  # same "due this week" window as the Unpaid Bills screen (today to 6 days ahead)
 
@@ -53,6 +53,18 @@ def _bills(db: Session, company: str, today: str) -> tuple[List[Dict[str, Any]],
     return rows, as_of
 
 
+def _bill_fields(b: Dict[str, Any], company: str, balance: float, te: Any) -> Dict[str, Any]:
+    orig = float(b.get("original_amount") or balance)
+    return {
+        "company": company, "vendor": b.get("vendor") or "", "ref": str(b.get("ref") or ""), "date": b.get("date") or "", "amount": balance,
+        "original_amount": orig, "item": b.get("item") or "Goods/Services", "group": b.get("group") or "Fixed Assets",
+        "partially_paid": orig > balance + 0.004, "pending": bool(b.get("pending")), "is_opening": bool(b.get("is_opening")),
+        "voucher_no": str(b.get("voucher_no")) if b.get("voucher_no") and not b.get("pending") else None,
+        "gross_amount": te.gross_amount if te else None, "tds_amount": te.tds_amount if te else None,
+        "tds_section": te.section_label if te else None, "tds_outcome": te.outcome if te else None, "gst_amount": te.gst_amount if te else None,
+    }
+
+
 def build(db: Session, company: str, *, kind: str = "all", due: str = "", today: Optional[str] = None) -> Dict[str, Any]:
     today = today or date.today().isoformat()
     items: List[Dict[str, Any]] = []
@@ -60,6 +72,7 @@ def build(db: Session, company: str, *, kind: str = "all", due: str = "", today:
 
     if kind in ("all", "suppliers"):
         bills, as_of = _bills(db, company, today)
+        tds_map = tds_register.by_bills(db, {company})
         for b in bills:
             amt = round(float(b.get("amount") or 0), 2)
             if amt <= 0.004:
@@ -69,6 +82,9 @@ def build(db: Session, company: str, *, kind: str = "all", due: str = "", today:
                 "id": f"bill|{b.get('vendor')}|{b.get('ref')}", "kind": "bill", "party": b.get("vendor") or "", "what": f"Bill {b.get('ref') or ''}".strip(),
                 "ref": b.get("ref") or "", "date": supplier_report.iso(b.get("date")), "due_date": supplier_report.iso(b.get("due_date")) or "",
                 "days_to_due": days, "overdue_days": b.get("overdue_days"), "status": _status(days), "amount": amt, "pending": bool(b.get("pending")),
+                # what Edit / Delete / the attachments need (same as the old Unpaid Bills screen)
+                "bill": _bill_fields(b, company, amt, tds_map.get((company.strip().lower(), str(b.get("ref") or "").strip().lower(),
+                                                                   str(b.get("vendor") or "").strip().lower()))),
             })
 
     if kind in ("all", "government"):

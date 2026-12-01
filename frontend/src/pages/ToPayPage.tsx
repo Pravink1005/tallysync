@@ -1,17 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { Download, Landmark, WifiOff } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Download, Edit2, IndianRupee, Landmark, Trash2, WifiOff } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { downloadError, downloadFile } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
+import type { BillItem } from '../types';
+import { BillAttachments } from '../components/Attachments/BillAttachments';
+import { BillDeleteModal, BillEditModal } from '../components/Bills/BillChangeModals';
+import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 
 interface Item {
   id: string; kind: 'bill' | 'tds'; party: string; what: string; ref: string; date: string; due_date: string;
   days_to_due: number | null; overdue_days: number | null; status: 'late' | 'week' | 'later' | 'paid'; amount: number; pending: boolean; paid?: boolean;
+  bill?: BillItem;
 }
 interface Report {
   company: string; today: string; as_of: string | null; items: Item[];
@@ -33,6 +38,12 @@ export const ToPayPage: React.FC = () => {
   const { hasPermission } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const [find, setFind] = useState('');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_to_pay_sort') || 'due'; } catch { return 'due'; } });
+  const [editBill, setEditBill] = useState<BillItem | null>(null);
+  const [deleteBill, setDeleteBill] = useState<BillItem | null>(null);
   const { error } = useToast();
   const [kind, setKind] = useState<Kind>('all');
   const [due, setDue] = useState<Due>('');
@@ -40,16 +51,31 @@ export const ToPayPage: React.FC = () => {
   const params = { company, kind, due: due || undefined };
 
   const q = useQuery<Report>({
-    queryKey: ['to-pay', company, kind, due],
+    queryKey: ['unpaid_bills', 'to-pay', company, kind, due],   // starts with 'unpaid_bills' so saving or paying a bill refreshes it
     queryFn: async () => (await api.get('/reports/to-pay', { params })).data,
     enabled: !!company,
     retry: false,
   });
   const d = q.data;
+  useEffect(() => { setPage(1); }, [find, sort, kind, due, company, size]);
+  const rows = useMemo(() => {
+    const f = find.trim().toLowerCase();
+    const list = (d?.items || []).filter((i) => !f || `${i.party} ${i.what} ${i.ref} ${i.bill?.item || ''}`.toLowerCase().includes(f));
+    const by: Record<string, (a: Item, b: Item) => number> = {
+      amount_high: (a, b) => b.amount - a.amount,
+      amount_low: (a, b) => a.amount - b.amount,
+      name: (a, b) => a.party.localeCompare(b.party, undefined, { sensitivity: 'base' }),
+      date_new: (a, b) => (b.date || '').localeCompare(a.date || ''),
+      date_old: (a, b) => (a.date || '').localeCompare(b.date || ''),
+    };
+    return by[sort] ? [...list].sort(by[sort]) : list;   // 'due' keeps the server's order: soonest due first
+  }, [d, find, sort]);
+  const view = pageOf(rows, page, size);
+  const refreshBills = () => { setEditBill(null); setDeleteBill(null); qc.invalidateQueries({ queryKey: ['unpaid_bills'] }); };
 
   const tick = useMutation({
     mutationFn: async (v: { month: string; paid: boolean }) => (await api.put('/reports/to-pay/tds-paid', { company, ...v })).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['to-pay'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['unpaid_bills'] }),
     onError: (e: any) => error('Could not save', e?.response?.data?.detail || 'Try again.'),
   });
   const exportExcel = async () => {
@@ -71,6 +97,8 @@ export const ToPayPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-6xl">
+      {editBill && <BillEditModal bill={editBill} company={company} onClose={() => setEditBill(null)} onDone={refreshBills} />}
+      {deleteBill && <BillDeleteModal bill={deleteBill} company={company} onClose={() => setDeleteBill(null)} onDone={refreshBills} />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><Landmark className="w-6 h-6 text-primary" /> What to Pay</h2>
@@ -96,6 +124,16 @@ export const ToPayPage: React.FC = () => {
               className={`px-4 py-2.5 font-semibold ${due === k ? (k === 'late' ? 'bg-rose-500 text-white' : 'bg-primary text-white') : 'bg-surface text-text-muted hover:text-text'}`}>{t}</button>
           ))}
         </div>
+        <ListSearch value={find} onChange={setFind} placeholder="Search supplier or bill no..." label="Search" />
+        <select value={sort} aria-label="Sort" onChange={(e) => { setSort(e.target.value); try { localStorage.setItem('tf_to_pay_sort', e.target.value); } catch { /* ok */ } }}
+          className="bg-surface border border-border rounded-lg px-3 py-2.5 text-text font-semibold focus:outline-none focus:border-primary">
+          <option value="due">Soonest due first</option>
+          <option value="amount_high">Amount: high to low</option>
+          <option value="amount_low">Amount: low to high</option>
+          <option value="name">Name A-Z</option>
+          <option value="date_new">Newest bill first</option>
+          <option value="date_old">Oldest bill first</option>
+        </select>
         <button type="button" onClick={exportExcel} disabled={busy || !d || d.items.length === 0}
           className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface text-text font-semibold hover:bg-surface-raised disabled:opacity-50">
           <Download className="w-4 h-4" /> {busy ? 'Making...' : 'Excel'}
@@ -133,19 +171,37 @@ export const ToPayPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {d.items.map((i) => (
+                  {view.rows.map((i) => (
                     <tr key={i.id} className={`border-t border-border ${i.status === 'paid' ? 'opacity-60' : ''}`}>
                       <td className="px-4 py-3 font-mono whitespace-nowrap">{dmy(i.due_date)}</td>
                       <td className="px-4 py-3 font-bold">{i.party}</td>
-                      <td className="px-4 py-3">{i.what}{i.pending && <div className="text-2xs text-amber-300">Waiting in Pending</div>}
+                      <td className="px-4 py-3">{i.what}
+                        {i.bill && <div className="text-2xs text-text-muted">{i.bill.item || 'Goods/Services'}{i.bill.partially_paid ? ` · part paid, bill was ${formatINR(i.bill.original_amount ?? i.bill.amount)}` : ''}
+                          {i.bill.tds_outcome === 'DEDUCTED' ? ` · TDS ${formatINR(i.bill.tds_amount || 0)} deducted` : ''}</div>}
+                        {i.pending && <div className="text-2xs text-amber-300">Waiting in Pending</div>}
                         {i.kind === 'tds' && <div className="text-2xs text-text-muted">Usual due date. Confirm with your CA.</div>}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-block px-2 py-0.5 rounded-full border text-xs font-bold ${STATUS[i.status].cls}`}>{STATUS[i.status].text(i)}</span>
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-bold">{formatINR(i.amount)}</td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        {i.kind === 'bill' && !i.pending && hasPermission('pay_bill') && (
-                          <button type="button" onClick={() => payNow(i)} className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">Pay now</button>
+                        {i.kind === 'bill' && i.bill && (
+                          <span className="inline-flex items-center gap-1.5">
+                            {!i.pending && hasPermission('pay_bill') && (
+                              <button type="button" onClick={() => payNow(i)} title="Pay this bill now"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold"><IndianRupee className="w-3 h-3" /> Pay now</button>
+                            )}
+                            {i.pending && <Link to="/pending" className="text-2xs text-amber-300 underline whitespace-nowrap">Edit in Pending</Link>}
+                            <BillAttachments company={company} billRef={i.bill.ref} vendor={i.bill.vendor} allowAdd={hasPermission('add_bill')} />
+                            {hasPermission('add_bill') && !i.pending && (
+                              <>
+                                <button type="button" onClick={() => setEditBill(i.bill!)} aria-label={`Edit bill ${i.ref}`} title="Edit this bill"
+                                  className="p-1.5 rounded text-text-muted hover:text-primary hover:bg-surface-raised"><Edit2 className="w-3.5 h-3.5" /></button>
+                                <button type="button" onClick={() => setDeleteBill(i.bill!)} aria-label={`Delete bill ${i.ref}`} title="Delete this bill"
+                                  className="p-1.5 rounded text-text-muted hover:text-error hover:bg-surface-raised"><Trash2 className="w-3.5 h-3.5" /></button>
+                              </>
+                            )}
+                          </span>
                         )}
                         {i.kind === 'tds' && (
                           <button type="button" disabled={tick.isPending} onClick={() => tick.mutate({ month: i.ref, paid: !i.paid })}
@@ -156,8 +212,8 @@ export const ToPayPage: React.FC = () => {
                       </td>
                     </tr>
                   ))}
-                  {d.items.length === 0 && (
-                    <tr><td colSpan={6} className="p-6 text-center text-text-muted">{due || kind !== 'all' ? 'Nothing here.' : 'Nothing to pay.'}</td></tr>
+                  {rows.length === 0 && (
+                    <tr><td colSpan={6} className="p-6 text-center text-text-muted">{find ? `Nothing matches "${find}".` : due || kind !== 'all' ? 'Nothing here.' : 'Nothing to pay.'}</td></tr>
                   )}
                 </tbody>
                 {d.items.length > 0 && (
@@ -170,6 +226,7 @@ export const ToPayPage: React.FC = () => {
                 )}
               </table>
             </div>
+            <Pager total={rows.length} page={view.page} size={size} onPage={setPage} onSize={setSize} noun="items" />
           </section>
           <p className="text-xs text-text-muted">
             Not included yet: GST payable, salary, rent and bank balance. Those are not read from Tally. TDS counts only what TallyFlow recorded; tick a month once the challan is paid.

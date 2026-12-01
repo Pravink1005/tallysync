@@ -113,7 +113,7 @@ describe('TdsPanel', () => {
     expect(last()).toEqual({ ready: false, choice: null, decision: null });
 
     await choose('7');
-    expect(await screen.findByText('Contractors, security, housekeeping')).toBeTruthy();
+    expect(await screen.findByTitle(/Contractors, security, housekeeping/)).toBeTruthy();   // the nature of payment is in the tooltip of the box
     expect(screen.getByText('2%')).toBeTruthy();
     expect(screen.getByText(/more than Rs\. 30,000 OR the total/)).toBeTruthy();
     expect(screen.getByText(/20% if the supplier has no PAN/)).toBeTruthy();

@@ -46,7 +46,7 @@ export const AppLayout: React.FC = () => {
       <PendingBanner />
 
       {/* Main Content Area */}
-      <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto">
+      <main className="flex-1 p-4 md:p-5 max-w-[1800px] w-full mx-auto">
         <Outlet />
       </main>
 

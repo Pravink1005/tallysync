@@ -37,8 +37,8 @@ const input = 'w-full bg-background border border-border text-text text-sm round
 const lbl = 'block text-xs font-semibold text-text-muted mb-1.5';
 
 const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
-  <section className="bg-surface border border-border rounded-xl p-5">
-    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-4">
+  <section className="bg-surface border border-border rounded-xl p-4">
+    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-3">
       <span className={`w-6 h-6 rounded-full grid place-items-center text-xs ${done ? 'bg-emerald-500 text-white' : 'bg-primary/15 text-primary'}`}>
         {done ? '✓' : n}
       </span>
@@ -201,7 +201,7 @@ export const ReceivePaymentPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-6xl">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-text flex items-center gap-2"><HandCoins className="w-6 h-6 text-emerald-400" /> Receive Payment</h2>
@@ -236,8 +236,8 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-5 lg:grid-cols-[1fr_340px]" onSubmit={submit} noValidate>
-        <div className="space-y-5">
+      <form className="grid gap-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] lg:grid-cols-[1fr_340px] items-start" onSubmit={submit} noValidate>
+        <div className="space-y-3">
           {/* 1. Customer */}
           <Step n={1} title="Who paid?" done={!!known}>
             {known && !listOpen ? (
@@ -308,7 +308,7 @@ export const ReceivePaymentPage: React.FC = () => {
             ) : loadingOpen && !allOpen ? (
               <p className="text-sm text-text-muted">Reading invoices from Tally...</p>
             ) : (
-              <div className="space-y-2" role="radiogroup" aria-label="Invoice">
+              <div className="space-y-2 max-h-[38vh] overflow-y-auto pr-1" role="radiogroup" aria-label="Invoice">
                 {invoices.map((i) => (
                   <label key={i.ref} className={`flex items-center gap-3 rounded-lg border px-4 py-3 cursor-pointer transition ${
                     invoiceRef === i.ref ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-border hover:bg-surface-raised'}`}>
@@ -346,6 +346,8 @@ export const ReceivePaymentPage: React.FC = () => {
             )}
           </Step>
 
+        </div>
+        <div className="space-y-3">
           {/* 3. Payment */}
           <Step n={3} title="How much and how?">
             <div className="grid gap-4 sm:grid-cols-2">

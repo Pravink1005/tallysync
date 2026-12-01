@@ -5,6 +5,7 @@ import { BarChart3, FileSpreadsheet, FileText } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
+import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 import type { MastersData } from '../types';
 
 interface PayLine { vch_no: string; date: string; amount: number; ref: string; mode: string; type?: string; is_note?: boolean }
@@ -117,6 +118,37 @@ export const ReportsPage: React.FC = () => {
   const r = report.data;
   const t = r?.totals;
 
+  // Long lists: search, sort by a column, and pages (the totals above are always for everything)
+  const [supQ, setSupQ] = useState('');
+  const [supPage, setSupPage] = useState(1);
+  const [supSize, setSupSize] = useState(25);
+  const [supSort, setSupSort] = useState<{ key: keyof SupplierRow; dir: 1 | -1 }>({ key: 'vendor', dir: 1 });
+  const [billQ, setBillQ] = useState('');
+  const [billPage, setBillPage] = useState(1);
+  const [billSize, setBillSize] = useState(25);
+  const [billSort, setBillSort] = useState<{ key: keyof BillRow; dir: 1 | -1 } | null>(null);
+  useEffect(() => { setSupPage(1); setBillPage(1); }, [r, vendor, supQ, billQ, supSize, billSize]);
+  const cmp = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a ?? '').localeCompare(String(b ?? ''), undefined, { sensitivity: 'base' }));
+  const suppliers = useMemo(() => {
+    const q = supQ.trim().toLowerCase();
+    return (r?.suppliers || []).filter((x) => x.bills_count > 0 && (!q || x.vendor.toLowerCase().includes(q)))
+      .sort((a, b) => cmp(a[supSort.key], b[supSort.key]) * supSort.dir);
+  }, [r, supQ, supSort]);
+  const bills = useMemo(() => {
+    const q = billQ.trim().toLowerCase();
+    const rows = (r?.bills || []).filter((b) => !q || `${b.vendor} ${b.bill_ref} ${b.vch_no} ${b.item || ''}`.toLowerCase().includes(q));
+    return billSort ? [...rows].sort((a, b) => cmp(a[billSort.key], b[billSort.key]) * billSort.dir) : rows;
+  }, [r, billQ, billSort]);
+  const supView = pageOf(suppliers, supPage, supSize);
+  const billView = pageOf(bills, billPage, billSize);
+  const SortTh = <K extends string>({ label, k, sort, set, right }: { label: string; k: K; sort: { key: K; dir: 1 | -1 } | null; set: (s: { key: K; dir: 1 | -1 }) => void; right?: boolean }) => (
+    <th className={`p-2.5 ${right ? 'text-right' : 'text-left'}`} aria-sort={sort?.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => set({ key: k, dir: sort?.key === k && sort.dir === 1 ? -1 : 1 })} className="font-bold hover:text-text">
+        {label}{sort?.key === k ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+      </button>
+    </th>
+  );
+
   return (
     <div className="space-y-4">
       <div>
@@ -200,15 +232,24 @@ export const ReportsPage: React.FC = () => {
           {/* By supplier (all suppliers) */}
           {!vendor && r.suppliers.length > 0 && (
             <section className="bg-surface border border-border rounded-xl overflow-hidden">
-              <h3 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">By supplier</h3>
+              <div className="px-4 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-text">By supplier ({suppliers.length}{supQ ? ` of ${r.suppliers.filter((x) => x.bills_count > 0).length}` : ''})</h3>
+                <ListSearch value={supQ} onChange={setSupQ} placeholder="Search supplier..." label="Search suppliers" />
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="bg-surface-raised text-text-muted">
-                    <tr><th className="text-left p-2.5">Supplier</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Bill amount</th>
-                      <th className="text-right p-2.5">Paid</th><th className="text-right p-2.5">Still to pay</th><th className="text-right p-2.5">Late</th></tr>
+                    <tr>
+                      <SortTh label="Supplier" k="vendor" sort={supSort} set={setSupSort} />
+                      <SortTh label="Bills" k="bills_count" sort={supSort} set={setSupSort} right />
+                      <SortTh label="Bill amount" k="bills_amount" sort={supSort} set={setSupSort} right />
+                      <SortTh label="Paid" k="paid_on_bills" sort={supSort} set={setSupSort} right />
+                      <SortTh label="Still to pay" k="balance_on_bills" sort={supSort} set={setSupSort} right />
+                      <SortTh label="Late" k="late_amount" sort={supSort} set={setSupSort} right />
+                    </tr>
                   </thead>
                   <tbody>
-                    {r.suppliers.filter((s) => s.bills_count > 0).map((s) => (
+                    {supView.rows.map((s) => (
                       <tr key={s.vendor} onClick={() => setVendor(s.vendor)} title="Show this supplier's bills"
                         className="border-t border-border hover:bg-surface-raised cursor-pointer">
                         <td className="p-2.5 font-bold text-primary">{s.vendor}</td>
@@ -219,31 +260,36 @@ export const ReportsPage: React.FC = () => {
                         <td className="p-2.5 text-right">{s.late_amount > 0.01 ? <Money v={s.late_amount} className="text-rose-400" /> : '-'}</td>
                       </tr>
                     ))}
+                    {suppliers.length === 0 && <tr><td colSpan={6} className="p-5 text-center text-text-muted">No supplier matches "{supQ}".</td></tr>}
                   </tbody>
                 </table>
               </div>
+              <Pager total={suppliers.length} page={supView.page} size={supSize} onPage={setSupPage} onSize={setSupSize} noun="suppliers" />
             </section>
           )}
 
           {/* Bills */}
           <section className="bg-surface border border-border rounded-xl overflow-hidden">
-            <h3 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border flex items-center justify-between">
-              <span>Bills{vendor ? ` - ${vendor}` : ''} ({r.bills.length})</span>
-              {vendor && <button type="button" onClick={() => setVendor('')} className="text-xs text-primary font-bold">All suppliers</button>}
-            </h3>
+            <div className="px-4 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text">Bills{vendor ? ` - ${vendor}` : ''} ({bills.length}{billQ ? ` of ${r.bills.length}` : ''})</h3>
+              <div className="flex items-center gap-3">
+                {vendor && <button type="button" onClick={() => setVendor('')} className="text-xs text-primary font-bold">All suppliers</button>}
+                <ListSearch value={billQ} onChange={setBillQ} placeholder="Search supplier, bill no or item..." label="Search bills" />
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-surface-raised text-text-muted">
                   <tr>
-                    <th className="text-left p-2.5">Bill date</th>
-                    {!vendor && <th className="text-left p-2.5">Supplier</th>}
-                    <th className="text-left p-2.5">Bill no</th>
-                    <th className="text-right p-2.5">Amount</th><th className="text-right p-2.5">Paid</th><th className="text-right p-2.5">Still to pay</th>
+                    <SortTh label="Bill date" k="date" sort={billSort} set={setBillSort} />
+                    {!vendor && <SortTh label="Supplier" k="vendor" sort={billSort} set={setBillSort} />}
+                    <SortTh label="Bill no" k="bill_ref" sort={billSort} set={setBillSort} />
+                    <SortTh label="Amount" k="amount" sort={billSort} set={setBillSort} right /><SortTh label="Paid" k="paid" sort={billSort} set={setBillSort} right /><SortTh label="Still to pay" k="balance" sort={billSort} set={setBillSort} right />
                     <th className="text-left p-2.5">Status</th><th className="text-left p-2.5">How it was paid</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {r.bills.map((b) => (
+                  {billView.rows.map((b) => (
                     <tr key={`${b.vendor}|${b.vch_no}|${b.bill_ref}`} className="border-t border-border align-top">
                       <td className="p-2.5 font-mono whitespace-nowrap">{dmy(b.date)}</td>
                       {!vendor && <td className="p-2.5">{b.vendor}</td>}
@@ -271,12 +317,13 @@ export const ReportsPage: React.FC = () => {
                       </td>
                     </tr>
                   ))}
-                  {r.bills.length === 0 && (
-                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">No bills between these dates.</td></tr>
+                  {bills.length === 0 && (
+                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{billQ ? `No bill matches "${billQ}".` : 'No bills between these dates.'}</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
+            <Pager total={bills.length} page={billView.page} size={billSize} onPage={setBillPage} onSize={setBillSize} noun="bills" />
           </section>
 
           {r.advances.length > 0 && (

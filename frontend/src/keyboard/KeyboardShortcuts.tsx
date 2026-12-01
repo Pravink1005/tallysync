@@ -8,7 +8,7 @@ import { NAV_SHORTCUTS, OTHER_SHORTCUTS, focusFirstField, submitActiveForm } fro
 const PERMISSION_FOR: Record<string, Permission | null> = {
   '/add-bill': 'add_bill',
   '/pay-bill': 'pay_bill',
-  '/unpaid-bills': 'unpaid_bills',
+  '/to-pay': 'unpaid_bills',
   '/suppliers': 'all_suppliers',
   '/audit-logs': null, // admin only
   '/pending': 'pending',

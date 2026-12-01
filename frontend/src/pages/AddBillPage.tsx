@@ -204,7 +204,7 @@ export const AddBillPage: React.FC = () => {
   const [ref, setRef] = useState('');
   const [item, setItem] = useState('');
   const [group, setGroup] = useState('Fixed Assets');
-  const [amount, setAmount] = useState('');
+  const [amountTyped, setAmount] = useState('');   // what was typed: the bill total, or the amount before GST when GST is extra
   const [date, setDate] = useState(todayStr);
   const [creditDays, setCreditDays] = useState('');
   // TDS (only when an administrator switched it on for the company)
@@ -216,7 +216,14 @@ export const AddBillPage: React.FC = () => {
   const [supplierPan, setSupplierPan] = useState('');
   const [panTick, setPanTick] = useState(0);
   const gstPct = gstRate === 'custom' ? parseFloat(gstCustom) || 0 : parseFloat(gstRate) || 0;
-  const gst = gstPct > 0 && parseFloat(amount) > 0 ? String(Math.round((parseFloat(amount) * gstPct / (100 + gstPct)) * 100) / 100) : '';
+  // GST included: the typed amount is the bill total and holds the GST. GST extra: the typed amount is before GST and the GST is added on top.
+  const [gstExtra, setGstExtra] = useState(false);
+  const money2 = (n: number) => Math.round(n * 100) / 100;
+  const typedNum = parseFloat(amountTyped) || 0;
+  const extraOn = gstExtra && gstPct > 0 && typedNum > 0;
+  const amount = extraOn ? String(money2(typedNum * (1 + gstPct / 100))) : amountTyped;   // the bill total that is posted
+  const gst = gstPct > 0 && typedNum > 0
+    ? String(extraOn ? money2(parseFloat(amount) - typedNum) : money2((typedNum * gstPct) / (100 + gstPct))) : '';
   const [tdsState, setTdsState] = useState<TdsPanelState>({ ready: false, choice: null, decision: null });
   const [tdsPanelKey, setTdsPanelKey] = useState(0);
 
@@ -505,76 +512,45 @@ export const AddBillPage: React.FC = () => {
   const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
   return (
-    <div className="w-full space-y-6">
-      {/* Page Title & Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">
+    <div className="w-full space-y-3">
+      {/* Page Title, company and status: one row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
         <div>
-          <h2 className="text-lg font-bold text-text flex items-center gap-2">
+          <h2 className="text-base font-bold text-text flex items-center gap-2">
             <FilePlus2 className="w-5 h-5 text-primary" />
             <span>Add a Bill</span>
           </h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            Enter a supplier bill or expense. It is posted straight into Tally Prime.
-          </p>
+          <p className="text-2xs text-text-muted">Enter a supplier bill or expense. It is posted straight into Tally Prime.</p>
         </div>
-
-        <TallyStatusBadge />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-text-muted">
+            <Building2 className="w-4 h-4 text-primary" /> Company *
+            <select value={selectedCompany} onChange={(e) => setSelectedCompany(e.target.value)} aria-label="Company"
+              className="bg-background border border-border text-text font-bold text-xs rounded-md px-2.5 py-1.5 normal-case tracking-normal focus:outline-none focus:border-primary cursor-pointer">
+              {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
+              {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => setIsCreateCompanyOpen(true)} title="Create a new company in Tally Prime"
+            className="flex items-center gap-1 px-2.5 py-1.5 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg transition">
+            <Plus className="w-3 h-3" /><span>New Company</span>
+          </button>
+          <TallyStatusBadge />
+        </div>
       </div>
 
       <OfflineNotice asOf={masters?.as_of} what="Bills" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
-        {/* Left Column (7/12): Bill Entry Form */}
-        <div className="xl:col-span-7 space-y-5">
-          {/* Target Company Selector Bar */}
-          <div className="bg-surface border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
-                <Building2 className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-2xs font-bold uppercase tracking-wider text-text-muted">
-                  Company *
-                </div>
-                <div className="flex items-center gap-2 mt-1">
-                  <select
-                    value={selectedCompany}
-                    onChange={(e) => setSelectedCompany(e.target.value)}
-                    className="bg-background border border-border text-text font-bold text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                  >
-                    {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
-                    {companies.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30">
-                    Active
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsCreateCompanyOpen(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg shadow-2xs transition-all cursor-pointer ml-1"
-                    title="Create a new company in Tally Prime"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>New Company</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="text-2xs text-text-muted sm:text-right">
-              Posting bill to <strong className="text-text">{selectedCompany}</strong>.
-            </div>
-          </div>
-
+      <div className={`grid grid-cols-1 gap-4 w-full ${tdsOn ? 'xl:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]' : 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
+        {/* Left column: the bill */}
+        <div className="space-y-3">
           {/* Form Card */}
-          <div className="bg-surface border border-border rounded-xl shadow-xs p-5">
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-4">
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               {/* Supplier / Vendor Name */}
-              <div>
+              <div className="sm:col-span-6">
                 <SimpleAutocomplete
                   label="Supplier / Vendor Name"
                   value={vendor}
@@ -592,9 +568,9 @@ export const AddBillPage: React.FC = () => {
               </div>
 
               {/* Row: Invoice Ref & Bill Date */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="contents">
                 {/* Bill / Invoice Number (MANDATORY) */}
-                <div>
+                <div className="sm:col-span-3">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                     Bill / Invoice Number <span className="text-error">*</span>
                   </label>
@@ -619,15 +595,11 @@ export const AddBillPage: React.FC = () => {
                     <span className="text-2xs text-error font-semibold mt-1 block">
                       Invoice number is required.
                     </span>
-                  ) : (
-                    <span className="text-2xs text-text-muted mt-1 block">
-                      Supplier invoice number for tracking.
-                    </span>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Bill Date with Calendar Picker on Click */}
-                <div>
+                <div className="sm:col-span-3">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                     Bill Date <span className="text-error">*</span>
                   </label>
@@ -659,14 +631,13 @@ export const AddBillPage: React.FC = () => {
                       title="Click anywhere to open calendar"
                     />
                   </div>
-                  <span className="text-2xs text-text-muted mt-1 block">
-                    Click to choose invoice date.
-                  </span>
                 </div>
               </div>
 
+              </div>
+
               {/* Row: Product / Item & Tally Group */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Product / Item */}
                 <div>
                   <SimpleAutocomplete
@@ -715,18 +686,18 @@ export const AddBillPage: React.FC = () => {
                   step="0.01"
                   min="0.01"
                   required
-                  value={amount}
+                  value={amountTyped}
                   onChange={(e) => setAmount(e.target.value)}
                   onBlur={() => setTouched((p) => ({ ...p, amount: true }))}
                   placeholder="0.00"
                   className={`w-full bg-background border text-text text-xs font-mono font-bold rounded py-2.5 px-3 focus:outline-none transition-colors ${
-                    touched.amount && (!amount || parseFloat(amount) <= 0)
+                    touched.amount && (!amountTyped || parseFloat(amountTyped) <= 0)
                       ? 'border-error focus:border-error'
                       : 'border-border focus:border-primary'
                   }`}
                 />
                 <span className="text-2xs text-text-muted mt-1 block">
-                  Total amount on the bill.
+                  {tdsOn && gstExtra && gstPct > 0 ? 'Amount before GST (the GST is added on top).' : 'Total amount on the bill.'}
                 </span>
               </div>
               <div>
@@ -753,8 +724,38 @@ export const AddBillPage: React.FC = () => {
               </div>
               </div>
 
-              {tdsOn && (
-                <div className="space-y-2.5">
+              {/* Bill image / PDF (optional) */}
+              <AttachmentPicker
+                label="Bill image or PDF"
+                hint="JPG, PNG or PDF, up to 10 MB each. Drag files here."
+                files={billFiles}
+                onChange={setBillFiles}
+                disabled={createBillMutation.isPending}
+              />
+
+              {/* Submit CTA */}
+              <div className="pt-3 border-t border-border flex justify-end">
+                <button
+                  type="submit"
+                  disabled={createBillMutation.isPending}
+                  className="w-full sm:w-auto bg-primary hover:bg-primary-hover text-white font-bold text-xs px-7 py-3 rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  <span>
+                    {createBillMutation.isPending
+                      ? `Posting to ${selectedCompany}...`
+                      : `Save Bill to ${selectedCompany} in Tally Prime`}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        {/* Middle column: GST and TDS (only for companies that use TDS) */}
+        {tdsOn && (
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-3 space-y-2 self-start" data-testid="gst-tds-column">
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {newSupplier && (
                     <div>
@@ -776,7 +777,7 @@ export const AddBillPage: React.FC = () => {
                   )}
                   <div>
                     <label htmlFor="bill-gst" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-                      GST in the amount (%)
+                      GST (%)
                     </label>
                     <div className="flex gap-2">
                       <select
@@ -794,9 +795,19 @@ export const AddBillPage: React.FC = () => {
                           onChange={(e) => setGstCustom(e.target.value)} placeholder="%"
                           className="w-20 bg-background border border-border text-text text-xs font-mono font-bold rounded py-2.5 px-2 focus:outline-none focus:border-primary" />
                       )}
+                    {gstPct > 0 && (
+                      <div className="flex rounded-lg border border-border overflow-hidden text-2xs font-bold whitespace-nowrap" role="radiogroup" aria-label="GST is">
+                        {([[false, 'Included', 'GST is included'], [true, 'Extra', 'GST is extra']] as [boolean, string, string][]).map(([v, text, full]) => (
+                          <button key={text} type="button" role="radio" aria-label={full} title={full} aria-checked={gstExtra === v} onClick={() => setGstExtra(v)}
+                            className={`flex-1 px-2 py-1.5 ${gstExtra === v ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}>{text}</button>
+                        ))}
+                      </div>
+                    )}
                     </div>
-                    <span className="text-2xs text-text-muted mt-1 block">
-                      {gst ? `GST ₹${gst}; TDS is worked out on ₹${(Math.round((parseFloat(amount) - parseFloat(gst)) * 100) / 100).toFixed(2)}.` : 'Pick the rate if the bill shows GST separately. TDS is then worked out before GST.'}
+                    <span className="text-2xs text-text-muted mt-1 block" data-testid="gst-help">
+                      {!gst ? 'Pick the rate if the bill shows GST. TDS is worked out before GST.'
+                        : extraOn ? `GST ₹${gst} on top: bill total ₹${parseFloat(amount).toFixed(2)}; TDS on ₹${typedNum.toFixed(2)}.`
+                          : `GST ₹${gst} inside the amount; TDS on ₹${money2(parseFloat(amount) - parseFloat(gst)).toFixed(2)}.`}
                     </span>
                   </div>
                   </div>
@@ -812,41 +823,13 @@ export const AddBillPage: React.FC = () => {
                     deductedThisYear={supplierDefault.data?.deducted_this_year ?? 0}
                     onChange={setTdsState}
                   />
-                </div>
-              )}
-
-              {/* Bill image / PDF (optional) */}
-              <AttachmentPicker
-                label="Bill image or PDF"
-                hint="JPG, PNG or PDF, up to 10 MB each. Drag files here."
-                files={billFiles}
-                onChange={setBillFiles}
-                disabled={createBillMutation.isPending}
-              />
-
-              {/* Submit CTA */}
-              <div className="pt-4 border-t border-border flex justify-end">
-                <button
-                  type="submit"
-                  disabled={createBillMutation.isPending}
-                  className="w-full sm:w-auto bg-primary hover:bg-primary-hover text-white font-bold text-xs px-7 py-3 rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                >
-                  <FilePlus2 className="w-4 h-4" />
-                  <span>
-                    {createBillMutation.isPending
-                      ? `Posting to ${selectedCompany}...`
-                      : `Save Bill to ${selectedCompany} in Tally Prime`}
-                  </span>
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
+        )}
 
         {/* Right Column (5/12): Live Digital Voucher Preview & Recent Activity */}
-        <div className="xl:col-span-5 space-y-5">
+        <div className="space-y-3">
           {/* Live Digital Voucher Preview Card */}
-          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-4">
+          <div className="bg-surface border border-border rounded-xl p-4 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary" />
@@ -860,7 +843,7 @@ export const AddBillPage: React.FC = () => {
             </div>
 
             {/* Voucher Body */}
-            <div className="bg-surface-raised rounded-lg p-4 border border-border space-y-3">
+            <div className="bg-surface-raised rounded-lg p-3 border border-border space-y-2">
               <div className="flex justify-between items-center text-xs">
                 <span className="text-text-muted">Company:</span>
                 <span className="font-bold text-text">{selectedCompany}</span>
@@ -919,7 +902,7 @@ export const AddBillPage: React.FC = () => {
                 <dl className="border-t border-border pt-3 space-y-1.5 text-xs" data-testid="preview-working">
                   <div className="flex justify-between gap-3"><dt className="text-text-muted">Bill amount</dt><dd className="font-mono">{inr(parsedAmount)}</dd></div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-text-muted">GST included{gstPct > 0 ? ` (${gstPct}%)` : ''}</dt>
+                    <dt className="text-text-muted">GST{gstPct > 0 ? ` (${gstPct}%)` : ''}{extraOn ? ' added on top' : ' included'}</dt>
                     <dd className="font-mono">{gstAmt > 0 ? inr(gstAmt) : 'None'}</dd>
                   </div>
                   <div className="flex justify-between gap-3"><dt className="text-text-muted">Amount before GST</dt><dd className="font-mono">{inr(parsedAmount - gstAmt)}</dd></div>
@@ -949,7 +932,7 @@ export const AddBillPage: React.FC = () => {
           </div>
 
           {/* Recent Bills in Company */}
-          <div className="bg-surface border border-border rounded-xl p-5 shadow-xs space-y-3">
+          <div className="bg-surface border border-border rounded-xl p-4 shadow-xs space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-border">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
                 <Clock className="w-4 h-4 text-text-muted" />
@@ -962,7 +945,7 @@ export const AddBillPage: React.FC = () => {
 
             <div className="space-y-2">
               {recentBillsData?.items && recentBillsData.items.length > 0 ? (
-                recentBillsData.items.slice(0, 4).map((b) => (
+                recentBillsData.items.slice(0, 3).map((b) => (
                   <div
                     key={`${b.vendor}-${b.ref}`}
                     className="p-2.5 bg-surface-raised rounded-lg border border-border flex items-center justify-between text-xs"

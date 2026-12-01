@@ -71,6 +71,14 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.4
+* **Unpaid Bills is now What to Pay.** One screen for what the company has to pay: every open supplier bill (Pay now, attachments, **Edit** and **Delete**, as before) plus the TDS not yet paid to the government. It has a search box, sorting, pages of 25 / 50 / 100 and Excel. The old *Unpaid Bills* link and **Alt+3** open it. People who only had the *Unpaid Bills* permission see the supplier bills (never the TDS rows).
+* **TDS and Supplier PAN are one menu item,** **TDS**, with two tabs: *Register and report* and *Supplier PAN*. **Lists ▾** is now What to Pay · Supplier Statements · TDS.
+* **GST included / extra.** On Add Bill, next to the GST rate: *Included* (the amount you type already holds the GST) or *Extra* (the GST is added on top: ₹12,000 at 5% gives a ₹12,600 bill). The preview shows which.
+* **Everything on one screen.** Add Bill (with the TDS box), Pay Bill, Add Invoice and Receive Payment now fit a 1920 x 1080 screen without scrolling: wider page, three columns, company in the title row. The TDS answer keeps its "why, year total and notes" one click away.
+* **Bills & Payments report:** the *By supplier* and *Bills* lists have a search box, clickable column headers and pages of 25 / 50 / 100. The totals at the top always cover everything; the PDF and Excel follow the dropdown filters.
+* The frontend of v2.1.1 and v2.1.2 was out of date (the screens of v2.1.0 with the newer engine); v2.1.3 and v2.1.4 are built from the current screens.
+
 ### v2.1.3
 * **Edit and delete on the Customers side.** In **Customer Statements** and **Unpaid Invoices**:
   * **Delete a receipt:** the invoice it settled is open again.
@@ -99,7 +107,7 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 | :--- | :--- |
 | **F9** or **Alt + 1** | Add Bill (Purchase, as in Tally) |
 | **F5** or **Alt + 2** | Pay Bill (Payment, as in Tally) |
-| **Alt + 3 / 4 / 5 / 6 / 7** | Unpaid Bills / Supplier Statements / Audit Log / Pending (saved while Tally was offline) / Reports |
+| **Alt + 3 / 4 / 5 / 6 / 7** | What to Pay / Supplier Statements / Audit Log / Pending (saved while Tally was offline) / Reports |
 | **F8** | Add Invoice (Sales, as in Tally) |
 | **F6** or **Alt + 8** | Receive Payment (Receipt, as in Tally) |
 | **Alt + 9 / 0** | Unpaid Invoices / Customer Statements |
@@ -114,7 +122,7 @@ You can enter a whole bill or payment without the mouse. Press **Ctrl + /** in t
 
 The cursor is placed in the first field whenever you open a screen. The keys are also shown next to each tab and in the menus.
 
-**Top bar:** **Suppliers | Customers**, then that side's two daily screens (Add Bill · Pay Bill, or Add Invoice · Receive Payment), **Lists ▾** (Unpaid Bills / Invoices and Statements), **More ▾** (Reports, Audit Log) and **Pending** on the right (highlighted with a count when entries are waiting). The open page's name is shown on its menu.
+**Top bar:** **Suppliers | Customers**, then that side's two daily screens (Add Bill · Pay Bill, or Add Invoice · Receive Payment), **Lists ▾** (What to Pay · Supplier Statements · TDS, or Unpaid Invoices · Customer Statements), **More ▾** (Reports, Audit Log) and **Pending** on the right (highlighted with a count when entries are waiting). The open page's name is shown on its menu.
 
 ---
 
@@ -229,7 +237,7 @@ If Tally cannot be reached, TallyFlow shows the companies it last saw in that Ta
   * **Change bill number** (default) returns to the bill number field; nothing is posted.
   * **Post anyway** posts it (for the rare supplier who really reuses a number).
   * If Tally cannot be asked at that moment, the bill is posted normally (the check never blocks your work).
-* **Unpaid Bills (Alt+3):** every open bill. **Settle** opens Pay Bill for it; the pencil **edits** and the bin **deletes** the bill in Tally. Paid or part-paid bills cannot be edited or deleted. Bills entered directly in Tally show no entry time (TallyFlow does not invent one).
+* **What to Pay (Alt+3):** every open bill and the TDS still to be paid to the government. **Pay now** opens Pay Bill for a bill; the pencil **edits** and the bin **deletes** the bill in Tally. Paid or part-paid bills cannot be edited or deleted. Bills entered directly in Tally show no entry time (TallyFlow does not invent one).
 * **Pay Bill (F5):** pick the bill (or leave it empty for an advance), method (Cash / UPI / Cheque / NEFT-RTGS), bank and reference. Paying more than the bill is split automatically into *bill cleared + advance*.
 * **Supplier Statements (Alt+4):** every bill and payment of a supplier with running balance.
 * **Audit Log (Alt+5, admins):** every action, with **Download PDF** and **Export Excel**.
@@ -240,7 +248,7 @@ If Tally cannot be reached, TallyFlow shows the companies it last saw in that Ta
 
 * **Add Bill:** *Bill image or PDF* (optional) under the amount. **Pay Bill:** *Payment proof* (optional), shown only for UPI, cheque and NEFT/RTGS (not for Cash).
 * **Files:** JPG, PNG or PDF, **up to 10 MB each**, up to 10 per entry. The real content is checked, so a renamed `.exe` is refused. Big phone photos are made smaller automatically; PDFs are kept exactly as uploaded.
-* **Viewing:** the 📎 icon (with the number of files) on **Unpaid Bills**, **Supplier Statements**, **Pending** and the **Audit Log** opens the file inside TallyFlow, with **Download**. From Unpaid Bills you can also **Add file** or **Replace** a file later.
+* **Viewing:** the 📎 icon (with the number of files) on **What to Pay**, **Supplier Statements**, **Pending** and the **Audit Log** opens the file inside TallyFlow, with **Download**. From What to Pay you can also **Add file** or **Replace** a file later.
 * **In Tally:** the voucher narration gets a reference such as `[Doc: TF-ATT-1A2B3C4D]`, so a voucher seen in Tally can be matched to its file.
 * **Proof it was not changed:** every file gets a SHA-256 fingerprint, shown under the file and written to the audit log (**File attached / replaced / viewed**).
 * **Never deleted:** a replaced file is kept as a previous version; when a bill is deleted, its files are kept and marked *bill deleted*.
@@ -313,7 +321,7 @@ Every bill and payment posted through TallyFlow gets its own folder named after 
 
 **Opening the folders:** **Settings ⚙️ → Data & folders → Where your data is saved → Voucher folders → Open** (administrators), or **Win + R ➔ `%APPDATA%\TallyFlow\vouchers` ➔ Enter**.
 * **Pay Bill:** each bill in the list (*#6489 · Vch 1 · Blue Star*), the *Unpaid bills* card and the *Matched Unpaid Bill* line.
-* **Unpaid Bills:** under the bill number. These numbers come straight from Tally, so they are always current.
+* **What to Pay:** under the bill number. These numbers come straight from Tally, so they are always current.
 
 **Special cases**
 | Situation | Folder |
@@ -417,7 +425,7 @@ TallyFlow talks to Tally Prime on your PC or office network, so **an internet ou
 **While Tally is offline**
 * Add Bill, Pay Bill, Add Invoice and Receive Payment show that Tally is offline; you can keep working.
 * Company, supplier and ledger lists come from the last time TallyFlow read them from this Tally, with the time shown (e.g. *as of 09:45 today*). TallyFlow saves these every time it reads them while Tally is online.
-* Press **Save** as usual. The bill, payment, invoice or receipt is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **Unpaid Bills** and in Pay Bill's bill list as **Not in Tally yet**; invoices appear in **Unpaid Invoices** and Receive Payment as **Waiting in Pending** (with their number already given), so you can pay or receive against them straight away.
+* Press **Save** as usual. The bill, payment, invoice or receipt is kept safely in TallyFlow and marked **Waiting for Tally**. Bills saved this way also appear in **What to Pay** and in Pay Bill's bill list as **Not in Tally yet**; invoices appear in **Unpaid Invoices** and Receive Payment as **Waiting in Pending** (with their number already given), so you can pay or receive against them straight away.
 * **Pending** at the right of the top bar (**Alt + 6**) shows a count of waiting entries. There you can **Edit** (bills and payments) or **Delete** an entry before it is posted. A waiting invoice or receipt is changed by deleting it and entering it again.
 
 **When Tally is back**
@@ -448,7 +456,7 @@ Users see the entries they saved; administrators see everyone's. The Pending tab
 | **Administrator** | `admin` | `Admin@2026Secure` | Everything, including users and the audit log |
 
 * The administrator **must change this password at first sign-in**; TallyFlow's screens stay locked until it is changed.
-* Administrators add users (**Users** in the header) and choose, per user, which companies and screens (Add Bill, Pay Bill, Unpaid Bills, Supplier Statements) they can use.
+* Administrators add users (**Users** in the header) and choose, per user, which companies and screens (Add Bill, Pay Bill, Unpaid Bills (now What to Pay), Supplier Statements) they can use.
 * After 5 wrong passwords an account is locked for 15 minutes.
 * Each install signs its sign-in tokens with its own random key (`.state\jwt_secret.key`, created automatically). A token from one PC is not accepted by another.
 

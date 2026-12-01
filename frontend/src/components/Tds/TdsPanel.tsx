@@ -183,9 +183,9 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
   const pickMode = (m: TdsChoicePayload['mode']) => setMode(m);
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-3 space-y-2 shadow-xs" aria-label="TDS">
+    <section className="rounded-xl border border-border bg-surface p-3 space-y-2" aria-label="TDS">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-text flex items-center gap-2"><BadgePercent className="w-4 h-4 text-primary" /> Deduct TDS on this bill?</h3>
+        <h3 className="text-sm font-bold text-text flex items-center gap-2"><BadgePercent className="w-4 h-4 text-primary" /> Deduct TDS?</h3>
         <div className="flex rounded-lg border border-border overflow-hidden text-xs font-bold" role="radiogroup" aria-label="Deduct TDS">
           {([['yes', 'Yes'], ['no', 'No']] as ['yes' | 'no', string][]).map(([k, text]) => (
             <button key={k} type="button" role="radio" aria-checked={want === k} onClick={() => { picked.current = true; setWant(k); }}
@@ -219,16 +219,17 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
       )}
 
       {want === 'yes' && mode === 'DEDUCT' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-[11rem_1fr] gap-2">
           <label>
             <span className={label}>Schedule</span>
             <select aria-label="TDS schedule" className={input} value={schedule} onChange={(e) => { setSchedule(e.target.value); setSectionId(null); }}>
               {deductSchedules.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </label>
-          <label className="md:col-span-2">
+          <label>
             <span className={label}>Category</span>
-            <input aria-label="Search TDS categories" className={`${input} mb-1`} placeholder="Search: contractor, rent, professional..." value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="grid grid-cols-[9rem_1fr] gap-1.5">
+            <input aria-label="Search TDS categories" className={input} placeholder="Search: contractor, rent, professional..." value={q} onChange={(e) => setQ(e.target.value)} />
             <select aria-label="TDS category" className={input} value={sectionId ?? ''} onChange={(e) => setSectionId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">Choose the category of payment...</option>
               {inSchedule.some((s) => s.show_common) && (
@@ -240,6 +241,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
                 {inSchedule.filter((s) => !s.show_common).map((s) => <option key={s.id} value={s.id}>{s.category} - {s.serial}</option>)}
               </optgroup>
             </select>
+            </div>
           </label>
         </div>
       )}
@@ -262,9 +264,8 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
       )}
 
       {want === 'yes' && section && mode !== 'NOT_APPLICABLE' && (
-        <div className="rounded-md bg-surface-raised border border-border p-3 text-xs space-y-1.5">
+        <div className="rounded-md bg-surface-raised border border-border p-2 text-xs space-y-0.5" title={[section?.nature, section?.notes].filter(Boolean).join(" - ")}>
           <div className="font-bold text-text">{section.label}</div>
-          {section.nature && <div className="text-text-muted">{section.nature}</div>}
           {mode === 'DEDUCT' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
               <div><span className="text-text-muted">Rate: </span><b className="text-text">{section.rate_type === 'IN_FORCE' ? `Rates in force${section.rate != null ? ` (${section.rate}% suggested)` : ''}` : `${section.rate}%`}</b>
@@ -272,7 +273,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
               <div><span className="text-text-muted">Limit: </span><span className="text-text">{section.threshold_text}</span></div>
             </div>
           )}
-          {mode === 'DEDUCT' && section.notes && <div className="text-text-muted flex items-start gap-1.5"><Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />{section.notes}</div>}
+          {mode === 'DEDUCT' && section.notes && <div className="text-2xs text-text-muted flex items-start gap-1.5 line-clamp-1"><Info className="w-3 h-3 shrink-0 mt-0.5" />{section.notes}</div>}
         </div>
       )}
 
@@ -304,7 +305,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         </div>
       )}
       {decision && (
-        <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs space-y-2" data-testid="tds-result">
+        <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-2xs space-y-1.5" data-testid="tds-result">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-text flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-primary" />{OUTCOME_TEXT[decision.outcome]}</span>
             <span className="text-text-muted">PAN: <b className="font-mono text-text">{decision.pan || 'none'}</b>{decision.pan_status !== 'valid' && <span className="text-amber-600 font-bold"> ({decision.pan_status})</span>}</span>
@@ -315,7 +316,14 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
             <div><div className={label}>TDS</div><div className="font-mono font-bold text-primary" data-testid="tds-amount">{formatINR(decision.tds_amount)}</div></div>
             <div><div className={label}>Payable to supplier</div><div className="font-mono font-bold text-text" data-testid="tds-net">{formatINR(decision.net_payable)}</div></div>
           </div>
-          <div className="text-text-muted"><b className="text-text">Why: </b>{decision.reason}</div>
+          <details className="group" data-testid="tds-more">
+            <summary className="cursor-pointer select-none font-semibold text-text-muted hover:text-text">
+              Why, this PAN's year total and notes
+              {decision.warnings.length > 0 && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 font-bold">{decision.warnings.length} note{decision.warnings.length === 1 ? '' : 's'}</span>}
+              {decision.incomplete_check && <span className="ml-1.5 font-bold text-amber-600">Check incomplete</span>}
+            </summary>
+            <div className="mt-1.5 space-y-1.5">
+          <div className="text-text-muted leading-snug"><b className="text-text">Why: </b>{decision.reason}</div>
           {(decision.outcome === 'DEDUCTED' || decision.outcome === 'BELOW_THRESHOLD') && (
             <div className="text-text-muted" data-testid="tds-year">
               <b className="text-text">This PAN in {decision.tax_year}: </b>
@@ -329,12 +337,14 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
             </div>
           )}
           {decision.warnings.length > 0 && (
-            <ul className="space-y-1">
+            <ul className="space-y-0.5">
               {decision.warnings.map((w) => (
                 <li key={w} className="flex items-start gap-1.5 text-amber-700"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{w}</li>
               ))}
             </ul>
           )}
+            </div>
+          </details>
         </div>
       )}
     </section>

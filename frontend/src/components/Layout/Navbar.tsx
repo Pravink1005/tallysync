@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FilePlus2, IndianRupee, Clock, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users, FileText, ChevronDown, List, MoreHorizontal, BadgeCheck, BadgePercent, Landmark } from 'lucide-react';
+import { FilePlus2, IndianRupee, BookOpen, ShieldCheck, CloudUpload, BarChart3, HandCoins, Hourglass, Users, FileText, ChevronDown, List, MoreHorizontal, BadgePercent, Landmark } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
 import { Kbd } from '../../keyboard/KeyboardShortcuts';
@@ -9,7 +9,7 @@ import { useTdsSettings } from '../Tds/useTds';
 
 type Side = 'suppliers' | 'customers';
 const CUSTOMER_ROUTES = ['/add-invoice', '/receive-payment', '/unpaid-invoices', '/customers'];
-const SUPPLIER_ROUTES = ['/add-bill', '/pay-bill', '/unpaid-bills', '/suppliers', '/supplier-tax', '/tds', '/to-pay'];
+const SUPPLIER_ROUTES = ['/add-bill', '/pay-bill', '/to-pay', '/suppliers', '/tds'];
 const SIDE_KEY = 'tallyflow_side';
 
 interface Item { to: string; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }
@@ -73,12 +73,10 @@ export const Navbar: React.FC = () => {
   const supplierItems: Item[] = [
     { to: '/add-bill', label: 'Add Bill', icon: FilePlus2, visible: hasPermission('add_bill') },
     { to: '/pay-bill', label: 'Pay Bill', icon: IndianRupee, visible: hasPermission('pay_bill') },
-    { to: '/unpaid-bills', label: 'Unpaid Bills', icon: Clock, visible: hasPermission('unpaid_bills') },
-    { to: '/to-pay', label: 'What to Pay', icon: Landmark, visible: hasPermission('reports') },
+    { to: '/to-pay', label: 'What to Pay', icon: Landmark, visible: hasPermission('unpaid_bills') || hasPermission('reports') },
     { to: '/suppliers', label: 'Supplier Statements', icon: BookOpen, visible: hasPermission('all_suppliers') },
     // TDS is off until an administrator switches it on for the company (Settings > Rules > TDS); nobody sees these before that
-    { to: '/tds', label: 'TDS', icon: BadgePercent, visible: hasPermission('reports') && !!tds.data?.enabled },
-    { to: '/supplier-tax', label: 'Supplier PAN', icon: BadgeCheck, visible: hasPermission('all_suppliers') && !!tds.data?.enabled },
+    { to: '/tds', label: 'TDS', icon: BadgePercent, visible: (hasPermission('reports') || hasPermission('all_suppliers')) && !!tds.data?.enabled },
   ];
   const customerItems: Item[] = [
     { to: '/add-invoice', label: 'Add Invoice', icon: FileText, visible: hasPermission('add_invoice') },

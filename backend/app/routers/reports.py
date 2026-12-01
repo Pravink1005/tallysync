@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
-from backend.app.deps import require_admin, require_permission, verify_company_scope
+from backend.app.deps import get_current_active_user, require_admin, require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
 from pydantic import BaseModel
 
@@ -87,17 +87,34 @@ def bills_payments_report(
     return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+def _perms(user: User) -> set:
+    raw = (user.permissions or "").strip()
+    return {p.strip().lower() for p in raw.split(",") if p.strip()} | ({"reports", "unpaid_bills"} if raw == "ALL" or user.role == "admin" else set())
+
+
+def _can_see_to_pay(current_user: User = Depends(get_current_active_user)) -> User:
+    """What to Pay replaces the Unpaid Bills screen: it is open to whoever had Unpaid Bills or Reports."""
+    if _perms(current_user) & {"reports", "unpaid_bills"}:
+        return current_user
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access Denied: Account lacks required permission 'unpaid_bills'")
+
+
 @router.get("/to-pay")
 def what_to_pay(
     company: str = Query(...),
     kind: str = Query("all", pattern="^(all|suppliers|government)$"),
     due: str = Query("", pattern="^(late|week)?$"),
     format: str = Query("json", pattern="^(json|xlsx)$"),
-    current_user: User = Depends(require_permission("reports")),
+    current_user: User = Depends(_can_see_to_pay),
     db: Session = Depends(get_db),
 ):
-    """Everything the company has to pay: supplier bills still open and TDS deducted but not yet paid to the government."""
+    """Everything the company has to pay: supplier bills still open and TDS deducted but not yet paid to the government.
+    Without the Reports permission only the supplier bills are shown (the TDS rows come from the TDS register)."""
     verify_company_scope(company, current_user)
+    if "reports" not in _perms(current_user):
+        if kind == "government":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access Denied: Account lacks required permission 'reports'")
+        kind = "suppliers"
     rep = to_pay.build(db, company, kind=kind, due=due)
     if format == "xlsx":
         return Response(to_pay.to_xlsx(rep), media_type=_MEDIA["xlsx"],

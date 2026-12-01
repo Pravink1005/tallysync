@@ -500,74 +500,43 @@ export const PayBillPage: React.FC = () => {
   }, [allBills, vendor, selectedBillRef]);
 
   return (
-    <div className="w-full space-y-6">
-      {/* Page Title & Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">
+    <div className="w-full space-y-3">
+      {/* Page Title, company and status: one row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
         <div>
-          <h2 className="text-lg font-bold text-text flex items-center gap-2">
+          <h2 className="text-base font-bold text-text flex items-center gap-2">
             <IndianRupee className="w-5 h-5 text-success" />
             <span>Pay a Bill</span>
           </h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime.
-          </p>
+          <p className="text-2xs text-text-muted">Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime.</p>
         </div>
-
-        <TallyStatusBadge />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-text-muted">
+            <Building2 className="w-4 h-4 text-primary" /> Company *
+            <select value={selectedCompany} aria-label="Company" onChange={(e) => { setSelectedCompany(e.target.value); setAutoDetectedCompany(null); }}
+              className="bg-background border border-border text-text font-bold text-xs rounded-md px-2.5 py-1.5 normal-case tracking-normal focus:outline-none focus:border-primary cursor-pointer">
+              {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
+              {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          {autoDetectedCompany && (
+            <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 flex items-center gap-1">
+              <Zap className="w-3 h-3 text-accent" /> Auto-Detected from Bill
+            </span>
+          )}
+          <TallyStatusBadge />
+        </div>
       </div>
 
       <OfflineNotice asOf={masters?.as_of} what="Payments" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
-        {/* Left Column (7/12): Payment Form */}
-        <div className="xl:col-span-7 space-y-5">
-          {/* Target Company Selector Bar with Auto-Detection Indicator */}
-          <div className="bg-surface border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
-                <Building2 className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-2xs font-bold uppercase tracking-wider text-text-muted">
-                  Company *
-                </div>
-                <div className="flex items-center gap-2 mt-1">
-                  <select
-                    value={selectedCompany}
-                    onChange={(e) => {
-                      setSelectedCompany(e.target.value);
-                      setAutoDetectedCompany(null);
-                    }}
-                    className="bg-background border border-border text-text font-bold text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                  >
-                    {companies.length === 0 && <option value="">No company open in Tally Prime</option>}
-                    {companies.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  {autoDetectedCompany ? (
-                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 flex items-center gap-1">
-                      <Zap className="w-3 h-3 text-accent" /> Auto-Detected from Bill
-                    </span>
-                  ) : (
-                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30">
-                      Active Books
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="text-2xs text-text-muted sm:text-right">
-              Posting payment to <strong className="text-text">{selectedCompany}</strong>.
-            </div>
-          </div>
-
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full">
+        {/* Left column: the payment */}
+        <div className="space-y-3">
           {/* Main Payment Form Card */}
-          <div className="bg-surface border border-border rounded-xl shadow-xs p-6">
-            <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-4">
+            <form onSubmit={handleSubmit} className="space-y-3">
               {/* Smart Bill Number Entry with Multi-Company Auto-Detection */}
               <div className="relative space-y-1" ref={billDropdownRef}>
                 <div className="flex items-center justify-between">
@@ -763,9 +732,6 @@ export const PayBillPage: React.FC = () => {
                     placeholder="Supplier name"
                     className="w-full bg-background border border-border text-text text-xs rounded py-2.5 px-3 focus:outline-none focus:border-primary transition-colors"
                   />
-                  <span className="text-2xs text-text-muted mt-1 block">
-                    The supplier you are paying.
-                  </span>
                 </div>
 
                 {/* Payment Date */}
@@ -801,9 +767,6 @@ export const PayBillPage: React.FC = () => {
                       title="Click anywhere to open calendar"
                     />
                   </div>
-                  <span className="text-2xs text-text-muted mt-1 block">
-                    Date of the payment.
-                  </span>
                 </div>
               </div>
 
@@ -975,9 +938,6 @@ export const PayBillPage: React.FC = () => {
                   placeholder="0.00"
                   className="w-full bg-background border border-border text-text text-base font-mono font-bold rounded py-2.5 px-3 focus:outline-none focus:border-primary transition-colors"
                 />
-                <span className="text-2xs text-text-muted mt-1 block">
-                  Amount to post into Tally Prime.
-                </span>
               </div>
 
               {/* Cash rules: single payment limit + the day's cash to this supplier */}
@@ -1046,7 +1006,7 @@ export const PayBillPage: React.FC = () => {
         </div>
 
         {/* Right Column (5/12): Live Voucher Preview & How this payment is applied */}
-        <div className="xl:col-span-5 space-y-3.5">
+        <div className="space-y-3 xl:max-h-[calc(100vh-235px)] xl:overflow-y-auto xl:pr-1">
           {/* Live Digital Voucher Preview Card */}
           <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between pb-2 border-b border-border">

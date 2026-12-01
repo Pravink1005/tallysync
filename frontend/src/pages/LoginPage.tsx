@@ -25,7 +25,7 @@ export const LoginPage: React.FC = () => {
       if (data.role === 'admin' || data.permissions.includes('add_bill')) {
         navigate('/add-bill');
       } else if (data.permissions.includes('unpaid_bills')) {
-        navigate('/unpaid-bills');
+        navigate('/to-pay');
       } else if (data.permissions.includes('pay_bill')) {
         navigate('/pay-bill');
       } else {
