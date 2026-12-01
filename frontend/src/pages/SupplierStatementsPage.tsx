@@ -156,23 +156,7 @@ export const SupplierStatementsPage: React.FC = () => {
     }
   }, [statementError, addToast]);
 
-  if (!canViewSuppliers) {
-    return (
-      <div className="p-8 text-center bg-surface border border-border rounded-xl shadow-xs">
-        <AlertCircle className="w-10 h-10 text-error mx-auto mb-3" />
-        <h2 className="text-base font-semibold text-text">Access Restricted</h2>
-        <p className="text-text-muted mt-1 text-sm">
-          Your account does not possess the <code className="font-mono text-primary font-medium">all_suppliers</code> permission required to view supplier ledgers.
-        </p>
-      </div>
-    );
-  }
-
   const invoices = statement?.invoices || [];
-  const unlinkedPayments = statement?.unlinked_payments || [];
-  const totalPaid = statement?.total_paid || 0;
-  const totalBills = statement?.total_bills || 0;
-  const unpaidAmount = statement?.closing_balance !== undefined ? statement.closing_balance : Math.max(0, totalBills - totalPaid);
 
   // Filter invoices by status and search query
   const filteredInvoices = useMemo(() => {
@@ -193,6 +177,24 @@ export const SupplierStatementsPage: React.FC = () => {
       return true;
     });
   }, [invoices, statusFilter, searchQuery]);
+
+  if (!canViewSuppliers) {
+    return (
+      <div className="p-8 text-center bg-surface border border-border rounded-xl shadow-xs">
+        <AlertCircle className="w-10 h-10 text-error mx-auto mb-3" />
+        <h2 className="text-base font-semibold text-text">Access Restricted</h2>
+        <p className="text-text-muted mt-1 text-sm">
+          Your account does not possess the <code className="font-mono text-primary font-medium">all_suppliers</code> permission required to view supplier ledgers.
+        </p>
+      </div>
+    );
+  }
+
+
+  const unlinkedPayments = statement?.unlinked_payments || [];
+  const totalPaid = statement?.total_paid || 0;
+  const totalBills = statement?.total_bills || 0;
+  const unpaidAmount = statement?.closing_balance !== undefined ? statement.closing_balance : Math.max(0, totalBills - totalPaid);
 
   const settledCount = invoices.filter((i) => i.status === 'SETTLED').length;
   const unsettledCount = invoices.filter((i) => i.status !== 'SETTLED').length;

@@ -22,7 +22,7 @@ from backend.app.deps import (
     require_permission,
     verify_company_scope,
 )
-from backend.app.services import attachments, credit_terms, pending_queue, tds_master, tds_register, unpaid_bills, voucher_folders
+from backend.app.services import attachments, bill_gst, credit_terms, pending_queue, tds_master, tds_register, unpaid_bills, voucher_folders
 from backend.app.services.tally_gateway import (
     fetch_open_companies_or_last_known,
     fetch_unpaid_bills_or_last_known,
@@ -359,6 +359,7 @@ def create_bill(
         extra_narration=_narration(attachments.narration_note(atts), dec),
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
         **_tds_kwargs(plan),
+        **bill_gst.kwargs(req.gst_amount, req.tds),
     )
 
     if not success:
@@ -449,6 +450,7 @@ def edit_bill(
         gst = req.gst_amount if req.gst_amount is not None else (old_entry.gst_amount if old_entry else 0)
         dec = _tds_decision(db, req.company, req.vendor, req.date, req.amount, gst, choice, exclude_ids=[e.id for e in old_entries])
     plan = dec.plan if dec else None
+    gst_kw = bill_gst.kwargs(gst, choice) if choice is not None else {}
 
     success, msg = update_bill_transaction(
         narration_tag=tag,
@@ -464,6 +466,7 @@ def edit_bill(
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
         **({"extra_narration": _narration("", dec)} if dec else {}),
         **_tds_kwargs(plan),
+        **gst_kw,
     )
 
     if not success:

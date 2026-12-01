@@ -9,6 +9,7 @@ import { downloadError, downloadFile } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
+import { Pager, pageOf } from '../components/Common/Pager';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
 import { apiError, deleteInvoice, deleteReceipt, editInvoiceUrl, editReceipt } from '../utils/customerChanges';
@@ -89,6 +90,9 @@ export const CustomerStatementsPage: React.FC = () => {
     const f = find.trim().toLowerCase();
     return (all.data?.customers || []).filter((r) => !f || r.customer.toLowerCase().includes(f));
   }, [all.data, find]);
+  const [custPage, setCustPage] = useState(1);
+  const [custSize, setCustSize] = useState(25);
+  useEffect(() => { setCustPage(1); }, [find, company, custSize]);
   const exportExcel = async () => {
     setExporting(true);
     try {
@@ -122,7 +126,7 @@ export const CustomerStatementsPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-5 max-w-6xl">
+    <div className="space-y-5">
       {delInvoice && (
         <ConfirmDeleteModal title={`Delete invoice ${delInvoice.invoice_ref}?`} confirmLabel="Delete invoice" busy={busyChange} error={changeError} onClose={closeChange}
           onConfirm={(reason) => run(() => deleteInvoice(company, customer, delInvoice.invoice_ref, reason), 'Invoice deleted')}>
@@ -204,7 +208,7 @@ export const CustomerStatementsPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {shown.map((r) => (
+                      {pageOf(shown, custPage, custSize).rows.map((r) => (
                         <tr key={r.customer} onClick={() => setCustomer(r.customer)} className="border-t border-border cursor-pointer hover:bg-surface-raised">
                           <td className="px-3 py-2.5 font-bold">{r.customer}{r.billwise_off && <div className="text-2xs font-normal text-amber-300">bill-wise off</div>}</td>
                           <td className="px-3 py-2.5 text-right font-mono">{formatINR(r.invoiced)}</td>
@@ -223,6 +227,7 @@ export const CustomerStatementsPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                <Pager total={shown.length} page={pageOf(shown, custPage, custSize).page} size={custSize} onPage={setCustPage} onSize={setCustSize} noun="customers" />
               </section>
             </>
           )}

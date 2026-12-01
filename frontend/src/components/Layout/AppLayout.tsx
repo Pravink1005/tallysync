@@ -53,7 +53,10 @@ export const AppLayout: React.FC = () => {
       {/* Footer */}
       <footer className="border-t border-border bg-surface px-4 py-2 text-2xs text-text-muted flex items-center justify-between">
         <div>TallyFlow &bull; Bills &amp; payments into Tally Prime</div>
-        <div>Audit log as per MCA Companies (Accounts) Rules, 2014, Rule 3(1)</div>
+        <div className="flex items-center gap-4">
+          <span>Audit log as per MCA Companies (Accounts) Rules, 2014, Rule 3(1)</span>
+          <span id="shortcuts-slot" />
+        </div>
       </footer>
 
       {/* Modals */}

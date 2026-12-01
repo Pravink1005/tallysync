@@ -104,10 +104,12 @@ export const TdsReportPage: React.FC = () => {
           <select aria-label="Tax year" className={input} value={taxYear || data?.tax_year || ''} onChange={(e) => setTaxYear(e.target.value)}>
             {(data?.years ?? [data?.tax_year ?? '']).filter(Boolean).map((y) => <option key={y} value={y}>{y}</option>)}
           </select></label>
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-2 top-[1.85rem] text-text-muted" />
+        <div>
           <span className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">Search</span>
-          <input aria-label="Search supplier, PAN or invoice" className={`${input} pl-7 w-60`} placeholder="Supplier, PAN or invoice no." value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+            <input aria-label="Search supplier, PAN or invoice" className={`${input} pl-7 w-60`} placeholder="Supplier, PAN or invoice no." value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
         </div>
         <label><span className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">Section</span>
           <select aria-label="Section" className={`${input} max-w-[16rem]`} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>

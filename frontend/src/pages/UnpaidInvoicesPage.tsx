@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Download, Hourglass, Pencil, Search, Trash2, WifiOff } from 'lucide-react';
@@ -9,6 +9,7 @@ import { downloadError, downloadFile, SORTS } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
 import { dmy, type OpenInvoice } from './ReceivePaymentPage';
+import { Pager, pageOf } from '../components/Common/Pager';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { apiError, deleteInvoice, editInvoiceUrl } from '../utils/customerChanges';
 
@@ -30,6 +31,8 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const [due, setDue] = useState<Due>('');
   const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
   const [age, setAge] = useState<Age>('');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const [busy, setBusy] = useState(false);
   const { error, success } = useToast();
   const qc = useQueryClient();
@@ -73,8 +76,11 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const weekTotal = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).reduce((a, i) => a + i.amount, 0), [d]);
   const weekCount = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).length, [d]);
 
+  useEffect(() => { setPage(1); }, [search, due, sort, age, company, size]);
+  const pg = pageOf(rows, page, size);
+
   return (
-    <div className="space-y-5 max-w-6xl">
+    <div className="space-y-5">
       {del && (
         <ConfirmDeleteModal title={`Delete invoice ${del.ref}?`} confirmLabel="Delete invoice" busy={delBusy} error={delError}
           onClose={() => { setDel(null); setDelError(''); }} onConfirm={confirmDelete}>
@@ -171,7 +177,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((i) => (
+                  {pg.rows.map((i) => (
                     <tr key={`${i.customer}|${i.ref}`} className="border-t border-border">
                       <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
                       <td className="px-4 py-3 font-bold">{i.customer}
@@ -209,6 +215,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <Pager total={rows.length} page={pg.page} size={size} onPage={setPage} onSize={setSize} noun="invoices" />
           </section>
         </>
       )}

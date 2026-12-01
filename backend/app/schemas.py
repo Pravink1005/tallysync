@@ -197,6 +197,7 @@ class TdsChoice(BaseModel):
     rate_override: Optional[float] = Field(None, ge=0, le=100)
     override_reason: str = Field("", max_length=500)
     gross_up: bool = Field(False, description="The payer bears the tax (393(10))")
+    gst_kind: Optional[str] = Field(None, pattern="^(intra|inter)$", description="How the GST on the bill is split: intra = CGST + SGST, inter = IGST")
 
 
 class BillCreateRequest(BaseModel):

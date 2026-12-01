@@ -159,27 +159,6 @@ describe('TdsPanel', () => {
     expect(post.mock.calls[1][1]).toMatchObject({ gross_amount: 236000, gst_amount: 36000 });
   });
 
-  it('a rate override needs a reason before anything is asked, and sends both', async () => {
-    mount();
-    await choose('7');
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByLabelText('Use a different rate for this bill'));
-    fireEvent.change(screen.getByLabelText('Override rate'), { target: { value: '5' } });
-    await new Promise((r) => setTimeout(r, 450));
-    expect(post).toHaveBeenCalledTimes(1);                                                                           // no reason yet
-    await waitFor(() => expect(last().ready).toBe(false));
-    fireEvent.change(screen.getByLabelText('Override reason'), { target: { value: 'agreed with CA' } });
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-    expect(post.mock.calls[1][1]).toMatchObject({ rate_override: 5, override_reason: 'agreed with CA' });
-  });
-
-  it('gross-up is sent only for a deduction', async () => {
-    mount();
-    await choose('7');
-    fireEvent.click(screen.getByLabelText(/Company bears the tax/));
-    await waitFor(() => expect(post.mock.calls.some((c) => (c[1] as { gross_up: boolean }).gross_up)).toBe(true));
-  });
-
   it("a 'rates in force' section asks for the rate and sends it", async () => {
     mount();
     await choose('9');

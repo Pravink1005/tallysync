@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Keyboard, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -38,6 +39,8 @@ export const KeyboardShortcuts: React.FC = () => {
   const location = useLocation();
   const { hasPermission, isAdmin } = useAuth();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById('shortcuts-slot')); }, []);
 
   const allowed = (to: string) => {
     const perm = PERMISSION_FOR[to];
@@ -102,15 +105,20 @@ export const KeyboardShortcuts: React.FC = () => {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setHelpOpen(true)}
-        className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-surface/90 text-2xs text-text-muted hover:text-text shadow-sm backdrop-blur"
-        title="Keyboard shortcuts (Ctrl+/)"
-        tabIndex={-1}
-      >
-        <Keyboard className="w-3.5 h-3.5" /> Shortcuts <Kbd>Ctrl+/</Kbd>
-      </button>
+      {(() => {
+        const button = (
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            className={`${slot ? '' : 'fixed bottom-10 right-4 z-30 shadow-sm backdrop-blur bg-surface/90 '}flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border text-2xs text-text-muted hover:text-text`}
+            title="Keyboard shortcuts (Ctrl+/)"
+            tabIndex={-1}
+          >
+            <Keyboard className="w-3.5 h-3.5" /> Shortcuts <Kbd>Ctrl+/</Kbd>
+          </button>
+        );
+        return slot ? createPortal(button, slot) : button;
+      })()}
 
       {helpOpen && (
         <div

@@ -923,6 +923,14 @@ def ensure_tally_group(
     return status
 
 
+def input_gst_ledger(kind: str, existing: list[str]) -> tuple[str, bool]:
+    """(ledger name, is new) for the GST paid on a purchase: an 'input' CGST / SGST / IGST ledger already in Tally first."""
+    k = kind.lower()
+    named = [n for n in existing if k in n.lower()]
+    pick = ([n for n in named if "input" in n.lower()] or [n for n in named if "output" not in n.lower()] or [None])[0]
+    return (pick, False) if pick else (f"Input {kind.upper()}", True)
+
+
 def post_single_bill(
     company: str,
     date_str: str,  # "YYYYMMDD" or "DD-MM-YYYY"
@@ -941,6 +949,7 @@ def post_single_bill(
     tds_ledger: str = "",
     tds_amount: float | Decimal = 0,
     tds_gross_up: bool = False,
+    gst_lines: list | None = None,
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
 
@@ -951,6 +960,10 @@ def post_single_bill(
         Cr TDS Payable   tds
     With `tds_gross_up` (the payer bears the tax, 393(10)) the supplier gets the full amount and the item is debited
     with amount + tds. Nothing changes in the voucher when `tds_amount` is 0.
+
+    `gst_lines` ([('CGST', x), ('SGST', y)] or [('IGST', x)]): the GST inside `amount`, debited to Input CGST / SGST / IGST
+    ledgers (Duties & Taxes) so the item ledger carries only the amount before GST:
+        Dr item  amount - GST,  Dr Input GST ledgers  GST,  Cr supplier  amount - tds,  Cr TDS Payable  tds
 
     `credit_days` sets the bill's Credit Period in Tally (due date = bill date + days).
 
@@ -977,8 +990,12 @@ def post_single_bill(
         return {"success": False, "message": "The TDS must be less than the bill amount."}
     if dec_tds > 0 and not (tds_ledger or "").strip():
         return {"success": False, "message": "No TDS Payable ledger was given for the TDS."}
+    gst_split = [(str(k).upper(), Decimal(str(v)).quantize(Decimal("0.01"))) for k, v in (gst_lines or []) if Decimal(str(v)) > 0]
+    gst_total = sum((v for _, v in gst_split), Decimal(0))
+    if gst_split and gst_total >= dec_amount:
+        return {"success": False, "message": "The GST must be less than the bill amount."}
     # what the item ledger is debited and the supplier credited with
-    dr_amount = dec_amount + (dec_tds if tds_gross_up else Decimal(0))
+    dr_amount = dec_amount + (dec_tds if tds_gross_up else Decimal(0)) - gst_total
     supplier_amount = dec_amount if tds_gross_up else dec_amount - dec_tds
 
     # Ensure Tally Prime is running
@@ -990,6 +1007,17 @@ def post_single_bill(
     ensure_master_ledger(company, item_name, item_group or "Fixed Assets", host, port)
     if dec_tds > 0:
         ensure_master_ledger(company, tds_ledger.strip(), "Duties & Taxes", host, port)
+    gst_entries: list[tuple[str, Decimal]] = []
+    if gst_split:
+        try:
+            existing_ledgers = list(get_master_ledgers(company, host, port).get("all_ledgers") or [])
+        except Exception:
+            existing_ledgers = []
+        for kind, value in gst_split:
+            name, is_new = input_gst_ledger(kind, existing_ledgers)
+            if is_new:
+                ensure_master_ledger(company, name, "Duties & Taxes", host, port)
+            gst_entries.append((name, value))
 
     # Step 2: Build Journal Voucher XML
     envelope = ET.Element("ENVELOPE")
@@ -1035,6 +1063,13 @@ def post_single_bill(
     ET.SubElement(dr_entry, "LEDGERNAME").text = item_name
     ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
     ET.SubElement(dr_entry, "AMOUNT").text = format(-dr_amount, ".2f")
+
+    # Debit the input GST ledgers (CGST + SGST, or IGST)
+    for gst_name, gst_value in gst_entries:
+        g_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(g_entry, "LEDGERNAME").text = gst_name
+        ET.SubElement(g_entry, "ISDEEMEDPOSITIVE").text = "Yes"
+        ET.SubElement(g_entry, "AMOUNT").text = format(-gst_value, ".2f")
 
     # Credit Vendor (Sundry Creditors)
     cr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
@@ -1674,6 +1709,7 @@ def update_bill_record(
     tds_ledger: str = "",
     tds_amount: float = 0,
     tds_gross_up: bool = False,
+    gst_lines: list | None = None,
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1732,6 +1768,7 @@ def update_bill_record(
         tds_ledger=tds_ledger,
         tds_amount=tds_amount,
         tds_gross_up=tds_gross_up,
+        gst_lines=gst_lines,
     )
 
 

@@ -71,6 +71,14 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.5
+* **CGST + SGST or IGST on a supplier bill.** When you pick a GST rate on Add Bill, choose *Same state: CGST + SGST* or *Other state: IGST*. Tally gets the GST in its own ledgers (*Input CGST*, *Input SGST*, *Input IGST*; an Input ledger you already have is used, otherwise it is created under Duties & Taxes), so the expense carries only the amount before GST and your GST return picks the tax up. Editing the bill in What to Pay, or posting it from Pending, keeps the split. Bills saved earlier, and bills where you do not choose, are posted as before.
+* **A clearer Preview.** It is now just *Preview*, and reads top to bottom: amount before GST, CGST + SGST (or IGST), bill total, TDS, **You pay the supplier**, then *Entries made in Tally* (Dr / Cr).
+* **Removed** from the TDS box: *Use a different rate for this bill* and *Company bears the tax (gross-up)*. TDS always uses the rate of the chosen category, on the amount before GST.
+* **TDS box tells you what is missing** (for example "TDS is worked out once you give the supplier name, the bill amount, the TDS category") instead of staying blank.
+* **Layouts.** Add Invoice and Receive Payment no longer squeeze a step into a narrow column on screens under 1536 px; Add Bill is two columns there. What to Pay, Unpaid Invoices and Customer Statements use the full page width. The Shortcuts button moved to the footer. Unpaid Invoices, Customer Statements and the Pending history have search and paging; the TDS page has a company picker; the Audit Log shows a full detail line when you click it.
+* **Fixed:** a hook-order error on Supplier Statements.
+
 ### v2.1.4
 * **Unpaid Bills is now What to Pay.** One screen for what the company has to pay: every open supplier bill (Pay now, attachments, **Edit** and **Delete**, as before) plus the TDS not yet paid to the government. It has a search box, sorting, pages of 25 / 50 / 100 and Excel. The old *Unpaid Bills* link and **Alt+3** open it. People who only had the *Unpaid Bills* permission see the supplier bills (never the TDS rows).
 * **TDS and Supplier PAN are one menu item,** **TDS**, with two tabs: *Register and report* and *Supplier PAN*. **Lists ▾** is now What to Pay · Supplier Statements · TDS.

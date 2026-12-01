@@ -96,7 +96,7 @@ export const ToPayPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-5 max-w-6xl">
+    <div className="space-y-5">
       {editBill && <BillEditModal bill={editBill} company={company} onClose={() => setEditBill(null)} onDone={refreshBills} />}
       {deleteBill && <BillDeleteModal bill={deleteBill} company={company} onClose={() => setDeleteBill(null)} onDone={refreshBills} />}
       <div className="flex flex-wrap items-end justify-between gap-3">

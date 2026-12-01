@@ -289,6 +289,7 @@ def create_bill_transaction(
     tds_ledger: str = "",
     tds_amount: float = 0.0,
     tds_gross_up: bool = False,
+    gst_lines: Optional[list] = None,
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -320,6 +321,7 @@ def create_bill_transaction(
             tds_ledger=tds_ledger,
             tds_amount=tds_amount,
             tds_gross_up=tds_gross_up,
+            gst_lines=gst_lines,
         )
         success = bool(res.get("success"))
         if success:
@@ -385,6 +387,7 @@ def update_bill_transaction(
     tds_ledger: str = "",
     tds_amount: float = 0.0,
     tds_gross_up: bool = False,
+    gst_lines: Optional[list] = None,
 ) -> Tuple[bool, str]:
     def _call():
         try:
@@ -419,6 +422,7 @@ def update_bill_transaction(
             tds_ledger=tds_ledger,
             tds_amount=tds_amount,
             tds_gross_up=tds_gross_up,
+            gst_lines=gst_lines,
         )
         if success:
             log_activity(

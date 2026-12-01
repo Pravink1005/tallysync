@@ -27,7 +27,7 @@ YTD_NOTE = ("Totals so far count only bills entered through TallyFlow. Bills ent
 COUNTED = (tds_engine.DEDUCTED, tds_engine.BELOW_THRESHOLD)       # outcomes that add to a PAN's running total
 LIVE = ("posted", "pending")                                       # statuses that are not void
 
-CHOICE_KEYS = ("mode", "section_id", "reference", "typed_rate", "rate_override", "override_reason", "gross_up")
+CHOICE_KEYS = ("mode", "section_id", "reference", "typed_rate", "rate_override", "override_reason", "gross_up", "gst_kind")
 
 
 def parse_bill_date(value: str) -> date:

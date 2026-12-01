@@ -31,6 +31,7 @@ export const AuditLogsPage: React.FC = () => {
   const [actionFilter, setActionFilter] = useState<string>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('');
   const [page, setPage] = useState<number>(1);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const pageSize = 15;
 
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
@@ -212,7 +213,7 @@ export const AuditLogsPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Header & Export Actions */}
-      <div className="bg-surface border border-border rounded-xl p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-border">
         <div>
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-primary" />
@@ -434,7 +435,9 @@ export const AuditLogsPage: React.FC = () => {
                     <td className="py-2.5 px-3.5 text-primary font-bold">
                       {item.target_ref || '—'}
                     </td>
-                    <td className="py-2.5 px-3.5 font-sans text-text max-w-md truncate" title={item.diff_summary || ''}>
+                    <td className={`py-2.5 px-3.5 font-sans text-text max-w-md cursor-pointer ${expanded[String(item.log_id)] ? 'whitespace-pre-wrap break-words' : 'truncate'}`}
+                      title={expanded[String(item.log_id)] ? 'Click to shorten' : 'Click to see the full text'}
+                      onClick={() => setExpanded((p) => ({ ...p, [String(item.log_id)]: !p[String(item.log_id)] }))}>
                       {(() => {
                         const ids = Array.from(new Set((item.diff_summary || '').match(/TF-ATT-[0-9A-F]{8}/g) || []));
                         return ids.length > 0 && item.company && item.company !== '-' ? (

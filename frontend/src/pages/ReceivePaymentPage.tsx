@@ -236,8 +236,8 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] lg:grid-cols-[1fr_340px] items-start" onSubmit={submit} noValidate>
-        <div className="space-y-3">
+      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
+        <div className="space-y-3 lg:col-start-1 lg:row-start-1">
           {/* 1. Customer */}
           <Step n={1} title="Who paid?" done={!!known}>
             {known && !listOpen ? (
@@ -347,7 +347,7 @@ export const ReceivePaymentPage: React.FC = () => {
           </Step>
 
         </div>
-        <div className="space-y-3">
+        <div className="space-y-3 lg:col-start-1 lg:row-start-2 2xl:col-start-2 2xl:row-start-1">
           {/* 3. Payment */}
           <Step n={3} title="How much and how?">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -428,7 +428,7 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
 
         {/* Summary */}
-        <aside className="space-y-4 lg:sticky lg:top-4 h-fit">
+        <aside className="space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2 2xl:col-start-3 2xl:row-span-1 lg:sticky lg:top-4 h-fit">
           <div className="bg-surface border border-border rounded-xl p-5">
             <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
             <dl className="text-sm space-y-2">

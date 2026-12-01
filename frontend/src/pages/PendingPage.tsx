@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { CloudOff, CloudUpload, Pencil, Trash2, X, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
@@ -9,6 +9,7 @@ import { usePendingSummary, usePostPending, useRefreshPending } from '../compone
 import { AttachmentButton } from '../components/Attachments/AttachmentViewer';
 import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
 import { apiError } from '../utils/customerChanges';
+import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 
 type Show = 'open' | 'posted' | 'cancelled';
 
@@ -61,6 +62,16 @@ export const PendingPage: React.FC = () => {
     },
   });
 
+  const [find, setFind] = useState('');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  useEffect(() => { setPage(1); }, [find, show, size]);
+  const shown = useMemo(() => {
+    const q = find.trim().toLowerCase();
+    return q ? entries.filter((e) => [e.vendor, e.ref, e.company, e.tag, e.created_by, e.kind].some((x) => (x || '').toLowerCase().includes(q))) : entries;
+  }, [entries, find]);
+  const pg = pageOf(shown, page, size);
+
   const online = summary?.tally_online ?? false;
   const openCount = summary?.total_open ?? 0;
 
@@ -68,9 +79,9 @@ export const PendingPage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text flex items-center gap-2">
+          <h2 className="text-xl font-bold text-text flex items-center gap-2">
             <CloudUpload className="w-5 h-5 text-primary" /> Pending (saved while Tally was offline)
-          </h1>
+          </h2>
           <p className="text-xs text-text-muted mt-1 max-w-3xl">
             Bills and payments saved while Tally Prime could not be reached. They are posted in this order: bills
             first, then payments, oldest first. Each one carries a tag (e.g. <span className="font-mono">TF-1A2B3C4D</span>)
@@ -98,6 +109,7 @@ export const PendingPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex gap-1.5 text-xs font-semibold" role="tablist">
         {(['open', 'posted', 'cancelled'] as Show[]).map((s) => (
           <button
@@ -113,6 +125,8 @@ export const PendingPage: React.FC = () => {
             {s === 'open' ? `Waiting${openCount ? ` (${openCount})` : ''}` : s === 'posted' ? 'Posted' : 'Deleted'}
           </button>
         ))}
+      </div>
+      {entries.length > 8 && <ListSearch value={find} onChange={setFind} placeholder="Search supplier, bill no. or tag..." label="Search pending entries" />}
       </div>
 
       <div className="bg-surface border border-border rounded-xl overflow-x-auto">
@@ -137,18 +151,18 @@ export const PendingPage: React.FC = () => {
                 <td colSpan={10} className="px-3 py-6 text-center text-text-muted">Loading...</td>
               </tr>
             )}
-            {!isLoading && entries.length === 0 && (
+            {!isLoading && shown.length === 0 && (
               <tr>
                 <td colSpan={10} className="px-3 py-8 text-center text-text-muted">
-                  {show === 'open' ? 'Nothing waiting. Everything is in Tally.' : 'No entries.'}
+                  {find ? 'Nothing matches your search.' : show === 'open' ? 'Nothing waiting. Everything is in Tally.' : 'No entries.'}
                 </td>
               </tr>
             )}
-            {entries.map((e, i) => {
+            {pg.rows.map((e, i) => {
               const editable = e.status === 'waiting' || e.status === 'failed';
               return (
                 <tr key={e.id} className="border-t border-border align-top">
-                  <td className="px-3 py-2 text-text-muted">{i + 1}</td>
+                  <td className="px-3 py-2 text-text-muted">{pg.from + i}</td>
                   <td className="px-3 py-2 font-semibold">
                     {e.kind === 'bill' ? 'Bill' : e.kind === 'invoice' ? 'Invoice' : e.kind === 'receipt' ? `Receipt (${e.payment_mode})` : `Payment (${e.payment_mode})`}
                     <div className="font-mono text-3xs text-text-muted">{e.tag}</div>
@@ -227,6 +241,7 @@ export const PendingPage: React.FC = () => {
             })}
           </tbody>
         </table>
+        <Pager total={shown.length} page={pg.page} size={size} onPage={setPage} onSize={setSize} noun="entries" />
       </div>
 
       {editing && <EditPendingModal entry={editing} onClose={() => setEditing(null)} onSaved={refresh} />}

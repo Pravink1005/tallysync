@@ -1,12 +1,14 @@
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useCompanies } from '../components/Common/useCompanies';
 import { TdsReportPage } from './TdsReportPage';
 import { SupplierTaxPage } from './SupplierTaxPage';
 
 /** TDS in one place: the register and report, and the suppliers' PAN details (two tabs). */
 export const TdsHubPage: React.FC = () => {
   const { hasPermission } = useAuth();
+  const { companies, company, setCompany } = useCompanies();
   const [sp, setSp] = useSearchParams();
   const canRegister = hasPermission('reports');
   const canPan = hasPermission('all_suppliers');
@@ -15,16 +17,21 @@ export const TdsHubPage: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      {tabs.length > 1 && (
-        <div className="flex gap-1.5 border-b border-border pb-2" role="tablist" aria-label="TDS">
-          {tabs.map(([k, text]) => (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+        <div className="flex gap-1.5" role="tablist" aria-label="TDS">
+          {tabs.length > 1 && tabs.map(([k, text]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setSp(k === 'register' ? {} : { tab: k })}
               className={`px-4 py-2 rounded-lg text-xs font-bold border ${tab === k ? 'bg-primary/10 text-primary border-primary/40' : 'border-border text-text-muted hover:text-text hover:bg-surface-raised'}`}>
               {text}
             </button>
           ))}
         </div>
-      )}
+        <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
+          className="bg-surface border border-border rounded-lg px-3 py-1.5 text-xs font-bold text-text focus:outline-none focus:border-primary">
+          {companies.length === 0 && <option value="">No company open in Tally</option>}
+          {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
       {tab === 'register' ? <TdsReportPage /> : <SupplierTaxPage />}
     </div>
   );

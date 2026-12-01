@@ -14,6 +14,7 @@ export interface TdsChoicePayload {
   rate_override: number | null;
   override_reason: string;
   gross_up: boolean;
+  gst_kind?: 'intra' | 'inter';
 }
 
 export interface TdsDecisionView {
@@ -91,10 +92,6 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
   const mode: TdsChoicePayload['mode'] = want === 'no' ? 'NOT_APPLICABLE' : modeState;
   const reference = want === 'no' ? NO_TDS_NOTE : referenceState;
   const [typedRate, setTypedRate] = useState('');
-  const [override, setOverride] = useState(false);
-  const [overrideRate, setOverrideRate] = useState('');
-  const [overrideReason, setOverrideReason] = useState('');
-  const [grossUp, setGrossUp] = useState(false);
 
   const [decision, setDecision] = useState<TdsDecisionView | null>(null);
   const [problem, setProblem] = useState('');
@@ -116,20 +113,18 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
 
   // Is there enough to ask the server? (Never ask with a half-filled form: it would only produce noise.)
   const rate = typedRate.trim() === '' ? null : Number(typedRate);
-  const ovr = overrideRate.trim() === '' ? null : Number(overrideRate);
   const choice: TdsChoicePayload = {
     mode,
     section_id: mode === 'NOT_APPLICABLE' ? null : mode === 'EXEMPT' ? exemptId : sectionId,
     reference: mode === 'NOT_APPLICABLE' ? reference.trim() : '',
     typed_rate: mode === 'DEDUCT' && section?.rate_type === 'IN_FORCE' ? rate : null,
-    rate_override: mode === 'DEDUCT' && override ? ovr : null,
-    override_reason: mode === 'DEDUCT' && override ? overrideReason.trim() : '',
-    gross_up: mode === 'DEDUCT' && grossUp,
+    rate_override: null,
+    override_reason: '',
+    gross_up: false,
   };
   const askable =
     want !== null && !!company && supplier.trim().length > 0 && amount > 0 && gst >= 0 && gst < amount && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    (mode === 'NOT_APPLICABLE' ? reference.trim().length >= 3 : choice.section_id != null) &&
-    (mode !== 'DEDUCT' || !override || (ovr != null && overrideReason.trim().length >= 3));
+    (mode === 'NOT_APPLICABLE' ? reference.trim().length >= 3 : choice.section_id != null);
   const key = JSON.stringify({ company, supplier: supplier.trim(), date, amount, gst, choice, ex: excludeEntryIds ?? [], r: refreshKey ?? 0 });
 
   const seq = useRef(0);
@@ -284,21 +279,17 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         </label>
       )}
 
-      {want === 'yes' && mode === 'DEDUCT' && (
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <label className="flex items-center gap-1.5 text-text-muted"><input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} /> Use a different rate for this bill</label>
-          <label className="flex items-center gap-1.5 text-text-muted" title="The company bears the tax; the supplier receives the full amount (393(10))"><input type="checkbox" checked={grossUp} onChange={(e) => setGrossUp(e.target.checked)} /> Company bears the tax (gross-up)</label>
-        </div>
-      )}
-      {want === 'yes' && mode === 'DEDUCT' && override && (
-        <div className="grid grid-cols-1 sm:grid-cols-[8rem_1fr] gap-3">
-          <label><span className={label}>Rate %</span><input aria-label="Override rate" type="number" min="0" max="100" step="0.001" className={input} value={overrideRate} onChange={(e) => setOverrideRate(e.target.value)} /></label>
-          <label><span className={label}>Reason (required, saved with the bill)</span><input aria-label="Override reason" className={input} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} /></label>
-        </div>
-      )}
-
       {/* The answer */}
       {askable && busy && !decision && <div className="text-xs text-text-muted">Working out TDS...</div>}
+      {want !== null && !askable && (() => {
+        const need: string[] = [];
+        if (!supplier.trim()) need.push('the supplier name');
+        if (!(amount > 0)) need.push('the bill amount');
+        if (mode === 'DEDUCT' && choice.section_id == null) need.push('the TDS category');
+        if (mode === 'EXEMPT' && choice.section_id == null) need.push('the exemption');
+        if (mode === 'NOT_APPLICABLE' && reference.trim().length < 3) need.push('the reason');
+        return need.length ? <div className="text-xs text-amber-500" data-testid="tds-missing">TDS is worked out once you give {need.join(', ')}.</div> : null;
+      })()}
       {problem && (
         <div className="flex items-start gap-2 p-2.5 rounded-md border border-rose-500/40 bg-rose-500/10 text-xs text-text" role="alert">
           <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" /><span>{problem}</span>

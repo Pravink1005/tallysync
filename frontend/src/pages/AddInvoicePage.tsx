@@ -274,8 +274,8 @@ export const AddInvoicePage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] lg:grid-cols-[1fr_340px] items-start" onSubmit={submit} noValidate>
-        <div className="space-y-3">
+      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
+        <div className="space-y-3 lg:col-start-1 lg:row-start-1">
           {/* 1. Customer */}
           <Step n={1} title="Customer" done={!!customer.trim() && (!isNew || !!finalGroup)}>
             <div className="relative">
@@ -354,7 +354,7 @@ export const AddInvoicePage: React.FC = () => {
           </Step>
 
         </div>
-        <div className="space-y-3 lg:col-span-1">
+        <div className="space-y-3 lg:col-start-1 lg:row-start-2 2xl:col-start-2 2xl:row-start-1">
           {/* 3. What was sold */}
           <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
             <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
@@ -423,7 +423,7 @@ export const AddInvoicePage: React.FC = () => {
         </div>
 
         {/* Summary */}
-        <aside className="lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
+        <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 2xl:col-start-3 2xl:row-span-1 lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
           <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
           <dl className="text-sm space-y-2">
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
