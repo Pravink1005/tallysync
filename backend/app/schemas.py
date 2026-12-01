@@ -212,6 +212,7 @@ class BillCreateRequest(BaseModel):
     attachment_ids: List[str] = Field(default_factory=list, description="Uploaded bill images / PDFs (POST /api/attachments first)")
     credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days (due date = bill date + days). Omit: the supplier's / company's default (Settings > Credit days)")
     gst_amount: float = Field(default=0, ge=0, description="GST shown separately on the invoice and included in `amount`; TDS is computed without it")
+    gst_kind: Optional[str] = Field(default=None, pattern="^(intra|inter)$", description="intra = CGST + SGST, inter = IGST. Omit to post the GST inside the item amount as before")
     tds: Optional[TdsChoice] = Field(default=None, description="Required when TDS is switched on for the company")
 
     @field_validator("item", mode="before")
@@ -234,6 +235,7 @@ class BillEditRequest(BaseModel):
     group: Optional[str] = Field(default="Fixed Assets", description="Tally Group for the product/expense")
     credit_days: Optional[int] = Field(default=None, ge=0, le=365, description="Credit period in days; omit for the default")
     gst_amount: Optional[float] = Field(default=None, ge=0, description="GST included in `amount`; omit to keep the bill's earlier GST")
+    gst_kind: Optional[str] = Field(default=None, pattern="^(intra|inter)$", description="Omit to keep the bill's earlier GST type")
     tds: Optional[TdsChoice] = Field(default=None, description="Omit to keep the bill's earlier TDS choice and re-calculate it on the new amount")
 
     @field_validator("item", mode="before")

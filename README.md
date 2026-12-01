@@ -71,6 +71,13 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.1.6
+* **GST on a bill no longer needs TDS.** The GST rate, *Included / Extra* and *Same state: CGST + SGST / Other state: IGST* are on Add Bill for every company; the TDS box shows only where TDS is switched on. The split is kept when you edit the bill and when a bill saved offline is posted later.
+* **What to Pay is up to date straight after Edit or Delete.** The list could show the old row for a few seconds after a change; it now reads Tally again.
+* **Customer-only users** (Add Invoice / Customers without the supplier screens) now open on Add Invoice, Receive Payment or Customers after sign-in, not on an "Access Restricted" page.
+* **No red "Company is not open" message** when Add Bill first opens.
+* Checked on live Tally: CGST + SGST and IGST vouchers balance, and TDS (2% rent, 20% without PAN, below-limit and GST-included cases) is calculated on the amount before GST.
+
 ### v2.1.5
 * **CGST + SGST or IGST on a supplier bill.** When you pick a GST rate on Add Bill, choose *Same state: CGST + SGST* or *Other state: IGST*. Tally gets the GST in its own ledgers (*Input CGST*, *Input SGST*, *Input IGST*; an Input ledger you already have is used, otherwise it is created under Duties & Taxes), so the expense carries only the amount before GST and your GST return picks the tax up. Editing the bill in What to Pay, or posting it from Pending, keeps the split. Bills saved earlier, and bills where you do not choose, are posted as before.
 * **A clearer Preview.** It is now just *Preview*, and reads top to bottom: amount before GST, CGST + SGST (or IGST), bill total, TDS, **You pay the supplier**, then *Entries made in Tally* (Dr / Cr).

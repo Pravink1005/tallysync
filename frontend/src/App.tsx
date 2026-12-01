@@ -82,6 +82,21 @@ const DefaultRedirect: React.FC = () => {
   if (hasPermission('all_suppliers')) {
     return <Navigate to="/suppliers" replace />;
   }
+  if (hasPermission('add_invoice')) {
+    return <Navigate to="/add-invoice" replace />;
+  }
+  if (hasPermission('receive_payment')) {
+    return <Navigate to="/receive-payment" replace />;
+  }
+  if (hasPermission('customers')) {
+    return <Navigate to="/customers" replace />;
+  }
+  if (hasPermission('reports')) {
+    return <Navigate to="/reports" replace />;
+  }
+  if (hasPermission('pending')) {
+    return <Navigate to="/pending" replace />;
+  }
   return <Navigate to="/to-pay" replace />;
 };
 

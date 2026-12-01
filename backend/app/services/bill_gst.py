@@ -17,11 +17,19 @@ def lines(gst: float, kind: Optional[str]) -> List[Tuple[str, float]]:
     return [("CGST", half), ("SGST", round(gst - half, 2))]
 
 
-def kwargs(gst: Optional[float], choice: Any) -> Dict[str, Any]:
+def kind_of(choice: Any, explicit: Optional[str] = None) -> Optional[str]:
+    """The GST type: the one given with the bill, else the one saved inside the TDS choice."""
+    if explicit in ("intra", "inter"):
+        return explicit
+    k = choice.get("gst_kind") if isinstance(choice, dict) else getattr(choice, "gst_kind", None)
+    return k if k in ("intra", "inter") else None
+
+
+def kwargs(gst: Optional[float], choice: Any, kind: Optional[str] = None) -> Dict[str, Any]:
     """Extra arguments for the Tally posting. Nothing when the bill has no GST, or when no GST kind was chosen
     (older entries and API callers): the voucher is then exactly as before, GST inside the item amount."""
-    kind = choice.get("gst_kind") if isinstance(choice, dict) else getattr(choice, "gst_kind", None)
-    if kind not in ("intra", "inter"):
+    kind = kind_of(choice, kind)
+    if kind is None:
         return {}
     ls = lines(gst or 0, kind)
     return {"gst_lines": ls} if ls else {}

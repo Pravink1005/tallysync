@@ -359,7 +359,7 @@ def create_bill(
         extra_narration=_narration(attachments.narration_note(atts), dec),
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
         **_tds_kwargs(plan),
-        **bill_gst.kwargs(req.gst_amount, req.tds),
+        **bill_gst.kwargs(req.gst_amount, req.tds, req.gst_kind),
     )
 
     if not success:
@@ -415,6 +415,9 @@ def _tds_record_after_posting(db: Session, user: User, dec, date_str: str, ref: 
 def _bill_details(req, dec=None) -> dict:
     out = {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": req.ref,
            "item": req.item, "group": req.group or "Fixed Assets", "amount": float(req.amount)}
+    kind = bill_gst.kind_of(getattr(req, "tds", None), getattr(req, "gst_kind", None))
+    if kind and (getattr(req, "gst_amount", 0) or 0) > 0:      # remembered, so an edit keeps the CGST + SGST / IGST split
+        out.update({"gst_amount": float(req.gst_amount), "gst_kind": kind})
     if dec:
         out.update(tds_register.details_for_voucher(dec))
     return out
@@ -450,7 +453,10 @@ def edit_bill(
         gst = req.gst_amount if req.gst_amount is not None else (old_entry.gst_amount if old_entry else 0)
         dec = _tds_decision(db, req.company, req.vendor, req.date, req.amount, gst, choice, exclude_ids=[e.id for e in old_entries])
     plan = dec.plan if dec else None
-    gst_kw = bill_gst.kwargs(gst, choice) if choice is not None else {}
+    old_details = json.loads(old_rec.details or "{}") if old_rec else {}
+    gst = req.gst_amount if req.gst_amount is not None else (old_entry.gst_amount if old_entry else (old_details.get("gst_amount") or 0))
+    kind = bill_gst.kind_of(choice, req.gst_kind or None) or old_details.get("gst_kind")
+    gst_kw = bill_gst.kwargs(gst, {}, kind)
 
     success, msg = update_bill_transaction(
         narration_tag=tag,
@@ -473,6 +479,8 @@ def edit_bill(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     details = {"company": req.company, "date": req.date, "vendor": req.vendor, "ref": bill_ref, "item": req.item,
                "group": req.group or "Fixed Assets", "amount": float(req.amount), "edited": True}
+    if kind and gst and float(gst) > 0:
+        details.update({"gst_amount": float(gst), "gst_kind": kind})
     if dec:
         details.update(tds_register.details_for_voucher(dec))
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", user=current_user, details=details)

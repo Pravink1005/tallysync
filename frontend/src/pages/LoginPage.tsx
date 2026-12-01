@@ -28,6 +28,18 @@ export const LoginPage: React.FC = () => {
         navigate('/to-pay');
       } else if (data.permissions.includes('pay_bill')) {
         navigate('/pay-bill');
+      } else if (data.permissions.includes('all_suppliers')) {
+        navigate('/suppliers');
+      } else if (data.permissions.includes('add_invoice')) {
+        navigate('/add-invoice');
+      } else if (data.permissions.includes('receive_payment')) {
+        navigate('/receive-payment');
+      } else if (data.permissions.includes('customers')) {
+        navigate('/customers');
+      } else if (data.permissions.includes('reports')) {
+        navigate('/reports');
+      } else if (data.permissions.includes('pending')) {
+        navigate('/pending');
       } else {
         navigate('/suppliers');
       }

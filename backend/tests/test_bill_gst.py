@@ -132,3 +132,95 @@ def test_a_bill_saved_without_a_kind_is_still_edited_without_gst_lines(client, e
     add(client, superadmin_headers, tds=contractor(client, superadmin_headers))
     put(client, superadmin_headers, amount=236000, gst_amount=36000)
     assert "gst_lines" not in edits["update"][-1]
+
+
+# ----------------------------------------------------------------------------- companies WITHOUT TDS: the GST type is a field of the bill
+
+from backend.app.routers import bills as bills_router  # noqa: E402
+from backend.app.services import tally_gateway  # noqa: E402
+from backend.tests.test_voucher_folders import BILL  # noqa: E402
+
+PLAIN = {**BILL, "ref": "N-1", "amount": 118000, "gst_amount": 18000}
+
+
+@pytest.fixture
+def plain(env, monkeypatch):  # noqa: F811
+    calls = {"create": [], "update": []}
+    inner = bills_router.create_bill_transaction
+
+    def wrap(**kw):
+        calls["create"].append(kw)
+        return inner(**kw)
+    monkeypatch.setattr(bills_router, "create_bill_transaction", wrap)
+    monkeypatch.setattr(tally_gateway, "create_bill_transaction", wrap)
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: {"company": c, "vendor": "Blue Star", "ref": r, "date": "2026-11-01",
+                                                                              "amount": 118000.0, "item": "Course", "master_id": "1"})
+    monkeypatch.setattr(bills_router, "update_bill_transaction", lambda **kw: calls["update"].append(kw) or (True, "updated"))
+    env.calls = calls
+    return env
+
+
+def put_plain(client, headers, **kw):
+    body = {"company": BILL["company"], "vendor": "Blue Star", "date": "2026-11-01", "item": "Course", "group": "Fixed Assets", "amount": 118000, **kw}
+    return client.put("/api/bills/N-1", json=body, headers=headers)
+
+
+def test_gst_type_works_without_tds(client, plain, superadmin_headers):
+    r = client.post("/api/bills", json={**PLAIN, "gst_kind": "intra"}, headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    c = plain.calls["create"][-1]
+    assert c["gst_lines"] == [("CGST", 9000.0), ("SGST", 9000.0)] and c["amount"] == 118000 and "tds_amount" not in c
+
+
+def test_no_gst_type_means_the_gst_stays_inside_the_amount(client, plain, superadmin_headers):
+    client.post("/api/bills", json=PLAIN, headers=superadmin_headers)
+    assert "gst_lines" not in plain.calls["create"][-1]
+
+
+def test_a_bad_gst_type_is_refused_without_tds_too(client, plain, superadmin_headers):
+    assert client.post("/api/bills", json={**PLAIN, "gst_kind": "x"}, headers=superadmin_headers).status_code == 422
+
+
+def test_editing_a_no_tds_bill_keeps_its_split(client, plain, superadmin_headers):
+    client.post("/api/bills", json={**PLAIN, "gst_kind": "inter"}, headers=superadmin_headers)
+    assert put_plain(client, superadmin_headers, amount=236000, gst_amount=36000).status_code == 200
+    assert plain.calls["update"][-1]["gst_lines"] == [("IGST", 36000.0)]
+    assert put_plain(client, superadmin_headers, amount=300000).status_code == 200                # GST not sent: the last saved GST and type stay
+    assert plain.calls["update"][-1]["gst_lines"] == [("IGST", 36000.0)]
+    put_plain(client, superadmin_headers, amount=300000, gst_kind="intra")                         # the type can be changed
+    assert plain.calls["update"][-1]["gst_lines"] == [("CGST", 18000.0), ("SGST", 18000.0)]
+
+
+def test_editing_a_no_tds_bill_saved_without_a_type_adds_no_gst_lines(client, plain, superadmin_headers):
+    client.post("/api/bills", json=PLAIN, headers=superadmin_headers)
+    put_plain(client, superadmin_headers, amount=236000, gst_amount=36000)
+    assert "gst_lines" not in plain.calls["update"][-1]
+
+
+def test_offline_no_tds_bill_posts_its_split_later(client, plain, superadmin_headers):
+    plain.online = False
+    r = client.post("/api/bills", json={**PLAIN, "ref": "N-2", "gst_kind": "inter"}, headers=superadmin_headers).json()
+    assert r["queued"] and not plain.calls["create"]
+    plain.online = True
+    assert client.post("/api/pending/post", json={}, headers=superadmin_headers).json()["posted"]
+    assert plain.calls["create"][-1]["gst_lines"] == [("IGST", 18000.0)]
+
+
+# ----------------------------------------------------------------------------- the list after a write is fresh
+
+def test_the_read_cache_is_cleared_after_a_write_not_only_before(monkeypatch):
+    seen = {}
+
+    def write():
+        tally_gateway._read_cache["unpaid_bills_X"] = (0.0, ["the state before the change"])   # what the paid-bill check leaves behind
+        return "done"
+    monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    assert tally_gateway.execute_tally_write(write) == "done"
+    assert "unpaid_bills_X" not in tally_gateway._read_cache
+
+    def failing():
+        tally_gateway._read_cache["unpaid_bills_Y"] = (0.0, [])
+        raise RuntimeError("boom")
+    with pytest.raises(Exception):
+        tally_gateway.execute_tally_write(failing)
+    assert "unpaid_bills_Y" not in tally_gateway._read_cache

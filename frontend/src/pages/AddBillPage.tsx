@@ -307,6 +307,7 @@ export const AddBillPage: React.FC = () => {
       return res.data;
     },
     staleTime: 15000,
+    enabled: !!selectedCompany,
   });
 
   // Fetch recent bills in this company for right-hand panel
@@ -371,7 +372,9 @@ export const AddBillPage: React.FC = () => {
         amount: numAmount,
         date,
         ...(creditDays.trim() !== '' ? { credit_days: parseInt(creditDays, 10) } : {}),
-        ...(tdsOn ? { gst_amount: parseFloat(gst) || 0, tds: tdsState.choice ? { ...tdsState.choice, ...((parseFloat(gst) || 0) > 0 ? { gst_kind: gstKind } : {}) } : tdsState.choice } : {}),
+        gst_amount: parseFloat(gst) || 0,
+        ...((parseFloat(gst) || 0) > 0 ? { gst_kind: gstKind } : {}),
+        ...(tdsOn ? { tds: tdsState.choice } : {}),
       });
     },
     onSuccess: (res) => {
@@ -483,14 +486,14 @@ export const AddBillPage: React.FC = () => {
       error('Invalid Amount', 'Please enter a valid bill amount greater than ₹0.');
       return;
     }
+    const g = parseFloat(gst) || 0;
+    if (g < 0 || g >= numAmt) {
+      error('GST', 'GST must be less than the bill amount.');
+      return;
+    }
     if (tdsOn) {
       if (newSupplier && supplierPan && panCheck.status === 'invalid') {
         error('PAN', panCheck.message);
-        return;
-      }
-      const g = parseFloat(gst) || 0;
-      if (g < 0 || g >= numAmt) {
-        error('GST', 'GST must be less than the bill amount.');
         return;
       }
       if (!tdsState.ready) {
@@ -506,7 +509,7 @@ export const AddBillPage: React.FC = () => {
   // What the voucher will really contain (TDS is credited to its own ledger)
   const dec = tdsOn && tdsState.ready ? tdsState.decision : null;
   const tdsAmt = dec && dec.outcome === 'DEDUCTED' ? dec.tds_amount : 0;
-  const gstAmt = tdsOn ? parseFloat(gst) || 0 : 0;
+  const gstAmt = parseFloat(gst) || 0;
   const supplierAmt = parsedAmount - tdsAmt;
   // GST shown as CGST + SGST or IGST; the two halves always add up to the GST
   const gstSplit: [string, number][] = gstAmt <= 0 ? [] : gstKind === 'inter' ? [['IGST', gstAmt]]
@@ -544,9 +547,9 @@ export const AddBillPage: React.FC = () => {
       <OfflineNotice asOf={masters?.as_of} what="Bills" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className={`grid grid-cols-1 gap-4 w-full ${tdsOn ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] 2xl:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]' : 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
+      <div className={`grid grid-cols-1 gap-4 w-full xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] 2xl:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]`}>
         {/* Left column: the bill */}
-        <div className={`space-y-3 ${tdsOn ? 'xl:col-start-1 xl:row-start-1' : ''}`}>
+        <div className="space-y-3 xl:col-start-1 xl:row-start-1">
           {/* Form Card */}
           <div className="bg-surface border border-border rounded-xl shadow-xs p-4">
             <form onSubmit={handleSubmit} className="space-y-3">
@@ -699,7 +702,7 @@ export const AddBillPage: React.FC = () => {
                   }`}
                 />
                 <span className="text-2xs text-text-muted mt-1 block">
-                  {tdsOn && gstExtra && gstPct > 0 ? 'Amount before GST (the GST is added on top).' : 'Total amount on the bill.'}
+                  {gstExtra && gstPct > 0 ? 'Amount before GST (the GST is added on top).' : 'Total amount on the bill.'}
                 </span>
               </div>
               <div>
@@ -754,8 +757,8 @@ export const AddBillPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Middle column: GST and TDS (only for companies that use TDS) */}
-        {tdsOn && (
+        {/* Middle column: GST for every company, and TDS for companies that use it */}
+        {(
           <div className="bg-surface border border-border rounded-xl shadow-xs p-3 space-y-2 self-start xl:col-start-1 xl:row-start-2 2xl:col-start-2 2xl:row-start-1" data-testid="gst-tds-column">
 
                   <div className={`grid grid-cols-1 gap-3 ${newSupplier ? 'sm:grid-cols-2' : ''}`}>
@@ -815,13 +818,13 @@ export const AddBillPage: React.FC = () => {
                       </div>
                     )}
                     <span className="text-2xs text-text-muted mt-1 block" data-testid="gst-help">
-                      {!gst ? 'Pick the rate if the bill shows GST. TDS is worked out before GST.'
-                        : extraOn ? `GST ₹${gst} on top: bill total ₹${parseFloat(amount).toFixed(2)}; TDS on ₹${typedNum.toFixed(2)}.`
-                          : `GST ₹${gst} inside the amount; TDS on ₹${money2(parseFloat(amount) - parseFloat(gst)).toFixed(2)}.`}
+                      {!gst ? (tdsOn ? 'Pick the rate if the bill shows GST. TDS is worked out before GST.' : 'Pick the rate if the bill shows GST.')
+                        : extraOn ? `GST ₹${gst} on top: bill total ₹${parseFloat(amount).toFixed(2)}${tdsOn ? `; TDS on ₹${typedNum.toFixed(2)}` : ''}.`
+                          : `GST ₹${gst} inside the amount${tdsOn ? `; TDS on ₹${money2(parseFloat(amount) - parseFloat(gst)).toFixed(2)}` : ''}.`}
                     </span>
                   </div>
                   </div>
-                  <TdsPanel
+                  {tdsOn && <TdsPanel
                     key={tdsPanelKey}
                     company={selectedCompany}
                     supplier={vendor}
@@ -832,12 +835,12 @@ export const AddBillPage: React.FC = () => {
                     defaultChoice={tdsStart}
                     deductedThisYear={supplierDefault.data?.deducted_this_year ?? 0}
                     onChange={setTdsState}
-                  />
+                  />}
           </div>
         )}
 
         {/* Right Column: Live Digital Voucher Preview & Recent Activity */}
-        <div className={`${tdsOn ? 'space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 2xl:col-start-3 2xl:row-span-1' : 'space-y-3'}`}>
+        <div className="space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 2xl:col-start-3 2xl:row-span-1">
           {/* Live Digital Voucher Preview Card */}
           <div className="bg-surface border border-border rounded-xl p-3 shadow-xs space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-border">
@@ -956,7 +959,7 @@ export const AddBillPage: React.FC = () => {
           </div>
 
           {/* Recent Bills in Company */}
-          <div className={`bg-surface border border-border rounded-xl ${tdsOn ? 'p-3' : 'p-4'} shadow-xs space-y-2`}>
+          <div className={`bg-surface border border-border rounded-xl p-3 shadow-xs space-y-2`}>
             <div className="flex items-center justify-between pb-2 border-b border-border">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-text">
                 <Clock className="w-4 h-4 text-text-muted" />
@@ -969,7 +972,7 @@ export const AddBillPage: React.FC = () => {
 
             <div className="space-y-2">
               {recentBillsData?.items && recentBillsData.items.length > 0 ? (
-                recentBillsData.items.slice(0, tdsOn ? 1 : 3).map((b) => (
+                recentBillsData.items.slice(0, tdsOn ? 1 : 2).map((b) => (
                   <div
                     key={`${b.vendor}-${b.ref}`}
                     className="p-2.5 bg-surface-raised rounded-lg border border-border flex items-center justify-between text-xs"

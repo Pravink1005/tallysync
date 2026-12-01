@@ -340,7 +340,7 @@ def _post_to_tally(entry: PendingEntry, credit_days: Optional[int] = None, db: O
             extra_narration=f"{doc_note} {p.get('tds_note') or ''}".strip(),
             credit_days=credit_days,
             **_tds_kwargs(p),
-            **bill_gst.kwargs(p.get("gst_amount"), p.get("tds") or {}),
+            **bill_gst.kwargs(p.get("gst_amount"), p.get("tds") or {}, p.get("gst_kind")),
         )
     mode = p["payment_mode"]
     ok, msg, _meta = tally_gateway.create_payment_transaction(

@@ -93,6 +93,10 @@ def execute_tally_write(func: Callable[..., Any], *args, **kwargs) -> Any:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Tally Prime transaction failed: {str(e)}",
             )
+        finally:
+            # The write itself reads Tally first (e.g. the paid-bill check) and that fills the cache with the
+            # state from BEFORE the change. Clear again so the next list shows what Tally holds now.
+            _read_cache.clear()
 
 
 def execute_cached_read(cache_key: str, func: Callable[..., Any], ttl: float = CACHE_TTL_SECONDS, *args, **kwargs) -> Any:
