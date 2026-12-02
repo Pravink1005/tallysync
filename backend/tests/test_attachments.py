@@ -50,7 +50,7 @@ def env(monkeypatch, tmp_path, TestingSessionLocal):
     monkeypatch.setattr(bills_router, "create_bill_transaction", fake_bill)
     monkeypatch.setattr(tally_gateway, "create_bill_transaction", fake_bill)
     monkeypatch.setattr(bills_router, "delete_bill_transaction", lambda **kw: (True, "deleted"))
-    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: {"ref": "INV-9"})
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a, v=None: {"ref": "INV-9"})
     state["root"] = tmp_path / "att"
     return state
 

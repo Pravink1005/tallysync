@@ -153,7 +153,7 @@ def plain(env, monkeypatch):  # noqa: F811
         return inner(**kw)
     monkeypatch.setattr(bills_router, "create_bill_transaction", wrap)
     monkeypatch.setattr(tally_gateway, "create_bill_transaction", wrap)
-    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: {"company": c, "vendor": "Blue Star", "ref": r, "date": "2026-11-01",
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a, v=None: {"company": c, "vendor": "Blue Star", "ref": r, "date": "2026-11-01",
                                                                               "amount": 118000.0, "item": "Course", "master_id": "1"})
     monkeypatch.setattr(bills_router, "update_bill_transaction", lambda **kw: calls["update"].append(kw) or (True, "updated"))
     env.calls = calls

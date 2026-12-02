@@ -16,12 +16,13 @@ import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { StatCard } from '../components/Common/StatCard';
 import { PageHeader } from '../components/Common/PageHeader';
 import { PayTdsModal } from '../components/Tds/PayTdsModal';
+import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 
 interface Item {
   id: string; kind: 'bill' | 'tds'; party: string; what: string; ref: string; date: string; due_date: string;
-  days_to_due: number | null; overdue_days: number | null; status: 'late' | 'week' | 'later' | 'paid'; amount: number; pending: boolean; paid?: boolean; challan_no?: string | null; paid_on?: string | null;
+  days_to_due: number | null; overdue_days: number | null; status: 'late' | 'week' | 'later' | 'paid'; amount: number; pending: boolean; paid?: boolean; challan_no?: string | null; paid_on?: string | null; tally_ref?: string | null;
   bill?: BillItem;
-  suppliers?: { supplier: string; pan: string; bills: number; tds: number; base: number; refs: string[]; paid?: boolean; challan_no?: string | null; paid_on?: string | null }[];   // Government TDS: whose tax it is
+  suppliers?: { supplier: string; pan: string; bills: number; tds: number; base: number; refs: string[]; paid?: boolean; challan_no?: string | null; paid_on?: string | null; tally_ref?: string | null }[];   // Government TDS: whose tax it is
   total_tds?: number;
 }
 interface Report {
@@ -55,6 +56,7 @@ export const ToPayPage: React.FC = () => {
   const [sp] = useSearchParams();
   const [kindChoice, setKind] = useState<Kind>(() => (sp.get('view') === 'government' ? 'government' : 'suppliers'));   // ?view=government from the TDS reminder
   const [payMonth, setPayMonth] = useState<{ item: Item; supplier?: string } | null>(null);   // a whole month, or one supplier's TDS of it
+  const [unpay, setUnpay] = useState<{ item: Item; supplier?: string } | null>(null);         // asking before a paid mark is removed
   const kind: Kind = canGov ? kindChoice : 'suppliers';
   const [due, setDue] = useState<Due>('');
   const [supplier, setSupplier] = useState('');
@@ -86,8 +88,8 @@ export const ToPayPage: React.FC = () => {
   const refreshBills = () => { setEditBill(null); setDeleteBill(null); qc.invalidateQueries({ queryKey: ['unpaid_bills'] }); };
 
   const tick = useMutation({
-    mutationFn: async (v: { month: string; paid: boolean; supplier?: string }) => (await api.put('/reports/to-pay/tds-paid', { company, ...v })).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['unpaid_bills'] }),
+    mutationFn: async (v: { month: string; paid: boolean; supplier?: string; reason?: string }) => (await api.put('/reports/to-pay/tds-paid', { company, ...v })).data,
+    onSuccess: () => { setUnpay(null); qc.invalidateQueries({ queryKey: ['unpaid_bills'] }); },
     onError: (e: any) => error('Could not save', e?.response?.data?.detail || 'Try again.'),
   });
   const exportExcel = async () => {
@@ -105,6 +107,21 @@ export const ToPayPage: React.FC = () => {
         <PayTdsModal company={company} month={payMonth.item.ref} label={payMonth.item.what.replace('TDS deducted in ', '')} supplier={payMonth.supplier} onClose={() => setPayMonth(null)}
           onDone={(msg) => { setPayMonth(null); success('TDS paid', msg); qc.invalidateQueries({ queryKey: ['unpaid_bills'] }); }} />
       )}
+      {unpay && (() => {
+        const sup = unpay.supplier;
+        const paidRows = sup ? (unpay.item.suppliers || []).filter((r) => r.paid && r.supplier.toLowerCase() === sup.toLowerCase())
+          : [unpay.item, ...(unpay.item.suppliers || []).filter((r) => r.paid)];
+        const challans = [...new Set(paidRows.map((r) => r.challan_no).filter(Boolean))] as string[];
+        const inTally = paidRows.some((r) => r.tally_ref);
+        return (
+          <ConfirmDeleteModal title={`Mark TDS of ${unpay.item.what.replace('TDS deducted in ', '')}${sup ? ` · ${sup}` : ''} as not paid?`}
+            confirmLabel="Yes, mark not paid" busy={tick.isPending} onClose={() => setUnpay(null)}
+            onConfirm={(reason) => tick.mutate({ month: unpay.item.ref, paid: false, supplier: sup, reason })}>
+            <p>TallyFlow will show this TDS as still to pay{challans.length > 0 ? <> and forget the challan <b className="text-text font-mono">{challans.join(', ')}</b>, its bank and date</> : null}.</p>
+            {inTally && <p className="mt-2 font-semibold text-error" data-testid="unpay-tally-warning">The payment voucher posted to Tally is NOT deleted. Delete it in Tally yourself if the payment was wrong, or you will pay twice.</p>}
+            <p className="mt-2">The old challan details are kept in the Audit Log.</p>
+          </ConfirmDeleteModal>);
+      })()}
       {editBill && <BillEditModal bill={editBill} company={company} onClose={() => setEditBill(null)} onDone={refreshBills} />}
       {deleteBill && <BillDeleteModal bill={deleteBill} company={company} onClose={() => setDeleteBill(null)} onDone={refreshBills} />}
       <PageHeader icon={Landmark} title="What to Pay"
@@ -222,7 +239,7 @@ export const ToPayPage: React.FC = () => {
                             className="mr-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold"><IndianRupee className="w-3 h-3" /> {!supplier && (i.suppliers || []).length > 1 ? 'Pay all' : 'Pay TDS'}</button>
                         )}
                         {i.kind === 'tds' && (
-                          <button type="button" disabled={tick.isPending} onClick={() => tick.mutate({ month: i.ref, paid: !i.paid, supplier: supplier || undefined })}
+                          <button type="button" disabled={tick.isPending} onClick={() => (i.paid ? setUnpay({ item: i, supplier: supplier || undefined }) : tick.mutate({ month: i.ref, paid: true, supplier: supplier || undefined }))}
                             className="px-3.5 py-1.5 rounded-lg border border-border text-text text-xs font-bold hover:bg-surface-raised disabled:opacity-50">
                             {i.paid ? 'Mark not paid' : 'Mark as paid'}
                           </button>
@@ -268,7 +285,7 @@ export const ToPayPage: React.FC = () => {
             <Pager total={rows.length} page={view.page} size={size} onPage={setPage} onSize={setSize} noun="items" />
           </section>
           <p className="text-xs text-text-muted">
-            Not included yet: GST payable, salary, rent and bank balance. Those are not read from Tally. TDS counts only what TallyFlow recorded; tick a month once the challan is paid.
+            GST is paid from the GST page. Not included yet: salary, rent and bank balance; those are not read from Tally. TDS counts only what TallyFlow recorded; tick a month once the challan is paid.
           </p>
         </>
       )}

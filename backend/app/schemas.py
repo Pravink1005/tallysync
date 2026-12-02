@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import List, Optional, Any, Dict
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator
 
 
 # ==============================================================================
@@ -176,6 +176,7 @@ class BillItem(BaseModel):
     tds_section: Optional[str] = None
     tds_outcome: Optional[str] = None
     gst_amount: Optional[float] = None
+    lines: Optional[List[Dict[str, Any]]] = None   # a bill of several lines (from TallyFlow's record of it)
 
 
 class PagedBillsResponse(BaseModel):
@@ -200,6 +201,38 @@ class TdsChoice(BaseModel):
     gst_kind: Optional[str] = Field(None, pattern="^(intra|inter)$", description="How the GST on the bill is split: intra = CGST + SGST, inter = IGST")
 
 
+class BillLine(BaseModel):
+    """One line of a bill with several items / GST rates (e.g. goods at 5%, goods at 18%, freight)."""
+    item: str = Field(..., min_length=2, max_length=200, description="Item / expense ledger in Tally")
+    group: str = Field(default="Fixed Assets", min_length=1, description="Tally group of the ledger")
+    amount: float = Field(..., gt=0, description="Amount BEFORE GST")
+    gst_rate: float = Field(default=0, ge=0, le=100, description="GST % of this line")
+    gst_amount: Optional[float] = Field(default=None, ge=0, description="GST of this line as printed on the bill; omit to work it out from the rate")
+
+    @field_validator("item", "group", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return (v or "").strip() if isinstance(v, str) or v is None else v
+
+    def gst(self) -> float:
+        return round(float(self.gst_amount), 2) if self.gst_amount is not None else round(self.amount * self.gst_rate / 100, 2)
+
+
+def bill_from_lines(data: Any) -> Any:
+    """A bill sent with `lines`: its total, GST, item and group come from the lines (the rest of the bill code is unchanged)."""
+    if not isinstance(data, dict) or not data.get("lines"):
+        return data
+    lines = [BillLine.model_validate(x) for x in data["lines"]]
+    if len(lines) > 50:
+        raise ValueError("A bill can have at most 50 lines.")
+    gst = round(sum(x.gst() for x in lines), 2)
+    out = {**data, "lines": [x.model_dump() for x in lines], "item": lines[0].item, "group": lines[0].group,
+           "amount": round(sum(x.amount for x in lines) + gst, 2), "gst_amount": gst}
+    if gst > 0 and out.get("gst_kind") not in ("intra", "inter"):
+        out["gst_kind"] = "intra"
+    return out
+
+
 class BillCreateRequest(BaseModel):
     company: str
     vendor: str = Field(..., min_length=1, description="Supplier name is required")
@@ -214,6 +247,12 @@ class BillCreateRequest(BaseModel):
     gst_amount: float = Field(default=0, ge=0, description="GST shown separately on the invoice and included in `amount`; TDS is computed without it")
     gst_kind: Optional[str] = Field(default=None, pattern="^(intra|inter)$", description="intra = CGST + SGST, inter = IGST. Omit to post the GST inside the item amount as before")
     tds: Optional[TdsChoice] = Field(default=None, description="Required when TDS is switched on for the company")
+    lines: Optional[List[BillLine]] = Field(default=None, description="Several items / GST rates; amount, gst_amount, item and group then come from them")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_lines(cls, d):
+        return bill_from_lines(d)
 
     @field_validator("item", mode="before")
     @classmethod
@@ -237,6 +276,13 @@ class BillEditRequest(BaseModel):
     gst_amount: Optional[float] = Field(default=None, ge=0, description="GST included in `amount`; omit to keep the bill's earlier GST")
     gst_kind: Optional[str] = Field(default=None, pattern="^(intra|inter)$", description="Omit to keep the bill's earlier GST type")
     tds: Optional[TdsChoice] = Field(default=None, description="Omit to keep the bill's earlier TDS choice and re-calculate it on the new amount")
+    lines: Optional[List[BillLine]] = Field(default=None, description="Change the lines of the bill (see BillCreateRequest)")
+    original_vendor: Optional[str] = Field(default=None, description="The bill's supplier before this edit (bill numbers are per supplier)")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_lines(cls, d):
+        return bill_from_lines(d)
 
     @field_validator("item", mode="before")
     @classmethod
@@ -252,11 +298,33 @@ class BillEditRequest(BaseModel):
 class BillDeleteRequest(BaseModel):
     company: str
     reason: str = Field(default="Purged via API", min_length=3)
+    vendor: Optional[str] = Field(default=None, description="The bill's supplier (bill numbers are per supplier); strongly recommended")
 
 
 # ==============================================================================
 # Payments
 # ==============================================================================
+class PaymentEditRequest(BaseModel):
+    company: str
+    vendor: str = Field(..., min_length=1)
+    master_id: str = Field(..., min_length=1, description="Tally's id of the payment being changed")
+    payment_mode: str = Field(..., pattern=r"^(Cash|UPI|Bank Cheque|Net Banking \(NEFT\))$")
+    payment_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    amount: float = Field(..., gt=0)
+    bank_account: Optional[str] = None
+    instrument_ref: Optional[str] = None
+    instrument_date: Optional[str] = None
+    reason: str = Field("", max_length=300)
+    confirm_over_limit: bool = False
+
+
+class PaymentDeleteRequest(BaseModel):
+    company: str
+    vendor: str = Field(..., min_length=1)
+    master_id: str = Field(..., min_length=1)
+    reason: str = Field("", max_length=300)
+
+
 class PaymentRequest(BaseModel):
     company: str
     ref: str = Field(default="On Account", description="Bill reference to settle or 'On Account'")
@@ -304,6 +372,9 @@ class PaymentDisbursementDetail(BaseModel):
     voucher_type: str = "Payment"  # Payment / Receipt, or Debit Note / Credit Note (a return, not money)
     is_note: bool = False
     master_id: str = ""  # Tally's unique id of the voucher (used to change / delete exactly this voucher)
+    can_delete: bool = False      # a payment TallyFlow may delete (by master_id)
+    can_edit: bool = False        # a plain payment against one bill: date, amount, mode, bank, UTR can be changed
+    edit: Optional[Dict[str, Any]] = None   # what the edit form starts with (mode, account, instrument_ref, instrument_date, against)
 
 
 class BillJourneyItem(BaseModel):

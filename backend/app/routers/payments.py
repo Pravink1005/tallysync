@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
 from backend.app.models import User
-from backend.app.schemas import PaymentRequest, PaymentResponse, SmartSplitInfo
+from backend.app.schemas import PaymentDeleteRequest, PaymentEditRequest, PaymentRequest, PaymentResponse, SmartSplitInfo
 from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
 from backend.app.services import attachments, cash_limit, pending_queue, tally_gateway, voucher_folders
 from backend.app.services.tally_gateway import create_payment_transaction, is_tally_reachable
@@ -207,6 +207,24 @@ def record_payment(
         tally_id=tag,
         smart_split=smart_split,
     )
+
+
+@router.put("")
+def edit_payment(req: PaymentEditRequest, current_user: User = Depends(require_permission("pay_bill")),
+                 db: Session = Depends(get_db)) -> dict:
+    """Change a plain payment (date, amount, mode, bank, UTR / cheque). The supplier and the bill stay."""
+    from backend.app.services import payment_changes
+    verify_company_scope(req.company, current_user)
+    return payment_changes.edit_payment(db, current_user, req)
+
+
+@router.delete("")
+def delete_payment(req: PaymentDeleteRequest, current_user: User = Depends(require_permission("pay_bill")),
+                   db: Session = Depends(get_db)) -> dict:
+    """Delete a payment in Tally (by its MasterID); the bill it paid is unpaid again."""
+    from backend.app.services import payment_changes
+    verify_company_scope(req.company, current_user)
+    return payment_changes.delete_payment(db, current_user, req.company, req.vendor, req.master_id, req.reason)
 
 
 def payment_details(p: dict, notice_confirmed: bool = False, split_meta: dict | None = None) -> dict:

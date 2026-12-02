@@ -1,0 +1,257 @@
+"""The Excel templates for importing bills and invoices (one row per line of a bill / invoice).
+
+The same column lists are used to read an uploaded file (services/excel_import.py), so the template and the
+reader can never disagree. A template made for a company has that company's suppliers / customers, ledgers and
+TDS sections as drop-downs (other names can still be typed).
+"""
+
+from __future__ import annotations
+
+import io
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.datavalidation import DataValidation
+
+GROUPS = ["Fixed Assets", "Indirect Expenses", "Direct Expenses", "Purchase Accounts", "Duties & Taxes", "Current Assets"]
+GST_TYPES = ["CGST + SGST", "IGST"]
+TDS_MODES = ["Deduct", "Exempt", "Not applicable"]
+
+# (key, heading, width, kind: req / opt / calc, note)
+BILL_COLS: List[Tuple[str, str, int, str, str]] = [
+    ("date", "Bill date", 13, "req", "Date on the supplier's bill, e.g. 02-12-2026. Same for every line of one bill."),
+    ("party", "Supplier name", 30, "req", "As the supplier ledger in Tally. TallyFlow suggests the closest name when it is not found."),
+    ("ref", "Bill / invoice no", 18, "req", "The supplier's bill number. Several lines of ONE bill: give them the same supplier and bill number."),
+    ("item", "Item / service", 26, "opt", "What was bought on this line, e.g. Steel rods, Freight. Empty = Goods/Services."),
+    ("group", "Goes to (Tally group)", 20, "opt", "Where this line is posted in Tally. Empty = Fixed Assets."),
+    ("amount", "Amount before GST (Rs.)", 16, "req", "This line WITHOUT GST. More than 0."),
+    ("gst_rate", "GST rate %", 10, "opt", "0, 5, 12, 18 or 28 (any rate works). Empty or 0 = no GST on this line."),
+    ("gst_amount", "GST amount as on bill (Rs.)", 14, "opt", "Only if the bill's GST differs from amount x rate by a few paise: type the GST printed on the bill."),
+    ("gst_kind", "GST type", 14, "opt", "CGST + SGST (same state) or IGST (other state). Empty = CGST + SGST. Same for every line of one bill."),
+    ("credit_days", "Credit days", 10, "opt", "Days to pay (due date = bill date + days). Empty = the usual days."),
+    ("tds", "TDS", 15, "opt", "Deduct, Exempt or Not applicable. Needed when TDS is on for the company. Fill it on the bill's first line."),
+    ("tds_section", "TDS section code", 22, "opt", "From the 'TDS sections' sheet, e.g. 393(1) Sl. 2(ii)(a). Needed for Deduct and Exempt."),
+    ("tds_rate", "TDS rate % (rates in force only)", 14, "opt", "Only for sections marked 'rate in force' on the TDS sections sheet."),
+    ("tds_reason", "Why TDS does not apply", 30, "opt", "Needed when TDS is Not applicable, e.g. 'Goods purchase, below Rs. 50 lakh'."),
+    ("line_total", "Line total (worked out)", 15, "calc", "Amount + GST, filled by the formula. Not imported; for checking against the bill."),
+]
+INVOICE_COLS: List[Tuple[str, str, int, str, str]] = [
+    ("date", "Invoice date", 13, "req", "Date of the invoice, e.g. 02-12-2026. Same for every line of one invoice."),
+    ("party", "Customer name", 30, "req", "As the customer ledger in Tally. A new name becomes a new customer (you tick to allow it)."),
+    ("ref", "Invoice no", 20, "opt", "Empty = TallyFlow gives the next number and the row is one invoice. Several lines on ONE invoice: same invoice number."),
+    ("ledger", "Sales ledger", 22, "req", "The income ledger in Tally, e.g. Sales. A new name is created under Sales Accounts (you tick to allow it)."),
+    ("description", "Description", 28, "opt", "What was sold on this line. Printed on the invoice."),
+    ("amount", "Amount before GST (Rs.)", 16, "req", "This line WITHOUT GST. More than 0."),
+    ("gst_rate", "GST rate %", 10, "opt", "0, 5, 12, 18 or 28 (any rate works). Empty or 0 = no GST on this line."),
+    ("gst_kind", "GST type", 14, "opt", "CGST + SGST (same state) or IGST (other state). Empty = CGST + SGST."),
+    ("credit_days", "Credit days", 10, "opt", "Days the customer has to pay. Empty = the usual days."),
+    ("customer_group", "New customer group", 20, "opt", "Only for a customer not yet in Tally. Empty = Sundry Debtors."),
+    ("gst_calc", "GST (worked out)", 13, "calc", "Amount x rate, filled by the formula. Not imported."),
+    ("line_total", "Line total (worked out)", 15, "calc", "Amount + GST, filled by the formula. Not imported."),
+]
+COLS = {"bill": BILL_COLS, "invoice": INVOICE_COLS}
+SHEET = {"bill": "Bills", "invoice": "Invoices"}
+ROWS = 500
+
+HEAD = PatternFill("solid", fgColor="1F4E79")
+REQ = PatternFill("solid", fgColor="C00000")
+CALC = PatternFill("solid", fgColor="7F7F7F")
+EX = PatternFill("solid", fgColor="F2F2F2")
+GREY = PatternFill("solid", fgColor="EDEDED")
+WHITE = Font(bold=True, color="FFFFFF")
+_thin = Side(style="thin", color="BFBFBF")
+BOX = Border(left=_thin, right=_thin, top=_thin, bottom=_thin)
+
+
+def section_code(schedule: str, serial: str) -> str:
+    return serial if schedule == "EXEMPT" else f"{schedule} {serial}"
+
+
+def headings(kind: str) -> List[str]:
+    return [h for _k, h, _w, _t, _n in COLS[kind]]
+
+
+def _col(kind: str, key: str) -> str:
+    from openpyxl.utils import get_column_letter
+    return get_column_letter([k for k, *_ in COLS[kind]].index(key) + 1)
+
+
+def _header(ws, kind: str) -> None:
+    for i, (_k, h, w, t, note) in enumerate(COLS[kind], start=1):
+        c = ws.cell(row=1, column=i, value=h + (" *" if t == "req" else ""))
+        c.font, c.border = WHITE, BOX
+        c.fill = REQ if t == "req" else CALC if t == "calc" else HEAD
+        c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
+        c.comment = Comment(note, "TallyFlow")
+        ws.column_dimensions[c.column_letter].width = w
+    ws.row_dimensions[1].height = 45
+    ws.freeze_panes = "A2"
+
+
+def _formulas(ws, kind: str, r: int) -> None:
+    a, g, ga = _col(kind, "amount"), _col(kind, "gst_rate"), (_col(kind, "gst_amount") if kind == "bill" else None)
+    gst = f'IF({ga}{r}<>"",N({ga}{r}),ROUND(N({a}{r})*N({g}{r})/100,2))' if ga else f"ROUND(N({a}{r})*N({g}{r})/100,2)"
+    if kind == "invoice":
+        c = ws[f"{_col(kind, 'gst_calc')}{r}"]
+        c.value, c.fill, c.number_format = f'=IF({a}{r}="","",{gst})', GREY, "#,##0.00"
+    c = ws[f"{_col(kind, 'line_total')}{r}"]
+    c.value, c.fill, c.number_format = f'=IF({a}{r}="","",N({a}{r})+{gst})', GREY, "#,##0.00"
+
+
+def _how(ws, kind: str) -> None:
+    doc = "bill" if kind == "bill" else "invoice"
+    lines = [
+        (f"TallyFlow - {doc.title()} import template", Font(bold=True, size=14)),
+        ("One file for one company. Choose the company in TallyFlow when you upload.", None), ("", None),
+        ("How it works", Font(bold=True, size=12)),
+        (f"1. Fill one row per LINE of a {doc} on the '{SHEET[kind]}' sheet. Columns with a red heading must be filled.", None),
+        (f"   A {doc} with several lines (items / GST rates) = several rows with the same "
+         + ("supplier and bill number." if kind == "bill" else "invoice number."), None),
+        (f"2. Upload the file in TallyFlow ({'Add Bill' if kind == 'bill' else 'Add Invoice'} > Import from Excel). Nothing goes to Tally yet: "
+         f"every {doc} is checked and shown as Ready, Check, New or Problem. Small mistakes can be fixed on the screen.", None),
+        (f"3. Post. Each {doc} goes into Tally exactly like one typed on the screen (TDS / GST worked out, audit log, Excel and SQLite copy).", None),
+        ("4. Download the result file. If something went wrong, 'Undo this import' deletes everything this file posted.", None),
+        (f"   A {doc} already in Tally is never posted twice.", None), ("", None),
+        ("Rules for each column", Font(bold=True, size=12)),
+    ]
+    for t, f in lines:
+        ws.append([t])
+        if f:
+            ws.cell(row=ws.max_row, column=1).font = f
+    for _k, h, _w, t, note in COLS[kind]:
+        ws.append([h + (" (must fill)" if t == "req" else " (filled for you)" if t == "calc" else ""), note])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color="C00000" if t == "req" else "7F7F7F" if t == "calc" else "000000")
+    ws.append([""])
+    ws.append(["Good to know"])
+    ws.cell(row=ws.max_row, column=1).font = Font(bold=True, size=12)
+    tips = ["- Amounts: numbers only; Rs. signs and commas are accepted too (12,500.50).",
+            "- Dates: type them as dates (02-12-2026). A date that could be read two ways is shown as Check.",
+            "- Do not change the column headings or their order. Empty rows are ignored. At most 500 rows per file.",
+            "- See the 'Example' sheet."]
+    if kind == "bill":
+        tips.insert(1, "- TDS is worked out by TallyFlow from the section, the PAN and the year's total, as on Add Bill. You do not type the TDS amount.")
+        tips.insert(2, "- Payments are not in this file: pay bills from TallyFlow as usual.")
+    else:
+        tips.insert(1, "- Invoice numbers you type must not already be in Tally. Empty = TallyFlow numbers them in order when posting.")
+        tips.insert(2, "- Money received is not in this file: record receipts in TallyFlow as usual.")
+    for t in tips:
+        ws.append([t])
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 110
+    for row in ws.iter_rows():
+        for c in row:
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+
+
+EXAMPLE_BILLS = [
+    [date(2026, 12, 2), "Sharma Stationers", "SS/1045", "Printing & Stationery", "Indirect Expenses", 1000, 18, None, "CGST + SGST", 15,
+     "Not applicable", None, None, "Goods purchase, below Rs. 50 lakh in the year"],
+    [date(2026, 12, 3), "Ravi Steel Traders", "RST/889", "Steel rods", "Purchase Accounts", 60000, 18, None, "IGST", 30,
+     "Not applicable", None, None, "Goods purchase"],
+    [date(2026, 12, 3), "Ravi Steel Traders", "RST/889", "Cement", "Purchase Accounts", 20000, 28, None, None, None, None, None, None, None],
+    [date(2026, 12, 3), "Ravi Steel Traders", "RST/889", "Freight", "Direct Expenses", 2000, 5, None, None, None, None, None, None, None],
+    [date(2026, 12, 5), "Ravi Builders", "RB-311", "Office repair work", "Indirect Expenses", 200000, 18, None, "CGST + SGST", None,
+     "Deduct", "393(1) Sl. 6(i)(b)", None, None],
+]
+EXAMPLE_INVOICES = [
+    [date(2026, 12, 2), "Asha Stores", None, "Sales", "Printer paper - 20 boxes", 10000, 18, "CGST + SGST", 15, None],
+    [date(2026, 12, 3), "Meena Traders", "INV/2026-27/101", "Course Fees", "Tally course - December batch", 20000, 18, "CGST + SGST", 30, None],
+    [date(2026, 12, 3), "Meena Traders", "INV/2026-27/101", "Sales", "Course books", 1500, 0, "CGST + SGST", 30, None],
+    [date(2026, 12, 5), "Delhi Tech Pvt Ltd", None, "Sales", "Software licence", 50000, 18, "IGST", 45, "Sundry Debtors"],
+]
+
+
+def build(kind: str, sections: Sequence[Dict[str, Any]] = (), parties: Sequence[str] = (), ledgers: Sequence[str] = (),
+          groups: Sequence[str] = (), company: str = "") -> bytes:
+    """The template as .xlsx bytes. `sections`: TDS rows (schedule, serial, category, rate_type, rate, no_pan_rate, threshold_text,
+    tally_ledger); `parties` / `ledgers` / `groups`: the company's names for the drop-downs (other names can still be typed)."""
+    wb = Workbook()
+    how = wb.active
+    how.title = "How to fill"
+    _how(how, kind)
+    if company:
+        how.insert_rows(2)
+        how["A2"] = f"Made for: {company}"
+        how["A2"].font = Font(bold=True, color="1F4E79")
+
+    ws = wb.create_sheet(SHEET[kind])
+    _header(ws, kind)
+    last = ROWS + 1
+    for r in range(2, last + 1):
+        ws[f"A{r}"].number_format = "DD-MM-YYYY"
+        ws[f"{_col(kind, 'amount')}{r}"].number_format = "#,##0.00"
+        _formulas(ws, kind, r)
+
+    codes: List[str] = []
+    if kind == "bill":
+        secs = wb.create_sheet("TDS sections")
+        secs.append(["TDS section code", "For", "TDS", "Rate %", "Rate % if no PAN", "When TDS starts", "TDS Payable ledger in Tally"])
+        for s in sections:
+            exempt = s["schedule"] == "EXEMPT"
+            code = section_code(s["schedule"], s["serial"])
+            rate = "rate in force (type it)" if s.get("rate_type") == "IN_FORCE" else s.get("rate")
+            secs.append([code, s.get("category"), "Exempt" if exempt else "Deduct", rate, "" if exempt else s.get("no_pan_rate"),
+                         s.get("threshold_text"), s.get("tally_ledger")])
+            codes.append(code)
+        for i, w in enumerate([22, 52, 9, 18, 14, 80, 36], start=1):
+            c = secs.cell(row=1, column=i)
+            c.font, c.fill = WHITE, HEAD
+            secs.column_dimensions[c.column_letter].width = w
+        secs.freeze_panes = "A2"
+
+    lists = wb.create_sheet("Lists")
+    columns = {"A": list(GST_TYPES), "B": list(TDS_MODES), "C": list(dict.fromkeys(list(groups) + GROUPS)) if kind == "bill" else [],
+               "D": sorted(set(parties), key=str.lower), "E": sorted(set(ledgers), key=str.lower)}
+    for col, values in columns.items():
+        for i, v in enumerate(values, start=1):
+            lists[f"{col}{i}"] = v
+    lists.sheet_state = "hidden"
+
+    def dv(rng_col: str, formula: str, title: str, msg: str, strict: bool = True) -> None:
+        v = DataValidation(type="list", formula1=formula, allow_blank=True, showErrorMessage=True, errorTitle=title, error=msg,
+                           errorStyle="stop" if strict else "warning")
+        ws.add_data_validation(v)
+        v.add(f"{rng_col}2:{rng_col}{last}")
+
+    dv(_col(kind, "gst_kind"), "=Lists!$A$1:$A$2", "GST type", "Choose CGST + SGST or IGST.")
+    if columns["D"]:
+        dv(_col(kind, "party"), f"=Lists!$D$1:$D${len(columns['D'])}", "Name", "Not in Tally yet. Keep it only if it is right.", strict=False)
+    if kind == "bill":
+        dv(_col(kind, "group"), f"=Lists!$C$1:$C${len(columns['C'])}", "Tally group", "Not a usual group. Keep it only if it is right.", strict=False)
+        dv(_col(kind, "tds"), "=Lists!$B$1:$B$3", "TDS", "Choose Deduct, Exempt or Not applicable.")
+        if codes:
+            dv(_col(kind, "tds_section"), f"='TDS sections'!$A$2:$A${len(codes) + 1}", "TDS section", "Choose a code from the TDS sections sheet.")
+        if columns["E"]:
+            dv(_col(kind, "item"), f"=Lists!$E$1:$E${len(columns['E'])}", "Item", "Not a ledger in Tally yet. Keep it only if it is right.", strict=False)
+    elif columns["E"]:
+        dv(_col(kind, "ledger"), f"=Lists!$E$1:$E${len(columns['E'])}", "Sales ledger", "Not in Tally yet. Keep it only if it is right.", strict=False)
+    for key, kw in (("amount", dict(type="decimal", operator="greaterThan", formula1="0")),
+                    ("gst_rate", dict(type="decimal", operator="between", formula1="0", formula2="100")),
+                    ("credit_days", dict(type="whole", operator="between", formula1="0", formula2="365"))):
+        v = DataValidation(allow_blank=True, showErrorMessage=True, errorTitle="Number", error="Type a number in the allowed range.", **kw)
+        ws.add_data_validation(v)
+        v.add(f"{_col(kind, key)}2:{_col(kind, key)}{last}")
+    v = DataValidation(type="date", operator="between", formula1="DATE(2000,1,1)", formula2="DATE(2100,12,31)", allow_blank=True,
+                       showErrorMessage=True, errorTitle="Date", error="Type a date, e.g. 02-12-2026.")
+    ws.add_data_validation(v)
+    v.add(f"A2:A{last}")
+
+    ex = wb.create_sheet("Example")
+    _header(ex, kind)
+    rows = EXAMPLE_BILLS if kind == "bill" else EXAMPLE_INVOICES
+    for i, r in enumerate(rows, start=2):
+        for c, val in enumerate(r, start=1):
+            ex.cell(row=i, column=c, value=val).fill = EX
+        ex[f"A{i}"].number_format = "DD-MM-YYYY"
+        _formulas(ex, kind, i)
+    note = ("Example only, never imported. Rows 3-5 have the same supplier and bill number, so they are ONE bill with three lines "
+            "(steel 18%, cement 28%, freight 5%)." if kind == "bill" else
+            "Example only, never imported. Rows 3 and 4 have the same invoice number, so they are ONE invoice with two lines.")
+    ex.cell(row=len(rows) + 3, column=1, value=note).font = Font(italic=True, color="808080")
+    wb.active = 1
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

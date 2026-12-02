@@ -196,11 +196,101 @@ def gst_summary(
     return rep
 
 
+def _month_vouchers(company: str, d_from: str, d_to: str) -> list:
+    """The GST vouchers of a period from Tally, with the usual 'open Tally / open the company' answers."""
+    tally_gateway.ensure_tally_online()
+    if company not in tally_gateway.fetch_open_companies():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Company '{company}' is not open in Tally Prime. Open it in Tally and try again.")
+    try:
+        return tally_gateway.fetch_gst_vouchers(company, d_from, d_to)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tally Prime is offline. Open Tally Prime and try again.")
+
+
+def _gst_plan(db: Session, company: str, month: str, opening: Optional[Dict[str, float]]):
+    from backend.app.services import gst_payment
+    d_from, d_to = gst_payment.month_range(month)
+    vouchers = _month_vouchers(company, d_from, d_to)
+    m = tally_gateway.fetch_masters(company)
+    parties = list(m.get("vendors") or []) + list(m.get("customers") or [])
+    taxes = list(m.get("duties_and_taxes") or m.get("tax_ledgers") or [])
+    return gst_payment.plan(db, company, month, vouchers, parties, taxes, opening)
+
+
+_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+@router.get("/gst-pay")
+def gst_pay_plan(company: str = Query(...), month: str = Query(..., pattern=_MONTH),
+                 opening_igst: Optional[float] = Query(None, ge=0), opening_cgst: Optional[float] = Query(None, ge=0), opening_sgst: Optional[float] = Query(None, ge=0),
+                 current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """What paying a month's GST means: credit used against each tax, cash to pay, credit carried forward, and the Tally entries.
+    The credit brought forward comes from the last GST payment made in TallyFlow unless it is typed (opening_*)."""
+    verify_company_scope(company, current_user)
+    typed = None if opening_igst is None and opening_cgst is None and opening_sgst is None else {"IGST": opening_igst or 0, "CGST": opening_cgst or 0, "SGST": opening_sgst or 0}
+    return _gst_plan(db, company, month, typed)
+
+
+class GstPayBody(BaseModel):
+    company: str
+    month: str = Field(..., pattern=_MONTH)
+    opening: Optional[Dict[str, float]] = Field(None, description="Credit brought forward {IGST, CGST, SGST}; empty = from the last GST payment")
+    bank_account: str = ""
+    paid_on: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    challan_no: str = Field("", max_length=60)
+
+
+@router.post("/gst-pay")
+def gst_pay(body: GstPayBody, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Pay a month's GST: a set-off Journal (Dr Output, Cr Input) and a Payment for the cash part (Dr Output, Cr bank) in Tally."""
+    from backend.app.services import gst_payment
+    verify_company_scope(body.company, current_user)
+    opening = None if body.opening is None else {h: max(0.0, float(body.opening.get(h) or 0)) for h in ("IGST", "CGST", "SGST")}
+    p = _gst_plan(db, body.company, body.month, opening)
+    return gst_payment.pay(db, body.company, body.month, p, body.bank_account, body.paid_on, body.challan_no, current_user)
+
+
+@router.delete("/gst-pay")
+def gst_pay_undo(company: str = Query(...), month: str = Query(..., pattern=_MONTH),
+                 current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Undo a month's GST payment: deletes its journal and payment from Tally (by MasterID)."""
+    from backend.app.services import gst_payment
+    verify_company_scope(company, current_user)
+    return gst_payment.undo(db, company, month, current_user)
+
+
+@router.get("/gst-payments")
+def gst_payments(company: str = Query(...), current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """The months whose GST was paid from TallyFlow."""
+    from backend.app.services import gst_payment
+    verify_company_scope(company, current_user)
+    return {"company": company, "months": gst_payment.paid_months(db, company)}
+
+
+@router.get("/tds-return")
+def tds_return(company: str = Query(...), fy: str = Query(..., pattern=r"^\d{4}-\d{2}$"), quarter: int = Query(..., ge=1, le=4),
+               format: str = Query("json", pattern="^(json|xlsx)$"),
+               current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """The quarterly TDS return data: one row per bill with TDS, the challans, the supplier certificates, and what to fix first."""
+    from backend.app.services import tds_return as tr
+    verify_company_scope(company, current_user)
+    if int(fy[5:]) != (int(fy[:4]) + 1) % 100:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The tax year must look like 2026-27.")
+    rep = tr.build(db, company, fy, quarter)
+    if format == "xlsx":
+        name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"TDS_return_{company}_{fy}_Q{quarter}.xlsx")
+        return Response(tr.to_xlsx(rep), media_type=_MEDIA["xlsx"], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return rep
+
+
 class TdsPaidBody(BaseModel):
     company: str
     month: str
     paid: bool = True
     supplier: Optional[str] = None     # tick only this supplier's TDS of the month
+    reason: str = ""                   # why it is unticked (goes in the audit log)
 
 
 @router.put("/to-pay/tds-paid")
@@ -210,5 +300,6 @@ def mark_tds_paid(body: TdsPaidBody, current_user: User = Depends(require_permis
     verify_company_scope(body.company, current_user)
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", body.month):
         raise HTTPException(status_code=422, detail="Month must look like 2026-11.")
-    to_pay.set_tds_paid(db, body.company, body.month, body.paid, current_user.username, body.supplier)
+    to_pay.set_tds_paid(db, body.company, body.month, body.paid, current_user.username, body.supplier,
+                        role=str(getattr(current_user, "role", "") or ""), reason=body.reason.strip()[:300])
     return {"ok": True}

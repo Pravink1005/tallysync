@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   FilePlus2,
   CheckCircle2,
@@ -33,6 +34,7 @@ import { checkPan, normalizePan } from '../utils/pan';
 import { useTdsSettings } from '../components/Tds/useTds';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { BillLines, type BillLineDraft, emptyLine, lineTotals, linesProblem, toPayload } from '../components/Bills/BillLines';
 
 interface SimpleAutocompleteProps {
   label: string;
@@ -223,9 +225,14 @@ export const AddBillPage: React.FC = () => {
   const money2 = (n: number) => Math.round(n * 100) / 100;
   const typedNum = parseFloat(amountTyped) || 0;
   const extraOn = gstExtra && gstPct > 0 && typedNum > 0;
-  const amount = extraOn ? String(money2(typedNum * (1 + gstPct / 100))) : amountTyped;   // the bill total that is posted
-  const gst = gstPct > 0 && typedNum > 0
-    ? String(extraOn ? money2(parseFloat(amount) - typedNum) : money2((typedNum * gstPct) / (100 + gstPct))) : '';
+  // A bill of several items / GST rates: the total and the GST come from its lines
+  const [multi, setMulti] = useState(false);
+  const [lines, setLines] = useState<BillLineDraft[]>([emptyLine(), emptyLine()]);
+  const lt = lineTotals(lines);
+  const singleAmount = extraOn ? String(money2(typedNum * (1 + gstPct / 100))) : amountTyped;
+  const amount = multi ? (lt.total > 0 ? String(lt.total) : '') : singleAmount;   // the bill total that is posted
+  const gst = multi ? (lt.gst > 0 ? String(lt.gst) : '')
+    : gstPct > 0 && typedNum > 0 ? String(extraOn ? money2(parseFloat(amount) - typedNum) : money2((typedNum * gstPct) / (100 + gstPct))) : '';
   const [tdsState, setTdsState] = useState<TdsPanelState>({ ready: false, choice: null, decision: null });
   const [tdsPanelKey, setTdsPanelKey] = useState(0);
 
@@ -368,9 +375,10 @@ export const AddBillPage: React.FC = () => {
         company: selectedCompany,
         vendor: vendor.trim(),
         ref: ref.trim(),
-        item: item.trim() || 'Goods/Services',
-        group: group,
+        item: (multi ? lines[0].item : item).trim() || 'Goods/Services',
+        group: multi ? lines[0].group : group,
         amount: numAmount,
+        ...(multi ? { lines: toPayload(lines) } : {}),
         date,
         ...(creditDays.trim() !== '' ? { credit_days: parseInt(creditDays, 10) } : {}),
         gst_amount: parseFloat(gst) || 0,
@@ -412,6 +420,8 @@ export const AddBillPage: React.FC = () => {
       setCreditDays('');
       setGstRate('');
       setGstCustom('');
+      setMulti(false);
+      setLines([emptyLine(), emptyLine()]);
       setSupplierPan('');
       setTdsState({ ready: false, choice: null, decision: null });
       setTdsPanelKey((k) => k + 1);
@@ -474,7 +484,11 @@ export const AddBillPage: React.FC = () => {
       error('Invoice Required', 'Bill / Invoice Number cannot be empty.');
       return;
     }
-    if (item.trim() && item.trim().length < 2) {
+    if (multi && linesProblem(lines)) {
+      error('Lines of the bill', linesProblem(lines));
+      return;
+    }
+    if (!multi && item.trim() && item.trim().length < 2) {
       error('Item', 'Product / Item must be at least 2 characters, or leave it empty.');
       return;
     }
@@ -529,6 +543,7 @@ export const AddBillPage: React.FC = () => {
               <CompanyOptions companies={companies} />
             </select>
           </label>
+          <Link to="/import" className="px-2.5 py-1.5 text-2xs font-bold text-text-muted hover:text-text border border-border rounded-lg">Import from Excel</Link>
           <button type="button" onClick={() => setIsCreateCompanyOpen(true)} title="Create a new company in Tally Prime"
             className="flex items-center gap-1 px-2.5 py-1.5 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg transition">
             <Plus className="w-3 h-3" /><span>New Company</span>
@@ -632,8 +647,16 @@ export const AddBillPage: React.FC = () => {
 
               </div>
 
+              <div className="flex items-center justify-between gap-2 -mb-1">
+                <span className="text-2xs uppercase tracking-wider text-text-muted font-bold">{multi ? 'Lines of the bill' : 'What was bought'}</span>
+                <button type="button" onClick={() => setMulti((m) => !m)} aria-pressed={multi}
+                  className="text-2xs font-bold text-primary hover:underline">
+                  {multi ? 'Back to one item' : '+ Several items or GST rates'}</button>
+              </div>
+              {multi && <BillLines lines={lines} onChange={setLines} items={masters?.items || []} groups={allAvailableGroups} />}
+
               {/* Row: Product / Item & Tally Group */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {!multi && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Product / Item */}
                 <div>
                   <SimpleAutocomplete
@@ -669,10 +692,17 @@ export const AddBillPage: React.FC = () => {
                     </p>
                   )}
                 </div>
-              </div>
+              </div>}
 
               {/* Bill Amount + Credit days */}
               <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-4">
+              {multi ? (
+                <div>
+                  <span className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">Bill total (₹)</span>
+                  <div className="w-full bg-surface-raised border border-border text-text text-xs font-mono font-bold rounded py-2.5 px-3" data-testid="multi-total">{amount || '0.00'}</div>
+                  <span className="text-2xs text-text-muted mt-1 block">Worked out from the lines. Check it matches the bill.</span>
+                </div>
+              ) : (
               <div>
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                   Bill Amount (₹) <span className="text-error">*</span>
@@ -695,7 +725,7 @@ export const AddBillPage: React.FC = () => {
                 <span className="text-2xs text-text-muted mt-1 block">
                   {gstExtra && gstPct > 0 ? 'Amount before GST (the GST is added on top).' : 'Total amount on the bill.'}
                 </span>
-              </div>
+              </div>)}
               <div>
                 <label htmlFor="credit-days" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                   Credit days
@@ -775,7 +805,7 @@ export const AddBillPage: React.FC = () => {
                     <label htmlFor="bill-gst" className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                       GST (%)
                     </label>
-                    <div className="flex gap-2">
+                    {!multi && <div className="flex gap-2">
                       <select
                         id="bill-gst"
                         value={gstRate}
@@ -799,8 +829,8 @@ export const AddBillPage: React.FC = () => {
                         ))}
                       </div>
                     )}
-                    </div>
-                    {gstPct > 0 && (
+                    </div>}
+                    {(multi ? lt.gst > 0 : gstPct > 0) && (
                       <div className="flex rounded-lg border border-border overflow-hidden text-2xs font-bold mt-2 w-full" role="radiogroup" aria-label="GST type">
                         {([['intra', 'Same state: CGST + SGST'], ['inter', 'Other state: IGST']] as ['intra' | 'inter', string][]).map(([k, text]) => (
                           <button key={k} type="button" role="radio" aria-checked={gstKind === k} onClick={() => setGstKind(k)}
@@ -809,7 +839,8 @@ export const AddBillPage: React.FC = () => {
                       </div>
                     )}
                     <span className="text-2xs text-text-muted mt-1 block" data-testid="gst-help">
-                      {!gst ? (tdsOn ? 'Pick the rate if the bill shows GST. TDS is worked out before GST.' : 'Pick the rate if the bill shows GST.')
+                      {multi ? (lt.gst > 0 ? `GST ₹${gst} from the lines${tdsOn ? `; TDS on ₹${lt.base.toFixed(2)}` : ''}.` : 'Choose the GST of each line on the left.')
+                        : !gst ? (tdsOn ? 'Pick the rate if the bill shows GST. TDS is worked out before GST.' : 'Pick the rate if the bill shows GST.')
                         : extraOn ? `GST ₹${gst} on top: bill total ₹${parseFloat(amount).toFixed(2)}${tdsOn ? `; TDS on ₹${typedNum.toFixed(2)}` : ''}.`
                           : `GST ₹${gst} inside the amount${tdsOn ? `; TDS on ₹${money2(parseFloat(amount) - parseFloat(gst)).toFixed(2)}` : ''}.`}
                     </span>
@@ -869,7 +900,7 @@ export const AddBillPage: React.FC = () => {
                   {gstAmt > 0 && <div className="flex justify-between gap-3"><dt className="text-text-muted">Amount before GST</dt><dd className="font-mono">{inr(parsedAmount - gstAmt)}</dd></div>}
                   {gstAmt > 0 && gstSplit.map(([name, v]) => (
                     <div key={name} className="flex justify-between gap-3" data-testid={`preview-gst-${name.toLowerCase()}`}>
-                      <dt className="text-text-muted">+ {name}{gstPct > 0 ? ` ${name === 'IGST' ? gstPct : gstPct / 2}%` : ''}</dt><dd className="font-mono">{inr(v)}</dd>
+                      <dt className="text-text-muted">+ {name}{!multi && gstPct > 0 ? ` ${name === 'IGST' ? gstPct : gstPct / 2}%` : ''}</dt><dd className="font-mono">{inr(v)}</dd>
                     </div>
                   ))}
                   <div className={`flex justify-between gap-3 ${gstAmt > 0 ? 'border-t border-border pt-1.5' : ''}`}><dt className="font-semibold text-text">Bill total</dt><dd className="font-mono font-semibold">{inr(parsedAmount)}</dd></div>
@@ -897,17 +928,19 @@ export const AddBillPage: React.FC = () => {
 
               <div className="border-t border-border pt-2 space-y-1.5 text-xs" data-testid="preview-entries">
                 <div className="text-3xs uppercase tracking-wider font-bold text-text-muted">Entries made in Tally</div>
-                {/* Debit Line */}
-                <div className="flex justify-between items-center gap-3">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
-                    <span className="text-text font-medium truncate">{item.trim() || 'Goods/Services'}</span>
-                    <span className="text-3xs text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">
-                      {group}
-                    </span>
-                  </div>
-                  <span className="font-mono font-bold text-text">{inr(parsedAmount - gstAmt)}</span>
-                </div>
+                {/* Debit Line(s): one per line of the bill */}
+                {(multi ? lines.map((l) => [l.item.trim() || 'Item', l.group, parseFloat(l.amount) || 0] as [string, string, number])
+                  : [[item.trim() || 'Goods/Services', group, parsedAmount - gstAmt] as [string, string, number]]).map(([n, g, a], i) => (
+                  <div key={i} className="flex justify-between items-center gap-3" data-testid="preview-entry-item">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-2xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
+                      <span className="text-text font-medium truncate">{n}</span>
+                      <span className="text-3xs text-primary font-bold bg-primary/10 px-1.5 py-0.2 rounded">
+                        {g}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-text">{inr(a)}</span>
+                  </div>))}
 
                 {/* Debit Lines: the GST paid on the purchase */}
                 {gstSplit.map(([name, v]) => (

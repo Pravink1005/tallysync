@@ -1,0 +1,103 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+
+const doc = (id: number, ref: string, label: string, over: Record<string, unknown> = {}) => ({
+  id, seq: id, rows: [id + 1], label, include: true, accept_new: false, status: 'waiting', postable: label === 'ready' || label === 'check',
+  data: { date: '2026-12-0' + id, party: 'Blue Star', ref, gst_kind: 'intra', credit_days: null, lines: [{ row: id + 1, amount: 1000, gst_rate: 18, item: 'Rent', group: 'Indirect Expenses' }],
+    tds: { mode: null, section: '', rate: null, reason: '' } },
+  messages: label === 'problem' ? [{ level: 'problem', text: "Supplier 'Blue Str' is not in Tally. Did you mean: Blue Star?" }]
+    : label === 'new' ? [{ level: 'new', text: "New customer 'Delhi Tech' will be created in Tally." }] : [],
+  result: { preview: { base: 1000, gst: 180, total: 1180, party: 'Blue Star' } }, ...over,
+});
+const batch = (status: string, docs: unknown[], counts: Record<string, number>) => ({
+  id: 'b1', company: 'QA Co', kind: 'bill', file_name: 'bills.xlsx', status, docs,
+  counts: { total: 3, lines: 3, ready: 0, check: 0, new: 0, problem: 0, posted: 0, pending: 0, failed: 0, to_post: 0, ...counts },
+  totals: { to_post: { base: 2000, gst: 360, total: 2360, tds: 0 }, all: { base: 3000, gst: 540, total: 3540, tds: 0 } },
+});
+const CHECKED = batch('checked', [doc(1, 'B-1', 'ready'), doc(2, 'B-2', 'check'), doc(3, 'B-3', 'problem')], { ready: 1, check: 1, problem: 1, to_post: 2 });
+const HALF = batch('posting', [doc(1, 'B-1', 'ready', { status: 'posted', result: { voucher_no: '41' } }), doc(2, 'B-2', 'check'), doc(3, 'B-3', 'problem')], { posted: 1, problem: 1, to_post: 1 });
+const DONE = batch('done', [doc(1, 'B-1', 'ready', { status: 'posted' }), doc(2, 'B-2', 'check', { status: 'posted' }), doc(3, 'B-3', 'problem')], { posted: 2, problem: 1 });
+
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => true }) }));
+const toast = { success: vi.fn(), error: vi.fn() };
+vi.mock('../context/ToastContext', () => ({ useToast: () => toast }));
+vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }), useTallyOnline: () => true }));
+vi.mock('../services/api', () => {
+  const api = {
+    get: vi.fn((url: string) => Promise.resolve({ data: url === '/imports' ? { imports: [] } : { vendors: ['Blue Star'] } })),
+    post: vi.fn(), patch: vi.fn(), delete: vi.fn(),
+  };
+  return { api, default: api };
+});
+
+import { ImportPage } from '../pages/ImportPage';
+import { api } from '../services/api';
+
+const mount = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><ImportPage /></MemoryRouter>
+  </QueryClientProvider>,
+);
+
+const checkFile = async () => {
+  mount();
+  fireEvent.change(await screen.findByLabelText('Excel file'), { target: { files: [new File(['x'], 'bills.xlsx')] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Check the file' }));
+  await screen.findByText(/bills\.xlsx/);
+};
+
+describe('Import from Excel', () => {
+  beforeEach(() => { vi.mocked(api.post).mockReset(); vi.mocked(api.patch).mockReset(); vi.mocked(api.delete).mockReset(); });
+
+  it('uploads the file, shows each bill with its label, and a Problem cannot be ticked', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECKED });
+    await checkFile();
+    const form = vi.mocked(api.post).mock.calls[0][1] as FormData;
+    expect([form.get('kind'), form.get('company')]).toEqual(['bill', 'QA Co']);
+    const rows = screen.getAllByTestId('import-row');
+    expect(rows.map((r) => within(r).getAllByText(/Ready|Check|Problem/)[0].textContent)).toEqual(['Ready', 'Check', 'Problem']);
+    expect(rows[2].textContent).toContain('Did you mean: Blue Star');
+    expect(within(rows[2]).queryByRole('checkbox')).toBeNull();
+    expect(screen.getByTestId('to-post').textContent).toContain('2 bill(s) to post');
+  });
+
+  it('Edit saves the fix and the bill is checked again', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECKED });
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: { ...CHECKED, docs: [CHECKED.docs[0], CHECKED.docs[1], doc(3, 'B-3', 'ready')] } });
+    await checkFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit B-3' }));
+    const box = screen.getByRole('dialog', { name: 'Edit bill' });
+    fireEvent.change(within(box).getByLabelText('Supplier'), { target: { value: 'Blue Star' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'Save and check again' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/imports/b1/docs/3', expect.objectContaining({ data: expect.objectContaining({ party: 'Blue Star', ref: 'B-3' }) })));
+    await waitFor(() => expect(screen.getAllByTestId('import-row')[2].textContent).toContain('Ready'));
+  });
+
+  it('posts a few at a time until done, then offers the result file and Undo', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECKED }).mockResolvedValueOnce({ data: HALF }).mockResolvedValueOnce({ data: DONE });
+    await checkFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Post 2 to Tally' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Import finished', expect.stringContaining('2 bill(s) posted')));
+    expect(vi.mocked(api.post).mock.calls.slice(1).map((c) => c[0])).toEqual(['/imports/b1/post', '/imports/b1/post']);
+    expect(screen.getByRole('button', { name: /Result file/ })).toBeTruthy();
+    vi.mocked(api.delete).mockResolvedValueOnce({ data: { ...DONE, status: 'undone', undo: { deleted: 2, kept: [] } } });
+    fireEvent.click(screen.getByRole('button', { name: /Undo this import/ }));
+    const box = screen.getByRole('dialog', { name: 'Undo this import?' });
+    expect(box.textContent).toContain('Every bill this file posted (2)');
+    fireEvent.click(within(box).getByRole('button', { name: 'Yes, delete 2 from Tally' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/imports/b1', { data: { reason: '' } }));
+    expect(await screen.findByText('This import was undone.')).toBeTruthy();
+  });
+
+  it('a new customer is posted only after ticking "Create the new names in Tally"', async () => {
+    const NEW = { ...batch('checked', [doc(1, '', 'new')], { new: 1 }), kind: 'invoice' };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: NEW });
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: NEW });
+    await checkFile();
+    fireEvent.click(screen.getByLabelText('Create the new names in Tally'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/imports/b1/docs/1', { accept_new: true }));
+  });
+});

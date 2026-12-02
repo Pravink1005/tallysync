@@ -68,10 +68,12 @@ def resolve(db: Session, company: str, vendor: str, given: Optional[int]) -> Opt
 
 def due_date(bill_date: str, tally_due: str, terms: Dict[str, Any], vendor: str) -> tuple[str, str]:
     """(due date YYYY-MM-DD, 'tally' | 'credit days') for a bill dated `bill_date` (YYYY-MM-DD)."""
-    if tally_due:
-        return tally_due, "tally"
+    from backend.app.services.supplier_report import iso   # Tally gives YYYYMMDD; Python 3.10 cannot read that
+    due = iso(tally_due)
+    if due:
+        return due, "tally"
     try:
-        return (date.fromisoformat(bill_date) + timedelta(days=days_for(terms, vendor))).isoformat(), "credit days"
+        return (date.fromisoformat(iso(bill_date) or bill_date) + timedelta(days=days_for(terms, vendor))).isoformat(), "credit days"
     except ValueError:
         return "", ""
 

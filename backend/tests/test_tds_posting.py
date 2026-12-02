@@ -411,7 +411,7 @@ OPEN = {"company": CO, "vendor": "Blue Star", "ref": "T-1", "date": "2026-11-01"
 @pytest.fixture
 def edits(tds, monkeypatch):
     calls = {"update": [], "delete": []}
-    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a: OPEN)
+    monkeypatch.setattr(bills_router, "open_bill_for_change", lambda c, r, a, v=None: OPEN)
     monkeypatch.setattr(bills_router, "update_bill_transaction", lambda **kw: calls["update"].append(kw) or (True, "updated"))
     monkeypatch.setattr(bills_router, "delete_bill_transaction", lambda **kw: calls["delete"].append(kw) or (True, "deleted"))
     return calls

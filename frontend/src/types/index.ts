@@ -105,6 +105,8 @@ export interface BillItem {
   tds_section?: string | null;
   tds_outcome?: string | null;
   gst_amount?: number | null;
+  /** a bill of several lines (items / GST rates); amount before GST per line */
+  lines?: { item: string; group: string; amount: number; gst_rate: number; gst_amount?: number | null }[] | null;
 }
 
 export interface PagedBillsResponse {
@@ -147,6 +149,12 @@ export interface PaymentDisbursementDetail {
   /** Payment / Receipt, or Debit Note / Credit Note (a return: settles the bill but is not money) */
   voucher_type?: string;
   is_note?: boolean;
+  /** Tally's id of the voucher; TallyFlow only ever changes or deletes a voucher by it */
+  master_id?: string;
+  can_delete?: boolean;
+  /** a plain payment against one bill: date, amount, mode, bank and UTR can be changed */
+  can_edit?: boolean;
+  edit?: { account: string; mode: string; instrument_ref: string; instrument_date: string; against: string } | null;
 }
 
 export interface BillJourneyItem {

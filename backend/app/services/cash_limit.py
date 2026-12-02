@@ -164,7 +164,7 @@ def single_limit_error(rule: Dict[str, Any], amount: float) -> Optional[str]:
 
 
 def check_payment(db: Session, *, company: str, supplier: str, date: str, amount: float, user: User,
-                  confirm_day_notice: bool = False) -> Dict[str, Any]:
+                  confirm_day_notice: bool = False, less: float = 0.0) -> Dict[str, Any]:
     """Refuse (409 cash_limit) a cash payment above the single limit; ask the user to
     confirm (409 cash_day_notice) when the day's cash to the supplier goes above
     the day limit. Returns {"notice_confirmed": bool}."""
@@ -177,6 +177,7 @@ def check_payment(db: Session, *, company: str, supplier: str, date: str, amount
         return {"notice_confirmed": False}
 
     paid, checked = cash_paid_on_day(db, company, supplier, date)
+    paid = max(0.0, paid - float(less or 0))            # an edit: the payment being replaced is not counted
     total = paid + float(amount)
     if total <= rule["day_limit"] + 0.001:
         return {"notice_confirmed": False}

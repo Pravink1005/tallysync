@@ -4,17 +4,19 @@ import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { TdsReportPage } from './TdsReportPage';
 import { SupplierTaxPage } from './SupplierTaxPage';
+import { TdsReturnPage } from './TdsReturnPage';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 
-/** TDS in one place: the register and report, and the suppliers' PAN details (two tabs). */
+/** TDS in one place: the register and report, the quarterly return, and the suppliers' PAN details. */
 export const TdsHubPage: React.FC = () => {
   const { hasPermission } = useAuth();
   const { companies, company, setCompany } = useCompanies();
   const [sp, setSp] = useSearchParams();
   const canRegister = hasPermission('reports');
   const canPan = hasPermission('all_suppliers');
-  const tab: 'register' | 'pan' = sp.get('tab') === 'pan' ? (canPan ? 'pan' : 'register') : canRegister ? 'register' : 'pan';
-  const tabs = ([['register', 'Register and report', canRegister], ['pan', 'Supplier PAN', canPan]] as const).filter(([, , ok]) => ok);
+  const want = sp.get('tab');
+  const tab: 'register' | 'return' | 'pan' = want === 'pan' ? (canPan ? 'pan' : 'register') : want === 'return' && canRegister ? 'return' : canRegister ? 'register' : 'pan';
+  const tabs = ([['register', 'Register and report', canRegister], ['return', 'Quarterly return', canRegister], ['pan', 'Supplier PAN', canPan]] as const).filter(([, , ok]) => ok);
 
   return (
     <div className="space-y-3">
@@ -33,7 +35,7 @@ export const TdsHubPage: React.FC = () => {
           <CompanyOptions companies={companies} />
         </select>
       </div>
-      {tab === 'register' ? <TdsReportPage /> : <SupplierTaxPage />}
+      {tab === 'register' ? <TdsReportPage /> : tab === 'return' ? <TdsReturnPage /> : <SupplierTaxPage />}
     </div>
   );
 };

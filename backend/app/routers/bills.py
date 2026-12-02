@@ -213,6 +213,7 @@ def get_unpaid_bills(
 
     ts_map = _get_bill_timestamps()
     tds_map = tds_register.by_bills(db, {str(b.get("company") or "") for b in paged_slice})
+    lines_map = _bill_lines(db, {str(b.get("company") or "").strip().lower() for b in paged_slice})
     items = []
     for b in paged_slice:
         orig = float(b.get("original_amount") or b.get("amount", 0.0))
@@ -261,6 +262,7 @@ def get_unpaid_bills(
                 billwise_off=(b_comp, b.get("vendor", "")) in billwise_off,
                 overdue_days=b.get("overdue_days"),
                 days_to_due=b.get("days_to_due"),
+                lines=lines_map.get((b_comp.strip().lower(), b_ref.lower())),
             )
         )
 
@@ -287,6 +289,11 @@ def create_bill(
     (response has queued=true); see services/pending_queue.py.
     """
     verify_company_scope(req.company, current_user)
+    return post_bill(db, current_user, req)
+
+
+def post_bill(db: Session, current_user: User, req: BillCreateRequest) -> dict:
+    """Everything Add Bill does after the permission check (also used by the Excel import, row by row)."""
 
     if pending_queue.waiting_bill(db, req.company, req.ref, req.vendor):
         raise HTTPException(
@@ -360,6 +367,7 @@ def create_bill(
         credit_days=credit_terms.resolve(db, req.company, req.vendor, req.credit_days),
         **_tds_kwargs(plan),
         **bill_gst.kwargs(req.gst_amount, req.tds, req.gst_kind),
+        item_lines=bill_gst.item_lines(req.lines),
     )
 
     if not success:
@@ -418,6 +426,9 @@ def _bill_details(req, dec=None) -> dict:
     kind = bill_gst.kind_of(getattr(req, "tds", None), getattr(req, "gst_kind", None))
     if kind and (getattr(req, "gst_amount", 0) or 0) > 0:      # remembered, so an edit keeps the CGST + SGST / IGST split
         out.update({"gst_amount": float(req.gst_amount), "gst_kind": kind})
+    lines = bill_gst.lines_for_record(getattr(req, "lines", None))
+    if lines:
+        out["lines"] = lines
     if dec:
         out.update(tds_register.details_for_voucher(dec))
     return out
@@ -435,10 +446,13 @@ def edit_bill(
 
     # Paid-bill protection, read fresh from Tally: any payment against the bill
     # (also one entered in Tally by hand) blocks the edit (409 with the reason).
-    open_bill_for_change(req.company, bill_ref, "edited")
+    # The bill is found by number AND its supplier (before this edit): numbers are per supplier.
+    orig_vendor = (req.original_vendor or "").strip() or None
+    old_rec = _bill_record(db, req.company, bill_ref, orig_vendor)
+    orig_vendor = orig_vendor or (old_rec.vendor if old_rec else None)
+    open_bill_for_change(req.company, bill_ref, "edited", orig_vendor)
 
     from backend.app.models import VoucherRecord
-    old_rec = _bill_record(db, req.company, bill_ref)
     tag = old_rec.id if old_rec else voucher_folders.new_tag()
 
     # TDS: keep the bill's earlier choice unless a new one is given, and re-calculate it on the new amount.
@@ -454,6 +468,15 @@ def edit_bill(
         dec = _tds_decision(db, req.company, req.vendor, req.date, req.amount, gst, choice, exclude_ids=[e.id for e in old_entries])
     plan = dec.plan if dec else None
     old_details = json.loads(old_rec.details or "{}") if old_rec else {}
+    lines = req.lines
+    if lines is None and len(old_details.get("lines") or []) > 1:      # a bill of several lines: they stay as they were
+        if abs(float(old_details.get("amount") or 0) - float(req.amount)) > 0.01:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=(
+                f"Bill #{bill_ref} has {len(old_details['lines'])} lines. To change its amount, delete the bill and enter it again "
+                "with the right lines (date, supplier and credit days can be changed here)."))
+        lines = old_details["lines"]
+        req = req.model_copy(update={"item": old_details.get("item") or req.item, "group": old_details.get("group") or req.group,
+                                     "gst_amount": old_details.get("gst_amount", req.gst_amount)})
     gst = req.gst_amount if req.gst_amount is not None else (old_entry.gst_amount if old_entry else (old_details.get("gst_amount") or 0))
     kind = bill_gst.kind_of(choice, req.gst_kind or None) or old_details.get("gst_kind")
     gst_kw = bill_gst.kwargs(gst, {}, kind)
@@ -473,6 +496,8 @@ def edit_bill(
         **({"extra_narration": _narration("", dec)} if dec else {}),
         **_tds_kwargs(plan),
         **gst_kw,
+        item_lines=bill_gst.item_lines(lines),
+        orig_vendor=orig_vendor,
     )
 
     if not success:
@@ -481,6 +506,8 @@ def edit_bill(
                "group": req.group or "Fixed Assets", "amount": float(req.amount), "edited": True}
     if kind and gst and float(gst) > 0:
         details.update({"gst_amount": float(gst), "gst_kind": kind})
+    if bill_gst.lines_for_record(lines):
+        details["lines"] = bill_gst.lines_for_record(lines)
     if dec:
         details.update(tds_register.details_for_voucher(dec))
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="bill", user=current_user, details=details)
@@ -493,11 +520,28 @@ def edit_bill(
     return out
 
 
-def _bill_record(db: Session, company: str, ref: str):
+def _bill_lines(db: Session, companies: set) -> dict:
+    """(company, bill no) -> the lines of each posted bill that has several (lower case keys)."""
+    from backend.app.models import VoucherRecord
+    out = {}
+    for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all():
+        if (r.company or "").strip().lower() in companies and r.details and '"lines"' in r.details:
+            try:
+                ls = json.loads(r.details).get("lines") or []
+            except ValueError:
+                continue
+            if len(ls) > 1:
+                out[((r.company or "").strip().lower(), (r.ref or "").strip().lower())] = ls
+    return out
+
+
+def _bill_record(db: Session, company: str, ref: str, vendor: Optional[str] = None):
+    """TallyFlow's record of a posted bill: by number, and by supplier when one is given (numbers are per supplier)."""
     from backend.app.models import VoucherRecord
     return next((r for r in db.query(VoucherRecord).filter(VoucherRecord.kind == "bill", VoucherRecord.status == "posted").all()
                  if r.company.strip().lower() == company.strip().lower()
-                 and (r.ref or "").strip().lower() == ref.strip().lower()), None)
+                 and (r.ref or "").strip().lower() == ref.strip().lower()
+                 and (not vendor or (r.vendor or "").strip().lower() == vendor.strip().lower())), None)
 
 
 @router.delete("/{bill_ref}")
@@ -510,9 +554,10 @@ def delete_bill(
     """Delete an open purchase bill from Tally Prime (Paid-bill protection enforced)."""
     verify_company_scope(req.company, current_user)
 
-    # Paid-bill protection, read fresh from Tally (see edit_bill).
-    open_bill_for_change(req.company, bill_ref, "deleted")
-    del_rec = _bill_record(db, req.company, bill_ref)
+    # Paid-bill protection, read fresh from Tally (see edit_bill); found by number AND supplier.
+    vendor = (req.vendor or "").strip() or None
+    open_bill_for_change(req.company, bill_ref, "deleted", vendor)
+    del_rec = _bill_record(db, req.company, bill_ref, vendor)
     del_entries = tds_register.live_for_bill(db, req.company, bill_ref, tag=del_rec.id if del_rec else None,
                                              vendor=del_rec.vendor if del_rec else None)
 
@@ -522,6 +567,7 @@ def delete_bill(
         reason=req.reason,
         username=current_user.username,
         role=current_user.role,
+        vendor=vendor,
     )
 
     if not success:

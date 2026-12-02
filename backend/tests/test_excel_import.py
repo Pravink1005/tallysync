@@ -1,0 +1,305 @@
+"""Excel import of bills and invoices: reading the template, grouping lines, the checks, fixing on the screen,
+posting in date order through Add Bill / Add Invoice, Continue after a stop, the result file and Undo. Tally is faked."""
+
+from __future__ import annotations
+
+import io
+from datetime import date
+
+import pytest
+from openpyxl import load_workbook
+
+from backend.app.models import AppSetting, GstPayment, ImportBatch, ImportDoc, TdsDeposit
+from backend.app.routers import bills as bills_router
+from backend.app.routers import customers as customers_router
+from backend.app.services import customer_changes, excel_import as ei, import_templates as tpl, tally_gateway
+from backend.tests.test_voucher_folders import env  # noqa: F401  (fixture: fake Tally for Add Bill)
+from src import tally_service
+from src.audit_service import get_audit_logs
+
+CO = "QA_Company_A"
+
+
+def xlsx(kind, rows, headings=None):
+    """A filled template (rows = lists in template column order, without the worked-out columns)."""
+    wb = load_workbook(io.BytesIO(tpl.build(kind)))
+    ws = wb[tpl.SHEET[kind]]
+    if headings:
+        for i, h in enumerate(headings, start=1):
+            ws.cell(row=1, column=i, value=h)
+    for r, row in enumerate(rows, start=2):
+        for c, v in enumerate(row, start=1):
+            ws.cell(row=r, column=c, value=v)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def bill(d, sup, ref, item, amt, rate=18, **kw):
+    row = [d, sup, ref, item, kw.get("group", "Indirect Expenses"), amt, rate, kw.get("gst_amount"), kw.get("gst_kind", "CGST + SGST"),
+           kw.get("days"), kw.get("tds"), kw.get("section"), kw.get("tds_rate"), kw.get("reason")]
+    return row
+
+
+def inv(d, cust, no, ledger, amt, rate=18, **kw):
+    return [d, cust, no, ledger, kw.get("desc", "Work"), amt, rate, kw.get("gst_kind", "CGST + SGST"), kw.get("days"), kw.get("group")]
+
+
+@pytest.fixture
+def tally(env, monkeypatch, TestingSessionLocal):  # noqa: F811
+    with TestingSessionLocal() as db:
+        for m in (ImportBatch, ImportDoc, TdsDeposit, GstPayment):
+            db.query(m).delete()
+        db.query(AppSetting).filter(AppSetting.key.like("import_names|%")).delete(synchronize_session=False)
+        db.commit()
+    state = {"bills": {"Blue Star": [{"ref": "OLD-1", "bill_amount": 100.0, "allocations": []}]},
+             "invoice_refs": ["INV/2026-27/005"], "posted_invoices": [], "unpaid": [], "deleted": [], "fail": set()}
+    masters = {"vendors": ["Blue Star", "Sharma Stationers", "Ravi Steel Traders"], "customers": ["Asha Stores", "Meena Traders"],
+               "income_ledgers": ["Sales", "Course Fees"], "all_ledgers": ["Sales", "Course Fees", "Cash", "Rent"], "cash": ["Cash"]}
+    monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: masters)
+    monkeypatch.setattr(tally_gateway, "fetch_open_companies", lambda: [CO])
+    monkeypatch.setattr(tally_gateway, "fetch_supplier_transactions",
+                        lambda c, names: {n: [dict(t) for t in state["bills"].get(n, [])] for n in names})
+    monkeypatch.setattr(tally_gateway, "fetch_customer_transactions", lambda c, names: {})
+    from backend.app.services import invoices
+    monkeypatch.setattr(invoices, "invoice_refs", lambda tx: list(state["invoice_refs"]))
+
+    inner = bills_router.create_bill_transaction                    # the env fake: records the voucher for the folder lookup
+
+    def create(**kw):
+        if kw["ref"] in state["fail"]:
+            return False, "Tally said no"
+        state["unpaid"].append({"company": CO, "vendor": kw["vendor"], "ref": kw["ref"], "date": kw["date"].replace("-", ""),
+                                "voucher_no": "9", "master_id": f"M-{kw['ref']}", "amount": kw["amount"], "original_amount": kw["amount"],
+                                "settled_amount": 0, "payments": []})
+        state.setdefault("bill_calls", []).append(kw)
+        return inner(**kw)
+    monkeypatch.setattr(bills_router, "create_bill_transaction", create)
+    monkeypatch.setattr(tally_gateway, "create_bill_transaction", create)
+    monkeypatch.setattr(tally_gateway, "fetch_unpaid_bills", lambda cs: [dict(r) for r in state["unpaid"]])
+    monkeypatch.setattr(tally_gateway, "execute_tally_write", lambda f, *a, **k: f(*a, **k))
+
+    def delete(company, vch_date, vch_type, vch_no, host=None, port=None, master_id=""):
+        assert master_id, "a Tally voucher must only ever be deleted by its MasterID"
+        state["deleted"].append((vch_type, master_id))
+        state["unpaid"] = [r for r in state["unpaid"] if r["master_id"] != master_id]
+        return {"deleted": 1}
+    monkeypatch.setattr(tally_service, "delete_single_voucher", delete)
+
+    def post_invoice(db, user, req):
+        if req.invoice_no in state["fail"]:
+            from fastapi import HTTPException
+            raise HTTPException(400, "Tally said no")
+        no = req.invoice_no or f"INV/2026-27/{len(state['posted_invoices']) + 10:03d}"
+        state["posted_invoices"].append(req)
+        return {"success": True, "invoice_no": no, "customer": req.customer, "voucher_no": str(len(state["posted_invoices"])), "tally_id": "TF-X"}
+    monkeypatch.setattr(customers_router, "post_invoice_entry", post_invoice)
+    monkeypatch.setattr(customer_changes, "delete_invoice", lambda db, user, c, cust, ref, reason: state["deleted"].append(("Sales", ref)))
+    yield state
+
+
+def upload(client, headers, kind, rows, **kw):
+    return client.post("/api/imports", data={"kind": kind, "company": CO}, headers=headers,
+                       files={"file": ("bills.xlsx", xlsx(kind, rows, **kw), "application/octet-stream")})
+
+
+def docs_by_ref(rep):
+    return {d["data"]["ref"] or f"row{d['rows'][0]}": d for d in rep["docs"]}
+
+
+# ----------------------------------------------------------------------------- the template and reading
+
+def test_the_template_has_the_sheets_and_the_company_names():
+    wb = load_workbook(io.BytesIO(tpl.build("bill", [{"schedule": "393(1)", "serial": "Sl. 2(ii)(a)", "category": "Rent"}], ["Blue Star"], ["Rent"])))
+    assert wb.sheetnames == ["How to fill", "Bills", "TDS sections", "Lists", "Example"]
+    assert [c.value for c in wb["Bills"][1]][:6] == ["Bill date *", "Supplier name *", "Bill / invoice no *", "Item / service", "Goes to (Tally group)", "Amount before GST (Rs.) *"]
+    assert wb["TDS sections"]["A2"].value == "393(1) Sl. 2(ii)(a)" and wb["Lists"]["D1"].value == "Blue Star"
+    wb = load_workbook(io.BytesIO(tpl.build("invoice")))
+    assert wb.sheetnames == ["How to fill", "Invoices", "Lists", "Example"]
+
+
+def test_cells_are_read_kindly():
+    assert ei.parse_amount("Rs. 1,180.50") == (1180.5, "") and ei.parse_amount("₹ 500") == (500.0, "") and ei.parse_amount("abc")[0] is None
+    assert ei.parse_date(date(2026, 12, 2))[0] == "2026-12-02" and ei.parse_date("02-Dec-2026")[0] == "2026-12-02"
+    iso, doubt, _ = ei.parse_date("03/04/2026")
+    assert iso == "2026-04-03" and "day first" in doubt                  # could be 3 April or 4 March: Check
+    assert ei.parse_date("25/12/2026") == ("2026-12-25", "", "") and ei.parse_date("31/02/2026")[2]
+
+
+def test_a_changed_or_wrong_file_is_refused(client, superadmin_headers, tally):
+    heads = tpl.headings("bill")
+    heads[1], heads[2] = heads[2], heads[1]
+    r = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 100)], headings=heads)
+    assert r.status_code == 422 and "Column B should be 'Supplier name'" in r.json()["detail"]
+    r = client.post("/api/imports", data={"kind": "invoice", "company": CO}, headers=superadmin_headers,
+                    files={"file": ("x.xlsx", xlsx("bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 100)]), "application/octet-stream")})
+    assert r.status_code == 422 and "bill template" in r.json()["detail"]
+    assert upload(client, superadmin_headers, "bill", []).status_code == 422
+
+
+# ----------------------------------------------------------------------------- checks
+
+def test_rows_of_one_bill_become_one_bill_with_lines_and_each_bill_is_checked(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 3), "Ravi Steel Traders", "RST/889", "Steel rods", 60000, 18, group="Purchase Accounts", gst_kind="IGST"),
+            bill(None, "Ravi Steel Traders", "RST/889", "Cement", "Rs. 20,000", 28, gst_kind=None),
+            bill(None, "Ravi Steel Traders", "RST/889", "Freight", 2000, 5, gst_kind=None),
+            bill(date(2026, 12, 2), "Sharma Stationer", "SS/1", "Paper", 1000),            # name not quite right
+            bill(date(2026, 12, 2), "Blue Star", "OLD-1", "Rent", 100),                    # already in Tally
+            bill("03/04/2026", "Blue Star", "B-7", "Rent", 500, gst_kind=None),            # date could be read two ways, GST type empty
+            bill(date(2026, 12, 4), "Blue Star", "B-8", "Rent", "abc")]
+    r = upload(client, superadmin_headers, "bill", rows)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    d = docs_by_ref(rep)
+    assert rep["counts"]["total"] == 5 and rep["counts"]["lines"] == 7
+    rst = d["RST/889"]
+    assert rst["rows"] == [2, 3, 4] and rst["label"] == "ready" and rst["result"]["preview"] == {"base": 82000.0, "gst": 16500.0, "total": 98500.0, "party": "Ravi Steel Traders"}
+    assert rst["data"]["gst_kind"] == "inter"
+    assert d["SS/1"]["label"] == "problem" and "Did you mean: Sharma Stationers" in d["SS/1"]["messages"][0]["text"]
+    assert d["OLD-1"]["label"] == "problem" and "already in Tally" in d["OLD-1"]["messages"][0]["text"]
+    texts = [m["text"] for m in d["B-7"]["messages"]]
+    assert d["B-7"]["label"] == "check" and any("day first" in t for t in texts) and any("CGST + SGST" in t for t in texts)
+    assert d["B-8"]["label"] == "problem" and any("'abc' is not a number" in m["text"] for m in d["B-8"]["messages"])
+    assert [x["data"]["ref"] for x in rep["docs"]] == ["B-7", "SS/1", "OLD-1", "RST/889", "B-8"]      # posting order: by date
+
+
+def test_lines_of_one_bill_that_disagree_are_a_problem(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 3), "Blue Star", "B-1", "Rent", 100, days=15), bill(date(2026, 12, 4), "Blue Star", "B-1", "Water", 50, days=30)]
+    d = upload(client, superadmin_headers, "bill", rows).json()["docs"][0]
+    assert d["label"] == "problem" and sum("All lines of one bill must agree" in m["text"] for m in d["messages"]) == 2
+
+
+def test_fix_on_the_screen_and_the_name_is_remembered(client, superadmin_headers, tally):
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 2), "Sharma Stationer", "SS/1", "Paper", 1000)]).json()
+    doc = rep["docs"][0]
+    r = client.patch(f"/api/imports/{rep['id']}/docs/{doc['id']}", json={"data": {"party": "Sharma Stationers"}}, headers=superadmin_headers)
+    assert r.status_code == 200 and r.json()["docs"][0]["label"] == "ready"
+    again = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 5), "Sharma Stationer", "SS/2", "Paper", 10)]).json()["docs"][0]
+    assert again["label"] == "ready" and "chosen in an earlier import" in again["messages"][0]["text"]
+    assert get_audit_logs(company=CO, action="IMPORT_ROW_EDITED", limit=1)
+
+
+def test_month_already_paid_is_a_check(client, superadmin_headers, tally, TestingSessionLocal):
+    with TestingSessionLocal() as db:
+        db.add(GstPayment(company=CO, month="2026-12", plan="{}", cash=0, carry="{}", paid_by="t"))
+        db.commit()
+    d = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 2), "Blue Star", "B-1", "Rent", 100)]).json()["docs"][0]
+    assert d["label"] == "check" and "GST of 2026-12 is already paid" in d["messages"][0]["text"]
+
+
+# ----------------------------------------------------------------------------- posting, continue, result, undo
+
+def test_post_in_date_order_through_add_bill_and_never_twice(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 5), "Blue Star", "B-2", "Rent", 1000),
+            bill(date(2026, 12, 3), "Ravi Steel Traders", "RST/9", "Steel rods", 60000, group="Purchase Accounts"),
+            bill(None, "Ravi Steel Traders", "RST/9", "Freight", 2000, 5),
+            bill(date(2026, 12, 4), "Nobody", "X-1", "Rent", 10),                       # Problem: never posted
+            bill(date(2026, 12, 6), "Blue Star", "B-3", "Rent", 10)]                     # unticked: skipped
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    skip = docs_by_ref(rep)["B-3"]["id"]
+    client.patch(f"/api/imports/{rep['id']}/docs/{skip}", json={"include": False}, headers=superadmin_headers)
+    out = client.post(f"/api/imports/{rep['id']}/post?limit=1", headers=superadmin_headers).json()
+    assert out["status"] == "posting" and out["counts"]["posted"] == 1
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    assert out["status"] == "done" and out["counts"]["posted"] == 2
+    calls = tally["bill_calls"]
+    assert [c["ref"] for c in calls] == ["RST/9", "B-2"]
+    assert calls[0]["item_lines"] == [("Steel rods", "Purchase Accounts", 60000.0), ("Freight", "Indirect Expenses", 2000.0)]
+    assert calls[0]["amount"] == 72900 and calls[0]["gst_lines"] == [("CGST", 5450.0), ("SGST", 5450.0)]
+    d = docs_by_ref(out)
+    assert d["X-1"]["status"] == "waiting" and d["B-3"]["status"] == "waiting" and not d["B-3"]["postable"]
+    client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers)
+    assert len(tally["bill_calls"]) == 2                                                   # nothing posted twice
+    wb = load_workbook(io.BytesIO(client.get(f"/api/imports/{rep['id']}/result", headers=superadmin_headers).content))
+    vals = [r for r in wb["Result"].iter_rows(values_only=True) if r and isinstance(r[0], int)]
+    assert {r[3]: r[8] for r in vals if r[3]} == {"RST/9": "Posted", "X-1": "Not posted: problem", "B-2": "Posted", "B-3": "Skipped (unticked)"}
+
+
+def test_a_failed_bill_does_not_stop_the_others_and_can_be_tried_again(client, superadmin_headers, tally):
+    tally["fail"].add("B-1")
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 10),
+                                                      bill(date(2026, 12, 2), "Blue Star", "B-2", "Rent", 20)]).json()
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    d = docs_by_ref(out)
+    assert out["status"] == "done" and d["B-1"]["status"] == "failed" and "Tally said no" in d["B-1"]["result"]["message"] and d["B-2"]["status"] == "posted"
+    tally["fail"].clear()
+    out = client.post(f"/api/imports/{rep['id']}/post?retry_failed=true", headers=superadmin_headers).json()
+    assert docs_by_ref(out)["B-1"]["status"] == "posted" and [c["ref"] for c in tally["bill_calls"]] == ["B-2", "B-1"]
+
+
+def test_tally_offline_puts_bills_in_pending_and_undo_removes_them(client, superadmin_headers, tally, env):  # noqa: F811
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 10)]).json()
+    env.online = False
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    assert out["docs"][0]["status"] == "pending" and out["docs"][0]["result"]["pending_id"]
+    env.online = True
+    out = client.request("DELETE", f"/api/imports/{rep['id']}", json={"reason": "wrong file"}, headers=superadmin_headers).json()
+    assert out["status"] == "undone" and out["docs"][0]["status"] == "undone" and out["undo"]["deleted"] == 1
+
+
+def test_undo_deletes_each_posted_bill_by_masterid_and_keeps_a_paid_one(client, superadmin_headers, tally):
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 10),
+                                                      bill(date(2026, 12, 2), "Blue Star", "B-2", "Rent", 20)]).json()
+    client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers)
+    tally["unpaid"][1]["settled_amount"] = 5                                             # B-2 got a payment in the meantime
+    tally["unpaid"].append({**tally["unpaid"][0], "vendor": "Sharma Stationers", "master_id": "M-OTHER"})   # same number, other supplier
+    out = client.request("DELETE", f"/api/imports/{rep['id']}", json={"reason": "wrong month"}, headers=superadmin_headers).json()
+    assert tally["deleted"] == [("Journal", "M-B-1")]                                     # only Blue Star's B-1, by MasterID
+    assert out["undo"]["deleted"] == 1 and "B-2" in out["undo"]["kept"][0] and "payments against it" in out["undo"]["kept"][0]
+    assert out["status"] != "undone" and docs_by_ref(out)["B-2"]["status"] == "posted"
+    assert "wrong month" in get_audit_logs(company=CO, action="IMPORT_UNDONE", limit=1)[0]["diff_summary"]
+
+
+# ----------------------------------------------------------------------------- invoices
+
+def test_invoices_lines_new_names_and_numbers(client, superadmin_headers, tally):
+    rows = [inv(date(2026, 12, 2), "Asha Stores", None, "Sales", 10000),
+            inv(date(2026, 12, 3), "Meena Traders", "INV/2026-27/101", "Course Fees", 20000),
+            inv(date(2026, 12, 3), "Meena Traders", "INV/2026-27/101", "Sales", 1500, 0),
+            inv(date(2026, 12, 4), "Delhi Tech", None, "Software Sales", 50000, gst_kind="IGST"),
+            inv(date(2026, 12, 5), "Asha Stores", "INV/2026-27/005", "Sales", 10),             # number already in Tally
+            inv(date(2026, 12, 6), "Asha Stores", "INV/2026-27/101", "Sales", 10)]             # same number, other customer
+    rep = upload(client, superadmin_headers, "invoice", rows).json()
+    d = docs_by_ref(rep)
+    assert rep["counts"]["total"] == 4
+    assert d["row2"]["label"] == "ready" and d["INV/2026-27/101"]["label"] == "problem"
+    assert any("One invoice number, one customer" in m["text"] for m in d["INV/2026-27/101"]["messages"])
+    assert d["INV/2026-27/005"]["label"] == "problem"
+    new = d["row5"]
+    assert new["label"] == "new" and not new["postable"]
+    assert {m["text"].split("'")[1] for m in new["messages"] if m["level"] == "new"} == {"Delhi Tech", "Software Sales"}
+    client.patch(f"/api/imports/{rep['id']}/docs/{new['id']}", json={"accept_new": True}, headers=superadmin_headers)
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    assert out["counts"]["posted"] == 2
+    reqs = tally["posted_invoices"]
+    assert [(r.customer, r.invoice_no, r.gst_kind, [(x.ledger, x.amount, x.gst_rate) for x in r.lines]) for r in reqs] == [
+        ("Asha Stores", "", "intra", [("Sales", 10000.0, 18.0)]), ("Delhi Tech", "", "inter", [("Software Sales", 50000.0, 18.0)])]
+    out = client.request("DELETE", f"/api/imports/{rep['id']}", json={"reason": "test"}, headers=superadmin_headers).json()
+    assert sorted(x[1] for x in tally["deleted"]) == ["INV/2026-27/010", "INV/2026-27/011"]
+
+
+def test_needs_the_add_bill_or_add_invoice_permission(client, customer_a_headers, tally):
+    r = upload(client, customer_a_headers, "invoice", [inv(date(2026, 12, 1), "Asha Stores", None, "Sales", 10)])   # has add_bill only
+    assert r.status_code == 403 and "add_invoice" in r.json()["detail"]
+    assert client.get("/api/imports/template?kind=invoice", headers=customer_a_headers).status_code == 403
+    assert client.get("/api/imports/template?kind=bill", headers=customer_a_headers).status_code == 200
+
+
+from backend.tests.test_tds_posting import tds  # noqa: E402,F401  (fixture: TDS on for the company, Blue Star has a PAN)
+
+
+def test_with_tds_on_each_bill_needs_a_tds_choice_and_shows_the_tds(client, superadmin_headers, tds, tally):  # noqa: F811
+    rows = [bill(date(2026, 12, 1), "Blue Star", "T-1", "Repairs", 100000, tds="Deduct", section="393(1) Sl. 6(i)(b)"),
+            bill(date(2026, 12, 2), "Blue Star", "T-2", "Repairs", 100),
+            bill(date(2026, 12, 3), "Blue Star", "T-3", "Paper", 100, tds="Not applicable"),
+            bill(date(2026, 12, 4), "Blue Star", "T-4", "Paper", 100, tds="Deduct", section="999 Sl. 1")]
+    d = docs_by_ref(upload(client, superadmin_headers, "bill", rows).json())
+    assert d["T-1"]["result"]["preview"]["tds"] == 2000.0 and "2% u/s" in d["T-1"]["result"]["preview"]["tds_text"]
+    assert d["T-2"]["label"] == "problem" and "fill the TDS column" in d["T-2"]["messages"][-1]["text"]
+    assert d["T-3"]["label"] == "problem" and "write why" in d["T-3"]["messages"][-1]["text"]
+    assert d["T-4"]["label"] == "problem" and "not in TallyFlow's TDS sections" in d["T-4"]["messages"][-1]["text"]
+    only_t1 = upload(client, superadmin_headers, "bill", rows[:1]).json()["id"]          # a file with just the good bill
+    out = client.post(f"/api/imports/{only_t1}/post", headers=superadmin_headers).json()
+    assert out["docs"][0]["status"] == "posted" and out["docs"][0]["result"]["tds"] == 2000.0
+    assert tds.calls[-1]["tds_amount"] == 2000.0 and tds.calls[-1]["ref"] == "T-1"

@@ -43,6 +43,48 @@ def _empty() -> Dict[str, float]:
     return {"CGST": 0.0, "SGST": 0.0, "IGST": 0.0}
 
 
+TRADE_TYPES = ("sales", "purchase", "credit note", "debit note")
+
+
+def is_settlement(v: Dict[str, Any], taxable: float) -> bool:
+    """A Payment / Journal / Contra / Receipt with GST lines but nothing taxed: it pays GST to the government or sets
+    input credit off against output GST (TallyFlow's own GST payment is one). It is not GST on a sale or purchase."""
+    vt = (v.get("type") or "").lower()
+    return taxable <= 0.004 and not any(t in vt for t in TRADE_TYPES)
+
+
+def classify(v: Dict[str, Any], party_set: set) -> Optional[Dict[str, Any]]:
+    """How a voucher's GST counts: output or input, the GST by head, the taxable value, and whether it is only a GST
+    payment / set-off (`settlement`). None when it has no GST line."""
+    gst_lines = [(n, a, gst_head(n)) for n, a in v["lines"] if gst_head(n)]
+    if not gst_lines:
+        return None
+    vt = (v.get("type") or "").lower()
+    is_cn, is_dn = "credit note" in vt, "debit note" in vt
+    heads = _empty()
+    for _n, a, h in gst_lines:
+        heads[h] += abs(a)
+    if is_cn:
+        side, sign = "output", -1        # sales return: less output GST
+    elif is_dn:
+        side, sign = "input", -1         # purchase return: less input GST
+    else:
+        debit = sum(-a for _n, a, _h in gst_lines if a < 0)
+        credit = sum(a for _n, a, _h in gst_lines if a > 0)
+        side, sign = ("input", 1) if debit >= credit else ("output", 1)
+    gst_sign_negative = side == "input" if not (is_cn or is_dn) else side == "output"   # the GST lines' own direction
+    party = v.get("party") or next((n for n, _a in v["lines"] if n.strip().lower() in party_set), "")
+    taxable = 0.0
+    for n, a in v["lines"]:
+        low = n.strip().lower()
+        if gst_head(n) or low in party_set or low == party.strip().lower() or "tds" in low or "round" in low:
+            continue
+        if (a < 0) == gst_sign_negative:
+            taxable += abs(a)
+    return {"side": side, "sign": sign, "heads": heads, "taxable": taxable, "party": party, "is_cn": is_cn, "is_dn": is_dn,
+            "settlement": is_settlement(v, taxable)}
+
+
 def compute(company: str, vouchers: Iterable[Dict[str, Any]], parties: Iterable[str], date_from: str, date_to: str,
             missing_split: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """`vouchers` as tally_service.get_gst_vouchers returns them; `parties` are the supplier and customer ledgers."""
@@ -51,34 +93,17 @@ def compute(company: str, vouchers: Iterable[Dict[str, Any]], parties: Iterable[
     by_rate: Dict[tuple, Dict[str, float]] = defaultdict(lambda: {"taxable": 0.0, "CGST": 0.0, "SGST": 0.0, "IGST": 0.0, "count": 0})
     rows: List[Dict[str, Any]] = []
     checks: List[Dict[str, Any]] = []
+    settlements: List[Dict[str, Any]] = []
 
     for v in vouchers:
-        gst_lines = [(n, a, gst_head(n)) for n, a in v["lines"] if gst_head(n)]
-        if not gst_lines:
+        c = classify(v, party_set)
+        if c is None:
             continue
-        vt = (v.get("type") or "").lower()
-        is_cn, is_dn = "credit note" in vt, "debit note" in vt
-        heads = _empty()
-        for _n, a, h in gst_lines:
-            heads[h] += abs(a)
-        if is_cn:
-            side, sign = "output", -1        # sales return: less output GST
-        elif is_dn:
-            side, sign = "input", -1         # purchase return: less input GST
-        else:
-            debit = sum(-a for _n, a, _h in gst_lines if a < 0)
-            credit = sum(a for _n, a, _h in gst_lines if a > 0)
-            side, sign = ("input", 1) if debit >= credit else ("output", 1)
-        gst_sign_negative = side == "input" if not (is_cn or is_dn) else side == "output"   # the GST lines' own direction
-        party = v.get("party") or next((n for n, _a in v["lines"] if n.strip().lower() in party_set), "")
-        taxable = 0.0
-        for n, a in v["lines"]:
-            low = n.strip().lower()
-            if gst_head(n) or low in party_set or low == party.strip().lower() or "tds" in low or "round" in low:
-                continue
-            if (a < 0) == gst_sign_negative:
-                taxable += abs(a)
+        side, sign, heads, taxable, party, is_cn, is_dn = c["side"], c["sign"], c["heads"], c["taxable"], c["party"], c["is_cn"], c["is_dn"]
         total = heads["CGST"] + heads["SGST"] + heads["IGST"]
+        if c["settlement"]:                          # a GST payment or set-off: expected, not a problem, so not under "to check"
+            settlements.append({"date": v["date"], "type": v.get("type"), "number": v.get("number"), "ref": v.get("ref") or "", "gst": _r(total)})
+            continue
         rate = snap_rate(total / taxable * 100) if taxable > 0.004 else None
         m = v["date"][:7]
         for h in heads:
@@ -119,7 +144,7 @@ def compute(company: str, vouchers: Iterable[Dict[str, Any]], parties: Iterable[
                    "output_heads": {h: _r(sum(r["output"][h] for r in month_rows)) for h in ("CGST", "SGST", "IGST")},
                    "input_heads": {h: _r(sum(r["input"][h] for r in month_rows)) for h in ("CGST", "SGST", "IGST")},
                    "vouchers": len(rows)},
-        "months": month_rows, "by_rate": rate_rows, "vouchers": rows, "checks": checks,
+        "months": month_rows, "by_rate": rate_rows, "vouchers": rows, "checks": checks, "settlements": settlements,
     }
 
 

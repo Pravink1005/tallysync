@@ -264,13 +264,23 @@ def _forget_company_reads(company: str) -> None:
         _read_cache.pop(key, None)
 
 
-def open_bill_for_change(company: str, ref: str, action: str) -> Dict[str, Any]:
+def open_bill_for_change(company: str, ref: str, action: str, vendor: Optional[str] = None) -> Dict[str, Any]:
     """The bill as Tally has it now, if it may be edited / deleted: not paid at all.
-    Raises 409 when Tally has a payment against it (also one entered in Tally by hand)."""
+    Raises 409 when Tally has a payment against it (also one entered in Tally by hand).
+    The bill is found by its number AND supplier: two suppliers can use the same bill number. Without a supplier,
+    a number that several suppliers' open bills share is refused rather than guessed."""
     from backend.app.services import unpaid_bills
     _forget_company_reads(company)  # decide on a fresh read, never on a cached one
-    row = next((b for b in fetch_unpaid_bills([company])
-                if str(b.get("ref")).strip().lower() == ref.strip().lower()), None)
+    want = lambda x: str(x or "").strip().lower()  # noqa: E731
+    rows = [b for b in fetch_unpaid_bills([company]) if want(b.get("ref")) == want(ref)]
+    if vendor and want(vendor):
+        rows = [b for b in rows if want(b.get("vendor")) == want(vendor)]
+    elif len(rows) > 1:
+        names = ", ".join(sorted({str(b.get("vendor") or "?") for b in rows}))
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=f"Bill '{ref}' is open for more than one supplier in Tally ({names}). "
+                                   f"Open it from that supplier's line so the right bill is {action}.")
+    row = rows[0] if rows else None
     problem = unpaid_bills.change_problem(row, ref, action)
     if problem:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=problem)
@@ -294,6 +304,7 @@ def create_bill_transaction(
     tds_amount: float = 0.0,
     tds_gross_up: bool = False,
     gst_lines: Optional[list] = None,
+    item_lines: Optional[list] = None,
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -326,6 +337,7 @@ def create_bill_transaction(
             tds_amount=tds_amount,
             tds_gross_up=tds_gross_up,
             gst_lines=gst_lines,
+            item_lines=item_lines,
         )
         success = bool(res.get("success"))
         if success:
@@ -344,13 +356,14 @@ def create_bill_transaction(
                     "date": date,
                     **({"credit_days": int(credit_days)} if credit_days else {}),
                     **({"tds": float(tds_amount), "tds_ledger": tds_ledger} if tds_amount else {}),
+                    **({"lines": [{"item": n, "group": g, "amount": float(a)} for n, g, a in item_lines]} if item_lines and len(item_lines) > 1 else {}),
                 },
                 diff_summary=f"Created Bill #{ref} for Rs. {float(amount):,.2f} ({vendor})"
                              + (f", TDS Rs. {float(tds_amount):,.2f} deducted" if tds_amount else ""),
             )
             append_bill_to_excel(
                 date_val=date,
-                item_name=item,
+                item_name=item if not (item_lines and len(item_lines) > 1) else f"{item_lines[0][0]} + {len(item_lines) - 1} more",
                 vendor_name=vendor,
                 amount=amount,
                 company=target_company,
@@ -392,10 +405,12 @@ def update_bill_transaction(
     tds_amount: float = 0.0,
     tds_gross_up: bool = False,
     gst_lines: Optional[list] = None,
+    item_lines: Optional[list] = None,
+    orig_vendor: Optional[str] = None,
 ) -> Tuple[bool, str]:
     def _call():
         try:
-            bill = open_bill_for_change(company, orig_ref, "edited")
+            bill = open_bill_for_change(company, orig_ref, "edited", orig_vendor)
         except HTTPException as exc:
             return False, str(exc.detail)
         old_vch_date = bill.get("date", "")
@@ -427,6 +442,7 @@ def update_bill_transaction(
             tds_amount=tds_amount,
             tds_gross_up=tds_gross_up,
             gst_lines=gst_lines,
+            item_lines=item_lines,
         )
         if success:
             log_activity(
@@ -450,16 +466,17 @@ def delete_bill_transaction(
     reason: str,
     username: str,
     role: str = "admin",
+    vendor: Optional[str] = None,
 ) -> Tuple[bool, str]:
     def _call():
         try:
-            bill = open_bill_for_change(company, ref, "deleted")
+            bill = open_bill_for_change(company, ref, "deleted", vendor)
         except HTTPException as exc:
             return False, str(exc.detail)
         vch_date = bill.get("date", "")
         vch_no = bill.get("voucher_no", "")
         amt = bill.get("amount", 0.0)
-        vendor = bill.get("vendor", "")
+        bill_vendor = bill.get("vendor", "")
         if not bill.get("master_id"):
             return False, f"Could not identify bill '{ref}' exactly in Tally; delete it in Tally."
 
@@ -479,7 +496,7 @@ def delete_bill_transaction(
                 action="BILL_DELETE",
                 company=company,
                 target_ref=ref,
-                old_values={"vendor": vendor, "amount": amt, "ref": ref, "date": vch_date},
+                old_values={"vendor": bill_vendor, "amount": amt, "ref": ref, "date": vch_date},
                 diff_summary=f"Permanently deleted Bill #{ref} for Rs. {amt:,.2f} ({reason or 'N/A'})",
             )
         return success, msg
@@ -742,4 +759,39 @@ def pay_tds_challan_transaction(company: str, date: str, bank: str, lines: list,
                          new_values={"month": month_label, "bank": bank, "amount": res.get("amount"), "lines": [[n, float(a)] for n, a in lines]},
                          diff_summary=f"Paid TDS of {month_label} Rs. {float(res.get('amount') or 0):,.2f} from {bank}" + (f", challan {challan_no}" if challan_no else ""))
         return ok, (res.get("message") or ("TDS payment posted to Tally." if ok else "Tally did not accept the TDS payment.")), res
+    return execute_tally_write(_call)
+
+
+def pay_gst_transaction(company: str, date: str, setoff_dr: list, setoff_cr: list, cash_lines: list, bank: str, challan_no: str,
+                        month_label: str, username: str, role: str) -> Tuple[bool, str, Dict[str, Any]]:
+    """Post a month's GST set-off journal and cash payment to Tally and write it to the audit log."""
+    from src.tally_service import post_gst_payment
+
+    def _call():
+        res = post_gst_payment(company, date, setoff_dr, setoff_cr, cash_lines, bank, challan_no=challan_no, month_label=month_label,
+                               host=_tally_host(), port=_tally_port())
+        ok = bool(res.get("success"))
+        if ok:
+            log_activity(username=username, role=role, action="GST_PAID", company=company, target_ref=challan_no or month_label,
+                         new_values={"month": month_label, "bank": bank, "setoff": res.get("setoff"), "cash": res.get("cash"),
+                                     "journal": res.get("journal_id"), "payment": res.get("payment_id")},
+                         diff_summary=f"GST of {month_label}: set off Rs. {float(res.get('setoff') or 0):,.2f}, paid Rs. {float(res.get('cash') or 0):,.2f}"
+                                      + (f" from {bank}, challan {challan_no}" if res.get("cash") else ""))
+        return ok, res.get("message") or ("GST posted to Tally." if ok else "Tally did not accept the GST payment."), res
+    return execute_tally_write(_call)
+
+
+def undo_gst_transaction(company: str, date: str, journal_id: str, payment_id: str, month_label: str, username: str, role: str) -> Tuple[bool, str]:
+    """Delete a month's GST payment and set-off from Tally (by MasterID) and write it to the audit log."""
+    from src.tally_service import delete_single_voucher
+
+    def _call():
+        for vtype, mid in (("Payment", payment_id), ("Journal", journal_id)):
+            if mid:
+                res = delete_single_voucher(company, date, vtype, "", _tally_host(), _tally_port(), master_id=str(mid))
+                if not res.get("success"):
+                    return False, f"Tally did not delete the GST {vtype.lower()}: {res.get('line_error') or res.get('message') or 'unknown reason'}"
+        log_activity(username=username, role=role, action="GST_PAYMENT_UNDONE", company=company, target_ref=month_label,
+                     new_values={"journal": journal_id, "payment": payment_id}, diff_summary=f"GST payment of {month_label} removed from Tally")
+        return True, "Removed from Tally."
     return execute_tally_write(_call)

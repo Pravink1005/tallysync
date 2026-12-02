@@ -211,3 +211,29 @@ def test_edit_delete_refused_without_an_exact_tally_id(fake_reads, monkeypatch):
             for t in txs:
                 if t["type"] == "Journal":
                     t["master_id"] = f"M{t['voucher_no']}"
+
+
+# ----------------------------------------------------------------------------- the same bill number for two suppliers
+
+def test_edit_and_delete_find_the_bill_by_number_and_supplier(monkeypatch, client, superadmin_headers):
+    rows = [{"company": "PK", "vendor": "Blue Star", "ref": "INV-1", "date": "20261101", "voucher_no": "1", "master_id": "M-BS",
+             "amount": 100.0, "original_amount": 100.0, "settled_amount": 0, "payments": []},
+            {"company": "PK", "vendor": "Kokila", "ref": "INV-1", "date": "20261102", "voucher_no": "2", "master_id": "M-KO",
+             "amount": 200.0, "original_amount": 200.0, "settled_amount": 0, "payments": []}]
+    monkeypatch.setattr(tally_gateway, "fetch_unpaid_bills", lambda cs: [dict(r) for r in rows])
+    assert tally_gateway.open_bill_for_change("PK", "INV-1", "deleted", "Kokila")["master_id"] == "M-KO"
+    assert tally_gateway.open_bill_for_change("PK", "inv-1", "edited", " blue star ")["master_id"] == "M-BS"
+    with pytest.raises(HTTPException) as e:                                  # no supplier given: refused, never guessed
+        tally_gateway.open_bill_for_change("PK", "INV-1", "deleted")
+    assert e.value.status_code == 409 and "more than one supplier" in e.value.detail and "Kokila" in e.value.detail
+    with pytest.raises(HTTPException):                                       # that supplier has no open bill INV-1
+        tally_gateway.open_bill_for_change("PK", "INV-1", "deleted", "Ravi")
+
+    deleted = []
+    from src import tally_service
+    monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    monkeypatch.setattr(tally_gateway, "delete_bill_record", lambda **kw: deleted.append(kw["master_id"]) or (True, "deleted"), raising=False)
+    monkeypatch.setattr(tally_service, "delete_bill_record", lambda **kw: deleted.append(kw["master_id"]) or (True, "deleted"))
+    r = client.request("DELETE", "/api/bills/INV-1", json={"company": "PK", "vendor": "Kokila", "reason": "duplicate"}, headers=superadmin_headers)
+    assert r.status_code == 200, r.text
+    assert deleted == ["M-KO"]                                               # Kokila's bill, not Blue Star's

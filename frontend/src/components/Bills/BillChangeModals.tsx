@@ -25,9 +25,10 @@ export const BillEditModal: React.FC<Props> = ({ bill, company, onClose, onDone 
   const [editAmount, setEditAmount] = useState((bill.gross_amount ?? bill.amount).toString());
   const [editGst, setEditGst] = useState(bill.gst_amount != null ? String(bill.gst_amount) : '');
   const [editDate, setEditDate] = useState(toInputDateFormat(bill.date) || new Date().toISOString().slice(0, 10));
+  const several = (bill.lines?.length ?? 0) > 1;   // its lines stay; date and supplier can be changed
   const mutation = useMutation({
     mutationFn: async () => api.put(`/bills/${encodeURIComponent(bill.ref)}`, {
-      company: bill.company || company, vendor: editVendor.trim(), item: editItem.trim(), group: editGroup.trim() || 'Fixed Assets',
+      company: bill.company || company, vendor: editVendor.trim(), original_vendor: bill.vendor, item: editItem.trim(), group: editGroup.trim() || 'Fixed Assets',
       amount: parseFloat(editAmount), date: editDate, ...(bill.tds_outcome ? { gst_amount: parseFloat(editGst) || 0 } : {}),
     }),
     onSuccess: () => { success('Bill Updated', `Bill #${bill.ref} updated in Tally Prime.`); onDone(); },
@@ -77,7 +78,16 @@ export const BillEditModal: React.FC<Props> = ({ bill, company, onClose, onDone 
                 />
               </div>
 
-              <div>
+              {several && (
+                <div className="rounded border border-border bg-surface-raised p-2.5 text-xs space-y-1" data-testid="edit-bill-lines">
+                  <div className="text-2xs uppercase tracking-wider text-text-muted font-bold">{bill.lines!.length} lines (they stay as they are)</div>
+                  {bill.lines!.map((l, i) => (
+                    <div key={i} className="flex justify-between gap-2"><span className="truncate">{l.item} <span className="text-text-muted">· {l.group}{l.gst_rate ? ` · GST ${l.gst_rate}%` : ''}</span></span>
+                      <span className="font-mono">{formatINR(l.amount)}</span></div>))}
+                  <div className="text-2xs text-text-muted pt-1">To change the lines or the amount, delete this bill and enter it again.</div>
+                </div>
+              )}
+              {!several && <div>
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                   Product / Expense Item
                 </label>
@@ -89,9 +99,9 @@ export const BillEditModal: React.FC<Props> = ({ bill, company, onClose, onDone 
                   onChange={(e) => setEditItem(e.target.value)}
                   className="w-full bg-background border border-border text-text text-xs rounded px-3 py-1.5 focus:outline-none focus:border-primary"
                 />
-              </div>
+              </div>}
 
-              <div>
+              {!several && <div>
                 <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                   Tally Group
                 </label>
@@ -119,7 +129,7 @@ export const BillEditModal: React.FC<Props> = ({ bill, company, onClose, onDone 
                 <span className="text-3xs text-text-muted mt-0.5 block">
                   Parent account group in Tally Prime (auto-provisions if new).
                 </span>
-              </div>
+              </div>}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -131,11 +141,13 @@ export const BillEditModal: React.FC<Props> = ({ bill, company, onClose, onDone 
                     step="0.01"
                     min="0.01"
                     required
+                    disabled={several}
+                    aria-label="Bill amount"
                     value={editAmount}
                     onChange={(e) => setEditAmount(e.target.value)}
                     className="w-full bg-background border border-border text-text text-xs font-mono font-bold rounded px-3 py-1.5 focus:outline-none focus:border-primary"
                   />
-                  {bill.tds_outcome && (
+                  {bill.tds_outcome && !several && (
                     <div className="mt-1.5 space-y-1.5" data-testid="edit-tds-note">
                       <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold">GST included (₹)
                         <input type="number" step="0.01" min="0" value={editGst} onChange={(e) => setEditGst(e.target.value)} aria-label="GST included"
@@ -197,7 +209,7 @@ export const BillDeleteModal: React.FC<Props> = ({ bill, company, onClose, onDon
   const { success } = useToast();
   const [deleteReason, setDeleteReason] = useState('Incorrect voucher entry');
   const mutation = useMutation({
-    mutationFn: async () => api.delete(`/bills/${encodeURIComponent(bill.ref)}`, { data: { company: bill.company || company, reason: deleteReason.trim() } }),
+    mutationFn: async () => api.delete(`/bills/${encodeURIComponent(bill.ref)}`, { data: { company: bill.company || company, vendor: bill.vendor, reason: deleteReason.trim() } }),
     onSuccess: () => { success('Bill Deleted', `Bill #${bill.ref} permanently deleted from Tally Prime.`); onDone(); },
   });
   return (

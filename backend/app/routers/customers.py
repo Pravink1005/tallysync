@@ -352,6 +352,11 @@ def create_invoice(
     """Post a sales invoice (one or more lines). Tally offline: saved in Pending with its number
     reserved, and posted later with the same checks."""
     verify_company_scope(req.company, current_user)
+    return post_invoice_entry(db, current_user, req)
+
+
+def post_invoice_entry(db: Session, current_user: User, req: InvoiceRequest) -> Dict[str, Any]:
+    """Everything Add Invoice does after the permission check (also used by the Excel import, invoice by invoice)."""
     if not tally_gateway.is_tally_reachable():
         d = cp.check_invoice_offline(req)
         payload = req.model_dump()

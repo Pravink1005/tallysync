@@ -25,6 +25,22 @@ def kind_of(choice: Any, explicit: Optional[str] = None) -> Optional[str]:
     return k if k in ("intra", "inter") else None
 
 
+def item_lines(lines: Any) -> Optional[List[Tuple[str, str, float]]]:
+    """[(ledger, group, amount before GST), ...] for a bill of two or more lines; None for a one-line bill
+    (its voucher is then exactly as before). `lines` are BillLine objects or the dicts saved with the bill."""
+    if not lines or len(lines) < 2:
+        return None
+    get = lambda x, k, d=None: (x.get(k, d) if isinstance(x, dict) else getattr(x, k, d))  # noqa: E731
+    return [(str(get(x, "item")).strip(), str(get(x, "group") or "Fixed Assets").strip(), round(float(get(x, "amount")), 2)) for x in lines]
+
+
+def lines_for_record(lines: Any) -> Optional[List[Dict[str, Any]]]:
+    """The lines as kept in the bill's record (so an edit can keep them)."""
+    if not lines or len(lines) < 2:
+        return None
+    return [x if isinstance(x, dict) else x.model_dump() for x in lines]
+
+
 def kwargs(gst: Optional[float], choice: Any, kind: Optional[str] = None) -> Dict[str, Any]:
     """Extra arguments for the Tally posting. Nothing when the bill has no GST, or when no GST kind was chosen
     (older entries and API callers): the voucher is then exactly as before, GST inside the item amount."""

@@ -18,13 +18,21 @@ interface Props {
   error?: string;
   onSubmit: (v: ReceiptValues) => void;
   onClose: () => void;
+  /** 'supplier': the same form for a supplier payment (paid to, from bank). */
+  side?: 'customer' | 'supplier';
 }
+
+const WORDS = {
+  customer: { amount: 'Amount received', date: 'Date received', by: 'Received by', bank: 'Into bank account', from: 'From', doc: 'invoice', none: 'advance (no invoice)', party: 'customer' },
+  supplier: { amount: 'Amount paid', date: 'Date paid', by: 'Paid by', bank: 'From bank account', from: 'To', doc: 'bill', none: 'advance (no bill)', party: 'supplier' },
+};
 
 const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-primary';
 const label = 'block text-xs font-semibold text-text-muted mb-1';
 
 /** Change a receipt: amount, date, how it was received and the bank. Customer and invoice stay. */
-export const ReceiptEditModal: React.FC<Props> = ({ title, company, customer, against, initial, busy, error, onSubmit, onClose }) => {
+export const ReceiptEditModal: React.FC<Props> = ({ title, company, customer, against, initial, busy, error, onSubmit, onClose, side = 'customer' }) => {
+  const w = WORDS[side];
   const [v, setV] = useState<ReceiptValues>(initial);
   const set = (k: keyof ReceiptValues, val: string) => setV((x) => ({ ...x, [k]: val }));
   const masters = useQuery<{ bank_ledgers?: string[] }>({
@@ -44,17 +52,17 @@ export const ReceiptEditModal: React.FC<Props> = ({ title, company, customer, ag
         </div>
         <div className="p-5 space-y-3">
           <div className="text-xs text-text-muted">
-            From <b className="text-text">{customer}</b> · {against ? <>against invoice <b className="text-text">{against}</b></> : 'advance (no invoice)'}. The customer and the invoice stay.
+            {w.from} <b className="text-text">{customer}</b> · {against ? <>against {w.doc} <b className="text-text">{against}</b></> : w.none}. The {w.party} and the {w.doc} stay.
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label><span className={label}>Amount received (₹)</span>
-              <input aria-label="Amount received" type="number" min="0.01" step="0.01" value={v.amount} onChange={(e) => set('amount', e.target.value)} className={`${input} font-mono font-bold`} /></label>
-            <label><span className={label}>Date received</span>
-              <input aria-label="Date received" type="date" value={v.receipt_date} onChange={(e) => set('receipt_date', e.target.value)} className={input} /></label>
+            <label><span className={label}>{w.amount} (₹)</span>
+              <input aria-label={w.amount} type="number" min="0.01" step="0.01" value={v.amount} onChange={(e) => set('amount', e.target.value)} className={`${input} font-mono font-bold`} /></label>
+            <label><span className={label}>{w.date}</span>
+              <input aria-label={w.date} type="date" value={v.receipt_date} onChange={(e) => set('receipt_date', e.target.value)} className={input} /></label>
           </div>
           <div>
-            <span className={label}>Received by</span>
-            <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Received by">
+            <span className={label}>{w.by}</span>
+            <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={w.by}>
               {RECEIPT_MODES.map(([m, text]) => (
                 <button key={m} type="button" role="radio" aria-checked={v.receipt_mode === m} onClick={() => set('receipt_mode', m)}
                   className={`py-2 rounded-lg border text-xs font-semibold ${v.receipt_mode === m ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text hover:bg-surface-raised'}`}>{text}</button>
@@ -63,8 +71,8 @@ export const ReceiptEditModal: React.FC<Props> = ({ title, company, customer, ag
           </div>
           {!cash && (
             <div className="grid grid-cols-2 gap-3">
-              <label><span className={label}>Into bank account</span>
-                <select aria-label="Into bank account" value={v.bank_account} onChange={(e) => set('bank_account', e.target.value)} className={input}>
+              <label><span className={label}>{w.bank}</span>
+                <select aria-label={w.bank} value={v.bank_account} onChange={(e) => set('bank_account', e.target.value)} className={input}>
                   {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
                   {banks.map((b) => <option key={b} value={b}>{b}</option>)}
                 </select></label>

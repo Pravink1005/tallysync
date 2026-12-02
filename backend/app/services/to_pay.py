@@ -122,7 +122,8 @@ def build(db: Session, company: str, *, kind: str = "all", due: str = "", today:
             sups = sorted(who.get(m, {}).values(), key=lambda r: (-r["tds"], r["supplier"].lower()))
             for r in sups:                                    # each supplier's TDS can be paid on its own challan
                 dep = by_sup.get(r["supplier"].lower()) or whole
-                r.update({"paid": bool(dep), "challan_no": dep.challan_no if dep else None, "paid_on": dep.paid_on if dep else None})
+                r.update({"paid": bool(dep), "challan_no": dep.challan_no if dep else None, "paid_on": dep.paid_on if dep else None,
+                          "tally_ref": dep.tally_ref if dep else None})
             is_paid = bool(whole) or (bool(sups) and all(r["paid"] for r in sups))
             left = round(sum(r["tds"] for r in sups if not r["paid"]), 2)
             one = whole or (next(iter(by_sup.values())) if len(by_sup) == 1 and is_paid else None)
@@ -133,6 +134,7 @@ def build(db: Session, company: str, *, kind: str = "all", due: str = "", today:
                 "status": _status(days, is_paid), "amount": round(amt, 2) if is_paid else left, "total_tds": round(amt, 2),
                 "pending": False, "paid": is_paid, "suppliers": sups,
                 "challan_no": one.challan_no if one else None, "paid_on": one.paid_on if one else None,
+                "tally_ref": one.tally_ref if one else None,
             })
 
     if due == "late":
@@ -237,7 +239,8 @@ def pay_tds(db: Session, company: str, month: str, bank: str, paid_on: str, chal
     return {"ok": True, "message": f"TDS of {label}{whose} ({info['total']:,.2f}) posted to Tally from {bank} and marked paid.", **tds_month(db, company, month, supplier)}
 
 
-def set_tds_paid(db: Session, company: str, month: str, paid: bool, user: str, supplier: Optional[str] = None) -> None:
+def set_tds_paid(db: Session, company: str, month: str, paid: bool, user: str, supplier: Optional[str] = None,
+                 role: str = "", reason: str = "") -> None:
     """Tick (or untick) TDS as paid: the whole month, or one supplier's part of it. Unticking the month clears every tick of it.
     This only changes TallyFlow's mark; a payment already posted to Tally stays there."""
     supplier = (supplier or "").strip() or None
@@ -249,8 +252,18 @@ def set_tds_paid(db: Session, company: str, month: str, paid: bool, user: str, s
     if paid and not rows:
         db.add(TdsDeposit(company=company, month=month, paid_by=user, supplier=supplier))
     elif not paid:
+        lost = [{"supplier": r.supplier, "challan_no": r.challan_no, "bank": r.bank_account, "paid_on": r.paid_on,
+                 "amount": r.amount, "tally_ref": r.tally_ref} for r in rows if r.challan_no or r.tally_ref]
         for r in rows:
             db.delete(r)
+        if lost:                                          # the challan details are gone from TallyFlow: keep a record of them
+            from src.audit_service import log_activity
+            who = f" ({supplier})" if supplier else ""
+            log_activity(username=user, role=role, action="TDS_MARKED_NOT_PAID", company=company, target_ref=month,
+                         old_values={"payments": lost}, new_values={"reason": reason} if reason else None,
+                         diff_summary=f"TDS of {month}{who} marked not paid; removed challan "
+                                      + ", ".join(str(x["challan_no"] or "-") for x in lost)
+                                      + ". Any payment voucher in Tally is still there." + (f" Reason: {reason}" if reason else ""))
     db.commit()
 
 

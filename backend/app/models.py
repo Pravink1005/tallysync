@@ -276,3 +276,57 @@ class TdsDeposit(Base):
     amount = Column(Float, nullable=True)
     tally_ref = Column(String, nullable=True)                 # the voucher number Tally gave the payment
     supplier = Column(String, nullable=True)                  # set when the challan covers only this supplier's TDS (empty = the whole month)
+
+
+class GstPayment(Base):
+    """A month of GST paid (or set off) from TallyFlow's GST page: the plan used, the challan, and the Tally vouchers."""
+
+    __tablename__ = "gst_payments"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    company = Column(String, nullable=False, index=True)
+    month = Column(String, nullable=False)                    # YYYY-MM: the month the GST is for
+    plan = Column(Text, nullable=False, default="{}")         # JSON: output, credit, set-off, cash, carry forward by head
+    cash = Column(Float, nullable=False, default=0)
+    carry = Column(Text, nullable=False, default="{}")        # JSON {IGST, CGST, SGST}: credit left for next month
+    challan_no = Column(String, nullable=True)                # CPIN / CIN
+    bank_account = Column(String, nullable=True)
+    paid_on = Column(String, nullable=True)                   # YYYY-MM-DD
+    journal_id = Column(String, nullable=True)                # Tally MasterID of the set-off journal
+    payment_id = Column(String, nullable=True)                # Tally MasterID of the cash payment
+    paid_by = Column(String, nullable=False)
+    paid_at = Column(DateTime, nullable=False, default=datetime.now)
+
+
+class ImportBatch(Base):
+    """One uploaded Excel file of bills or invoices (Excel import): checked first, then posted document by document."""
+
+    __tablename__ = "import_batches"
+
+    id = Column(String, primary_key=True)                       # short random id
+    company = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False)                       # 'bill' or 'invoice'
+    file_name = Column(String, nullable=False, default="")
+    status = Column(String, nullable=False, default="checked")  # checked / posting / done / undone
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    updated_at = Column(DateTime, nullable=True)
+
+
+class ImportDoc(Base):
+    """One bill or invoice of an import (one or more rows of the file): its data (as edited), what the check found,
+    and what happened when it was posted (voucher number, or why not)."""
+
+    __tablename__ = "import_docs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(String, nullable=False, index=True)
+    seq = Column(Integer, nullable=False, default=0)            # posting order: by date, then by row in the file
+    rows = Column(Text, nullable=False, default="[]")           # the Excel row numbers it came from (JSON)
+    data = Column(Text, nullable=False, default="{}")           # the bill / invoice as read (and edited) (JSON)
+    label = Column(String, nullable=False, default="ready")     # ready / check / new / problem
+    messages = Column(Text, nullable=False, default="[]")       # [{"level": "problem" | "check" | "new" | "info", "text"}] (JSON)
+    include = Column(Integer, nullable=False, default=1)        # 0 = unticked by the user: skipped
+    accept_new = Column(Integer, nullable=False, default=0)     # the user allowed new names to be created in Tally
+    status = Column(String, nullable=False, default="waiting")  # waiting / posted / pending / failed / skipped / undone
+    result = Column(Text, nullable=False, default="{}")         # voucher_no, ref, tally_id, pending_id, tds, message (JSON)

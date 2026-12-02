@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Download, Receipt } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, Download, IndianRupee, Receipt } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -11,6 +11,7 @@ import { StatCard } from '../components/Common/StatCard';
 import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 import { downloadError, downloadFile } from '../utils/download';
 import { formatINR } from '../utils/formatters';
+import { PayGstModal } from '../components/Gst/PayGstModal';
 
 type Heads = { CGST: number; SGST: number; IGST: number };
 interface Month { month: string; output: Heads; input: Heads; output_total: number; input_total: number; net: number }
@@ -20,6 +21,7 @@ export interface GstReport {
   company: string; date_from: string; date_to: string;
   totals: { output: number; input: number; net: number; vouchers: number; output_heads: Heads; input_heads: Heads };
   months: Month[]; by_rate: RateRow[]; vouchers: Vch[]; checks: { kind: string; text: string; date?: string; party?: string }[];
+  settlements?: { date: string; type: string; number: string; ref: string; gst: number }[];   // GST payments / set-offs: left out
 }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -39,7 +41,9 @@ export function period(kind: 'this' | 'last' | 'quarter' | 'year', today = new D
 /** GST collected on sales and paid on purchases, month by month, read from the vouchers in Tally. */
 export const GstPage: React.FC = () => {
   const { hasPermission } = useAuth();
-  const { error } = useToast();
+  const { error, success } = useToast();
+  const qc = useQueryClient();
+  const [payMonth, setPayMonth] = useState<string | null>(null);
   const { companies, company, setCompany } = useCompanies();
   const [preset, setPreset] = useState<'this' | 'last' | 'quarter' | 'year' | 'custom'>('last');
   const [[from, to], setRange] = useState<[string, string]>(() => period('last'));
@@ -55,6 +59,12 @@ export const GstPage: React.FC = () => {
     queryFn: async () => (await api.get('/reports/gst-summary', { params: { company, date_from: from, date_to: to } })).data,
     enabled: allowed && !!company && !!from && !!to && from <= to, retry: false,
   });
+  const paidQ = useQuery<{ months: { month: string; cash: number; challan_no: string | null; paid_on: string | null }[] }>({
+    queryKey: ['gst-payments', company],
+    queryFn: async () => (await api.get('/reports/gst-payments', { params: { company } })).data,
+    enabled: allowed && !!company, retry: false,
+  });
+  const paid = useMemo(() => new Map((paidQ.data?.months || []).map((m) => [m.month, m])), [paidQ.data]);
   const d = q.data;
   const rows = useMemo(() => {
     const f = find.trim().toLowerCase();
@@ -74,6 +84,10 @@ export const GstPage: React.FC = () => {
   const th = 'px-4 py-2.5 font-semibold', td = 'px-4 py-2.5';
   return (
     <div className="space-y-5">
+      {payMonth && (
+        <PayGstModal company={company} month={payMonth} onClose={() => setPayMonth(null)}
+          onDone={(msg) => { setPayMonth(null); success('GST', msg); qc.invalidateQueries({ queryKey: ['gst-payments'] }); qc.invalidateQueries({ queryKey: ['gst-summary'] }); qc.invalidateQueries({ queryKey: ['gst-pay'] }); }} />
+      )}
       <PageHeader icon={Receipt} tone="info" title="GST Summary"
         subtitle="GST collected on sales (output) and paid on purchases (input), read from the vouchers in Tally. Check it with your GST return before filing."
         actions={
@@ -125,7 +139,7 @@ export const GstPage: React.FC = () => {
               <h3 className="px-4 py-3 border-b border-border font-bold text-text">By month</h3>
               <div className="overflow-x-auto"><table className="w-full text-sm">
                 <thead className="bg-surface-raised text-text-muted"><tr>
-                  <th className={`${th} text-left`}>Month</th><th className={`${th} text-right`}>Output</th><th className={`${th} text-right`}>Input</th><th className={`${th} text-right`}>Net</th></tr></thead>
+                  <th className={`${th} text-left`}>Month</th><th className={`${th} text-right`}>Output</th><th className={`${th} text-right`}>Input</th><th className={`${th} text-right`}>Net</th><th className={`${th} text-right`}>Pay</th></tr></thead>
                 <tbody>
                   {d.months.map((m) => (
                     <tr key={m.month} className="border-t border-border">
@@ -133,8 +147,18 @@ export const GstPage: React.FC = () => {
                       <td className={`${td} text-right font-mono`} title={`CGST ${m.output.CGST} · SGST ${m.output.SGST} · IGST ${m.output.IGST}`}>{formatINR(m.output_total)}</td>
                       <td className={`${td} text-right font-mono text-success`} title={`CGST ${m.input.CGST} · SGST ${m.input.SGST} · IGST ${m.input.IGST}`}>{formatINR(m.input_total)}</td>
                       <td className={`${td} text-right font-mono font-bold ${m.net > 0.004 ? 'text-error' : 'text-success'}`}>{formatINR(m.net)}</td>
+                      <td className={`${td} text-right whitespace-nowrap`}>
+                        {paid.has(m.month) ? (
+                          <button type="button" onClick={() => setPayMonth(m.month)} aria-label={`GST of ${monthName(m.month)} paid`}
+                            title={paid.get(m.month)!.challan_no ? `Challan ${paid.get(m.month)!.challan_no}` : 'Set off from credit'}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-success hover:underline"><CheckCircle2 className="w-3.5 h-3.5" /> Paid</button>
+                        ) : (
+                          <button type="button" onClick={() => setPayMonth(m.month)} aria-label={`Pay GST of ${monthName(m.month)}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold"><IndianRupee className="w-3 h-3" /> Pay GST</button>
+                        )}
+                      </td>
                     </tr>))}
-                  {d.months.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-text-muted">No voucher with GST in this period.</td></tr>}
+                  {d.months.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-text-muted">No voucher with GST in this period.</td></tr>}
                 </tbody></table></div>
             </section>
             <section className="rounded-xl border border-border bg-surface overflow-hidden" aria-label="By rate">
@@ -189,6 +213,8 @@ export const GstPage: React.FC = () => {
               </tbody></table></div>
             <Pager total={rows.length} page={view.page} size={size} onPage={setPage} onSize={setSize} noun="vouchers" />
           </section>
+          {(d.settlements || []).length > 0 && (
+            <p className="text-xs text-text-muted" data-testid="gst-settlements">Left out: {d.settlements!.map((s) => `${s.type} ${s.number}`).join(', ')}. They pay GST or set credit off against it, so they are not GST on sales or purchases.</p>)}
           <p className="text-xs text-text-muted">A voucher counts when it has a CGST, SGST, UTGST or IGST ledger. A bill whose GST is inside the item amount has no such line: it is listed under "to check" when TallyFlow posted it.</p>
         </>
       )}

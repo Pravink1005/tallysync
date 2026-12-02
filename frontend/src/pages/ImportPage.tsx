@@ -1,0 +1,377 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, CheckCircle2, Download, Edit2, FileSpreadsheet, RotateCcw, Upload, X } from 'lucide-react';
+import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { useCompanies } from '../components/Common/useCompanies';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
+import { StatCard } from '../components/Common/StatCard';
+import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
+import { downloadError, downloadFile } from '../utils/download';
+import { apiError } from '../utils/customerChanges';
+import { formatINR } from '../utils/formatters';
+
+type Kind = 'bill' | 'invoice';
+type Label = 'ready' | 'check' | 'new' | 'problem';
+export interface ImportLine { row?: number; amount: number | null; gst_rate: number; gst_amount?: number | null; item?: string; group?: string; ledger?: string; description?: string }
+export interface ImportDocData {
+  date: string | null; party: string; ref: string; gst_kind: 'intra' | 'inter' | null; credit_days: number | null; lines: ImportLine[];
+  tds?: { mode: string | null; section: string; rate: number | null; reason: string }; customer_group?: string;
+}
+export interface ImportDocRow {
+  id: number; seq: number; rows: number[]; data: ImportDocData; label: Label; messages: { level: string; text: string }[];
+  include: boolean; accept_new: boolean; status: 'waiting' | 'posted' | 'pending' | 'failed' | 'skipped' | 'undone'; postable: boolean;
+  result: { preview?: { base: number; gst: number; total: number; tds?: number; tds_text?: string; party?: string }; voucher_no?: string | null; ref?: string; message?: string; undo_error?: string };
+}
+export interface ImportBatch {
+  id: string; company: string; kind: Kind; file_name: string; status: 'checked' | 'posting' | 'done' | 'undone'; docs: ImportDocRow[];
+  counts: Record<string, number>; totals: { to_post: Record<string, number>; all: Record<string, number> }; undo?: { deleted: number; kept: string[] };
+}
+
+const WORD = { bill: 'bill', invoice: 'invoice' } as const;
+const LABEL: Record<Label, { text: string; cls: string }> = {
+  ready: { text: 'Ready', cls: 'bg-success/10 text-success border-success/40' },
+  check: { text: 'Check', cls: 'bg-warn/10 text-warn border-warn/40' },
+  new: { text: 'New', cls: 'bg-info/10 text-info border-info/40' },
+  problem: { text: 'Problem', cls: 'bg-error/10 text-error border-error/40' },
+};
+const STATUS: Record<string, string> = { posted: 'Posted', pending: 'In Pending', failed: 'Not posted', undone: 'Undone', skipped: 'Skipped' };
+const dmy = (s?: string | null) => (s && s.length === 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '');
+
+/** Import bills or invoices from TallyFlow's Excel template: check, fix, post in date order, result, undo. */
+export const ImportPage: React.FC = () => {
+  const { hasPermission } = useAuth();
+  const { success, error } = useToast();
+  const qc = useQueryClient();
+  const { companies, company, setCompany } = useCompanies();
+  const [sp, setSp] = useSearchParams();
+  const canBill = hasPermission('add_bill'), canInvoice = hasPermission('add_invoice');
+  const kind: Kind = sp.get('kind') === 'invoice' && canInvoice ? 'invoice' : canBill ? 'bill' : 'invoice';
+  const [batch, setBatch] = useState<ImportBatch | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState<'' | 'check' | 'post' | 'undo' | 'template'>('');
+  const [filter, setFilter] = useState<'all' | Label | 'done'>('all');
+  const [editing, setEditing] = useState<ImportDocRow | null>(null);
+  const [askUndo, setAskUndo] = useState(false);
+  const [problem, setProblem] = useState('');
+  const stop = useRef(false);
+  const word = WORD[kind];
+
+  const recent = useQuery<{ imports: { id: string; file_name: string; status: string; created_at: string; docs: number; posted: number; waiting: number }[] }>({
+    queryKey: ['imports', kind, company],
+    queryFn: async () => (await api.get('/imports', { params: { kind, company } })).data,
+    enabled: !!company,
+  });
+
+  const pickKind = (k: Kind) => { setBatch(null); setFile(null); setProblem(''); setSp(k === 'bill' ? {} : { kind: k }); };
+  const template = async () => {
+    setBusy('template');
+    try { await downloadFile('/imports/template', { kind, company: company || undefined }, `TallyFlow_${kind === 'bill' ? 'Bill' : 'Invoice'}_Import_Template.xlsx`); }
+    catch (e) { error('Download failed', await downloadError(e, 'Could not make the template.')); }
+    finally { setBusy(''); }
+  };
+  const check = async () => {
+    if (!file || !company) return;
+    setBusy('check'); setProblem('');
+    try {
+      const form = new FormData();
+      form.append('kind', kind); form.append('company', company); form.append('file', file);
+      const res = await api.post<ImportBatch>('/imports', form, { timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } });
+      setBatch(res.data); setFilter('all');
+      qc.invalidateQueries({ queryKey: ['imports'] });
+    } catch (e) { setProblem(apiError(e, 'The file could not be checked.')); }
+    finally { setBusy(''); }
+  };
+  const open = async (id: string) => { setProblem(''); setBatch((await api.get<ImportBatch>(`/imports/${id}`)).data); };
+  const change = async (doc: ImportDocRow, body: Record<string, unknown>) => {
+    if (!batch) return;
+    try { setBatch((await api.patch<ImportBatch>(`/imports/${batch.id}/docs/${doc.id}`, body)).data); setEditing(null); }
+    catch (e) { error('Not saved', apiError(e, 'Try again.')); }
+  };
+  const post = async (retry = false) => {
+    if (!batch) return;
+    setBusy('post'); stop.current = false;
+    let b = batch;
+    try {
+      let first = true;
+      do {
+        b = (await api.post<ImportBatch>(`/imports/${b.id}/post`, null, { params: { limit: 3, retry_failed: retry && first }, timeout: 600000 })).data;
+        first = false;
+        setBatch(b);
+      } while (b.status === 'posting' && !stop.current);
+      if (b.status === 'done') success('Import finished', `${b.counts.posted} ${word}(s) posted to Tally${b.counts.pending ? `, ${b.counts.pending} saved in Pending` : ''}${b.counts.failed ? `, ${b.counts.failed} not posted` : ''}.`);
+    } catch (e) { error('Posting stopped', `${apiError(e, 'Tally did not answer.')} Click Continue to post the rest; nothing is posted twice.`); }
+    finally {
+      setBusy('');
+      qc.invalidateQueries({ queryKey: ['imports'] });
+      qc.invalidateQueries({ queryKey: ['unpaid_bills'] });
+      qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
+    }
+  };
+  const undo = async (reason: string) => {
+    if (!batch) return;
+    setBusy('undo');
+    try {
+      const b = (await api.delete<ImportBatch>(`/imports/${batch.id}`, { data: { reason } })).data;
+      setBatch(b); setAskUndo(false);
+      success('Import undone', `${b.undo?.deleted ?? 0} deleted from Tally.${b.undo?.kept.length ? ` ${b.undo.kept.length} could not be deleted (see the list).` : ''}`);
+      qc.invalidateQueries({ queryKey: ['imports'] });
+      qc.invalidateQueries({ queryKey: ['unpaid_bills'] });
+    } catch (e) { error('Undo failed', apiError(e, 'Try again.')); }
+    finally { setBusy(''); }
+  };
+
+  const docs = batch?.docs || [];
+  const shown = useMemo(() => docs.filter((d) => filter === 'all' || (filter === 'done' ? d.status !== 'waiting' : d.label === filter && ['waiting', 'failed'].includes(d.status))), [docs, filter]);
+  const c = batch?.counts || {};
+  const done = (c.posted || 0) + (c.pending || 0) + (c.failed || 0);
+  const toPost = c.to_post || 0;
+  const progressOf = (c.posted || 0) + (c.pending || 0) + (c.failed || 0) + toPost;
+  const posted = (c.posted || 0) + (c.pending || 0);
+  const canUndo = !!batch && batch.status !== 'undone' && posted > 0;
+
+  return (
+    <div className="space-y-4">
+      {askUndo && batch && (
+        <ConfirmDeleteModal title="Undo this import?" confirmLabel={busy === 'undo' ? 'Deleting...' : `Yes, delete ${posted} from Tally`} busy={busy === 'undo'}
+          onClose={() => setAskUndo(false)} onConfirm={undo}>
+          Every {word} this file posted ({posted}) is deleted from Tally, each by its own Tally id, and their TDS / GST records are cancelled.
+          A {word} that has a {kind === 'bill' ? 'payment' : 'receipt'} against it is not deleted: it is listed afterwards.
+        </ConfirmDeleteModal>
+      )}
+      {editing && batch && <EditDocModal kind={kind} company={batch.company} doc={editing} onClose={() => setEditing(null)} onSave={(data) => change(editing, { data })} />}
+
+      <PageHeader compact icon={FileSpreadsheet} title="Import from Excel"
+        subtitle={`Many ${word}s at once from TallyFlow's template. Every ${word} is checked before anything goes to Tally.`}
+        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setBatch(null); }}
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
+          {companies.length === 0 && <option value="">No company open in Tally</option>}
+          <CompanyOptions companies={companies} />
+        </select>} />
+
+      {canBill && canInvoice && (
+        <div className="flex gap-1.5" role="tablist" aria-label="What to import">
+          {(['bill', 'invoice'] as Kind[]).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => pickKind(k)}
+              className={`px-4 py-2 rounded-lg text-xs font-bold border ${kind === k ? 'bg-primary/10 text-primary border-primary/40' : 'border-border text-text-muted hover:text-text hover:bg-surface-raised'}`}>
+              {k === 'bill' ? 'Supplier bills' : 'Sales invoices'}</button>))}
+        </div>
+      )}
+
+      {!batch && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section className="rounded-xl border border-border bg-surface p-5 space-y-4" aria-label="Upload">
+            <ol className="space-y-3 text-sm text-text">
+              <li><b>1. Download the template</b> for {company || 'the company'} and fill one row per line of a {word}.
+                <button type="button" onClick={template} disabled={busy === 'template'}
+                  className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border font-semibold hover:bg-surface-raised disabled:opacity-50">
+                  <Download className="w-4 h-4" /> {busy === 'template' ? 'Making...' : `${word === 'bill' ? 'Bill' : 'Invoice'} template`}</button></li>
+              <li><b>2. Choose the filled file.</b> Nothing goes to Tally yet.
+                <input type="file" accept=".xlsx" aria-label="Excel file" onChange={(e) => setFile(e.target.files?.[0] || null)}
+                  className="mt-2 block w-full text-sm file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-border file:bg-surface-raised file:font-semibold" /></li>
+              <li><b>3. Check it.</b> Every {word} is shown as Ready, Check, New or Problem.</li>
+            </ol>
+            <button type="button" onClick={check} disabled={!file || !company || busy === 'check'}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-50">
+              <Upload className="w-4 h-4" /> {busy === 'check' ? 'Checking against Tally...' : 'Check the file'}</button>
+            {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-sm text-error" role="alert">{problem}</div>}
+          </section>
+          <section className="rounded-xl border border-border bg-surface p-5 text-sm" aria-label="Earlier imports">
+            <h3 className="font-bold text-text mb-2">Earlier imports</h3>
+            {(recent.data?.imports || []).length === 0 && <p className="text-text-muted">None yet for {company}.</p>}
+            <ul className="space-y-2">
+              {(recent.data?.imports || []).map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0"><span className="font-semibold text-text truncate block">{r.file_name || r.id}</span>
+                    <span className="text-xs text-text-muted">{r.created_at?.slice(0, 16).replace('T', ' ')} · {r.posted} of {r.docs} posted{r.status === 'undone' ? ' · undone' : ''}</span></span>
+                  <button type="button" onClick={() => open(r.id)} className="shrink-0 px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised">
+                    {r.waiting > 0 && r.status !== 'undone' ? 'Continue' : 'Open'}</button>
+                </li>))}
+            </ul>
+          </section>
+        </div>
+      )}
+
+      {batch && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="text-text-muted"><b className="text-text">{batch.file_name}</b> · {batch.company} · {c.total} {word}s from {c.lines} rows</div>
+            <button type="button" onClick={() => { setBatch(null); setFile(null); }} className="inline-flex items-center gap-1 text-xs font-bold text-text-muted hover:text-text">
+              <X className="w-3.5 h-3.5" /> Close</button>
+          </div>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <StatCard label="Ready" value={c.ready || 0} tone="success" sub="Will be posted" />
+            <StatCard label="Check" value={c.check || 0} tone="warn" sub="Will be posted; look first" />
+            <StatCard label={kind === 'invoice' ? 'New names' : 'New'} value={c.new || 0} tone="info" sub="Posted only if you allow" />
+            <StatCard label="Problem" value={c.problem || 0} tone={c.problem ? 'error' : 'success'} sub="Never posted until fixed" />
+          </div>
+
+          <section className="rounded-xl border border-border bg-surface p-4 flex flex-wrap items-center gap-3 text-sm" aria-label="Post">
+            {batch.status === 'undone' ? <span className="font-semibold text-text-muted">This import was undone.</span> : (
+              <>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-text" data-testid="to-post">
+                    {toPost > 0 ? `${toPost} ${word}(s) to post: ${formatINR(batch.totals.to_post.total)}` + (kind === 'bill' && batch.totals.to_post.tds ? ` (TDS ${formatINR(batch.totals.to_post.tds)})` : '')
+                      : posted > 0 ? `${posted} ${word}(s) posted.` : `Nothing ready to post. Fix the problems with Edit.`}</div>
+                  {(busy === 'post' || done > 0) && progressOf > 0 && (
+                    <div className="mt-2 h-2 rounded-full bg-surface-raised overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={progressOf} aria-valuenow={done}>
+                      <div className="h-full bg-primary transition-all" style={{ width: `${Math.round((done / progressOf) * 100)}%` }} /></div>)}
+                </div>
+                {toPost > 0 && (
+                  <button type="button" onClick={() => post()} disabled={!!busy}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-white font-bold disabled:opacity-50">
+                    {busy === 'post' ? `Posting ${done} of ${progressOf}...` : batch.status === 'posting' ? `Continue: post ${toPost} more` : `Post ${toPost} to Tally`}</button>)}
+                {busy === 'post' && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 rounded-lg border border-border font-semibold">Pause</button>}
+                {!busy && (c.failed || 0) > 0 && toPost === (c.failed || 0) && (
+                  <button type="button" onClick={() => post(true)} className="px-4 py-2.5 rounded-lg border border-border font-semibold hover:bg-surface-raised">Try the failed ones again</button>)}
+              </>)}
+            {posted > 0 && (
+              <button type="button" onClick={() => downloadFile(`/imports/${batch.id}/result`, {}, 'Import_result.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')))}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border font-semibold hover:bg-surface-raised"><Download className="w-4 h-4" /> Result file</button>)}
+            {canUndo && !busy && (
+              <button type="button" onClick={() => setAskUndo(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-error/40 text-error font-semibold hover:bg-error/5"><RotateCcw className="w-4 h-4" /> Undo this import</button>)}
+          </section>
+          {batch.undo && batch.undo.kept.length > 0 && (
+            <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm" role="status">
+              <b>Not deleted:</b><ul className="mt-1 list-disc pl-5">{batch.undo.kept.map((k) => <li key={k}>{k}</li>)}</ul></div>)}
+
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
+            {([['all', 'All'], ['ready', 'Ready'], ['check', 'Check'], ['new', 'New'], ['problem', 'Problem'], ['done', 'Posted / not posted']] as [typeof filter, string][]).map(([k, t]) => (
+              <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${filter === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>))}
+          </div>
+
+          <section className="rounded-xl border border-border bg-surface overflow-hidden" aria-label="Rows">
+            <div className="overflow-x-auto"><table className="w-full text-sm">
+              <thead className="bg-surface-raised text-text-muted"><tr>
+                <th className="px-3 py-2.5 text-left font-semibold w-8"><span className="sr-only">Post</span></th>
+                <th className="px-3 py-2.5 text-left font-semibold">Rows</th><th className="px-3 py-2.5 text-left font-semibold">Date</th>
+                <th className="px-3 py-2.5 text-left font-semibold">{kind === 'bill' ? 'Supplier' : 'Customer'}</th>
+                <th className="px-3 py-2.5 text-left font-semibold">{kind === 'bill' ? 'Bill no' : 'Invoice no'}</th>
+                <th className="px-3 py-2.5 text-right font-semibold">Total</th>
+                <th className="px-3 py-2.5 text-left font-semibold">What TallyFlow found</th><th className="px-3 py-2.5" /></tr></thead>
+              <tbody>
+                {shown.map((d) => {
+                  const p = d.result.preview;
+                  const open_ = ['waiting', 'failed'].includes(d.status);
+                  return (
+                    <tr key={d.id} className={`border-t border-border align-top ${!d.include ? 'opacity-50' : ''}`} data-testid="import-row">
+                      <td className="px-3 py-2">{open_ && d.label !== 'problem' && (
+                        <input type="checkbox" checked={d.include} aria-label={`Post ${d.data.ref || 'row ' + d.rows[0]}`} onChange={(e) => change(d, { include: e.target.checked })} />)}</td>
+                      <td className="px-3 py-2 font-mono text-xs text-text-muted">{d.rows.length > 1 ? `${d.rows[0]}-${d.rows[d.rows.length - 1]}` : d.rows[0]}</td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{dmy(d.data.date)}</td>
+                      <td className="px-3 py-2"><div className="font-semibold text-text">{p?.party || d.data.party || '-'}</div>
+                        {d.data.lines.length > 1 && <div className="text-2xs text-text-muted">{d.data.lines.length} lines</div>}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{d.result.ref || d.data.ref || <span className="text-text-muted">next number</span>}</td>
+                      <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{p ? formatINR(p.total) : '-'}
+                        {p?.gst ? <div className="text-2xs text-text-muted">GST {formatINR(p.gst)}</div> : null}
+                        {p?.tds_text ? <div className="text-2xs text-text-muted">{p.tds_text}</div> : null}</td>
+                      <td className="px-3 py-2 min-w-[260px]">
+                        {open_ ? <span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${LABEL[d.label].cls}`}>{LABEL[d.label].text}</span>
+                          : <span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${d.status === 'posted' || d.status === 'pending' ? LABEL.ready.cls : d.status === 'failed' ? LABEL.problem.cls : 'border-border text-text-muted'}`}>
+                            {STATUS[d.status] || d.status}{d.result.voucher_no ? ` · Vch ${d.result.voucher_no}` : ''}</span>}
+                        {d.status === 'failed' && d.result.message && <div className="text-xs text-error mt-1">{d.result.message}</div>}
+                        {d.result.undo_error && <div className="text-xs text-warn mt-1">Not undone: {d.result.undo_error}</div>}
+                        {open_ && d.messages.filter((m) => m.level !== 'info' || d.label !== 'ready').map((m, i) => (
+                          <div key={i} className={`text-xs mt-1 ${m.level === 'problem' ? 'text-error' : m.level === 'check' ? 'text-warn' : m.level === 'new' ? 'text-info' : 'text-text-muted'}`}>• {m.text}</div>))}
+                        {open_ && d.label === 'new' || (open_ && d.accept_new) ? (
+                          <label className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-text">
+                            <input type="checkbox" checked={d.accept_new} onChange={(e) => change(d, { accept_new: e.target.checked })} /> Create the new names in Tally</label>) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right">{open_ && (
+                        <button type="button" onClick={() => setEditing(d)} aria-label={`Edit ${d.data.ref || 'row ' + d.rows[0]}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised"><Edit2 className="w-3 h-3" /> Edit</button>)}</td>
+                    </tr>);
+                })}
+                {shown.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-text-muted">Nothing here.</td></tr>}
+              </tbody></table></div>
+          </section>
+          {batch.status === 'done' && (c.failed || 0) === 0 && toPost === 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 p-3 text-sm font-semibold" role="status">
+              <CheckCircle2 className="w-4 h-4 text-success" /> Finished. The {word}s are in Tally and in TallyFlow's records, the same as typed ones.</div>)}
+          {(c.problem || 0) > 0 && batch.status !== 'undone' && (
+            <p className="flex items-center gap-1.5 text-xs text-text-muted"><AlertTriangle className="w-3.5 h-3.5 text-warn" /> Problem rows are never posted. Fix them with Edit, or correct the Excel and upload it again: what is already posted is recognised and not posted twice.</p>)}
+        </>
+      )}
+    </div>
+  );
+};
+
+const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-primary';
+const lbl = 'block text-xs font-semibold text-text-muted mb-1';
+
+/** Fix one bill / invoice of an import: its own fields and its lines. Saved data is checked again at once. */
+export const EditDocModal: React.FC<{ kind: Kind; company: string; doc: ImportDocRow; onClose: () => void; onSave: (data: Partial<ImportDocData>) => void }> = ({ kind, company, doc, onClose, onSave }) => {
+  const [d, setD] = useState<ImportDocData>(() => JSON.parse(JSON.stringify(doc.data)));
+  const masters = useQuery<{ vendors?: string[]; customers?: string[]; items?: string[]; income_ledgers?: string[]; groups?: string[] }>({
+    queryKey: ['masters', company], queryFn: async () => (await api.get('/masters', { params: { company } })).data, enabled: !!company, staleTime: 30000,
+  });
+  const names = (kind === 'bill' ? masters.data?.vendors : masters.data?.customers) || [];
+  const setLine = (i: number, k: keyof ImportLine, v: unknown) => setD((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
+  const num = (v: string) => (v.trim() === '' ? null : Number(v));
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const out: Partial<ImportDocData> = { date: d.date, party: d.party.trim(), ref: d.ref.trim(), gst_kind: d.gst_kind, credit_days: d.credit_days, lines: d.lines };
+    if (kind === 'bill') out.tds = d.tds; else out.customer_group = d.customer_group;
+    onSave(out);
+  };
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={`Edit ${WORD[kind]}`}>
+      <form onSubmit={save} className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-surface border border-border rounded-xl shadow-xl">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <h3 className="font-bold text-sm text-text">Edit {WORD[kind]} (rows {doc.rows.join(', ')})</h3>
+          <button type="button" onClick={onClose} className="p-1 text-text-muted hover:text-text" aria-label="Close"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="p-5 space-y-4 text-sm">
+          {doc.messages.filter((m) => m.level !== 'info').length > 0 && (
+            <ul className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs space-y-1">{doc.messages.filter((m) => m.level !== 'info').map((m, i) => <li key={i}>• {m.text}</li>)}</ul>)}
+          <datalist id="import-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <label><span className={lbl}>Date</span><input type="date" aria-label="Date" value={d.date || ''} onChange={(e) => setD({ ...d, date: e.target.value || null })} className={input} /></label>
+            <label className="sm:col-span-2"><span className={lbl}>{kind === 'bill' ? 'Supplier (as in Tally)' : 'Customer'}</span>
+              <input list="import-names" aria-label={kind === 'bill' ? 'Supplier' : 'Customer'} value={d.party} onChange={(e) => setD({ ...d, party: e.target.value })} className={input} /></label>
+            <label><span className={lbl}>{kind === 'bill' ? 'Bill no' : 'Invoice no (empty = next)'}</span><input aria-label="Number" value={d.ref} onChange={(e) => setD({ ...d, ref: e.target.value })} className={`${input} font-mono`} /></label>
+            <label><span className={lbl}>GST type</span>
+              <select aria-label="GST type" value={d.gst_kind || ''} onChange={(e) => setD({ ...d, gst_kind: (e.target.value || null) as ImportDocData['gst_kind'] })} className={input}>
+                <option value="">CGST + SGST (default)</option><option value="intra">CGST + SGST</option><option value="inter">IGST</option></select></label>
+            <label><span className={lbl}>Credit days</span><input type="number" min={0} max={365} aria-label="Credit days" value={d.credit_days ?? ''} onChange={(e) => setD({ ...d, credit_days: num(e.target.value) })} className={input} /></label>
+            {kind === 'invoice' && <label className="sm:col-span-2"><span className={lbl}>New customer group</span>
+              <input aria-label="New customer group" value={d.customer_group || ''} onChange={(e) => setD({ ...d, customer_group: e.target.value })} className={input} /></label>}
+          </div>
+          <div>
+            <div className={lbl}>Lines</div>
+            <table className="w-full text-xs"><tbody>
+              {d.lines.map((l, i) => (
+                <tr key={i}>
+                  <td className="pr-2 py-1"><input aria-label={`Line ${i + 1} ${kind === 'bill' ? 'item' : 'sales ledger'}`} value={(kind === 'bill' ? l.item : l.ledger) || ''}
+                    onChange={(e) => setLine(i, kind === 'bill' ? 'item' : 'ledger', e.target.value)} className={input} placeholder={kind === 'bill' ? 'Item' : 'Sales ledger'} /></td>
+                  <td className="pr-2 py-1"><input aria-label={`Line ${i + 1} ${kind === 'bill' ? 'group' : 'description'}`} value={(kind === 'bill' ? l.group : l.description) || ''}
+                    onChange={(e) => setLine(i, kind === 'bill' ? 'group' : 'description', e.target.value)} className={input} placeholder={kind === 'bill' ? 'Tally group' : 'Description'} /></td>
+                  <td className="pr-2 py-1 w-32"><input type="number" step="0.01" aria-label={`Line ${i + 1} amount`} value={l.amount ?? ''} onChange={(e) => setLine(i, 'amount', num(e.target.value))} className={`${input} text-right font-mono`} placeholder="Before GST" /></td>
+                  <td className="pr-2 py-1 w-24"><input type="number" step="0.01" aria-label={`Line ${i + 1} GST %`} value={l.gst_rate ?? 0} onChange={(e) => setLine(i, 'gst_rate', num(e.target.value) ?? 0)} className={`${input} text-right`} /></td>
+                  <td className="py-1 w-8">{d.lines.length > 1 && <button type="button" aria-label={`Remove line ${i + 1}`} onClick={() => setD({ ...d, lines: d.lines.filter((_, j) => j !== i) })} className="p-1.5 text-text-muted hover:text-error"><X className="w-3.5 h-3.5" /></button>}</td>
+                </tr>))}
+            </tbody></table>
+          </div>
+          {kind === 'bill' && (
+            <div className="grid gap-3 sm:grid-cols-4">
+              <label><span className={lbl}>TDS</span>
+                <select aria-label="TDS" value={d.tds?.mode || ''} onChange={(e) => setD({ ...d, tds: { ...(d.tds || { section: '', rate: null, reason: '' }), mode: e.target.value || null } })} className={input}>
+                  <option value="">-</option><option value="DEDUCT">Deduct</option><option value="EXEMPT">Exempt</option><option value="NOT_APPLICABLE">Not applicable</option></select></label>
+              <label><span className={lbl}>TDS section code</span><input aria-label="TDS section code" value={d.tds?.section || ''} onChange={(e) => setD({ ...d, tds: { ...(d.tds || { mode: null, rate: null, reason: '' }), section: e.target.value } })} className={input} placeholder="393(1) Sl. 6(i)(b)" /></label>
+              <label><span className={lbl}>TDS rate % (in force)</span><input type="number" step="0.01" aria-label="TDS rate" value={d.tds?.rate ?? ''} onChange={(e) => setD({ ...d, tds: { ...(d.tds || { mode: null, section: '', reason: '' }), rate: num(e.target.value) } })} className={input} /></label>
+              <label><span className={lbl}>Why TDS does not apply</span><input aria-label="Why no TDS" value={d.tds?.reason || ''} onChange={(e) => setD({ ...d, tds: { ...(d.tds || { mode: null, section: '', rate: null }), reason: e.target.value } })} className={input} /></label>
+            </div>)}
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-border">
+          <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg text-text hover:bg-surface-raised">Cancel</button>
+          <button type="submit" className="px-4 py-2 text-sm font-bold rounded-lg bg-primary hover:bg-primary-hover text-white">Save and check again</button>
+        </div>
+      </form>
+    </div>
+  );
+};

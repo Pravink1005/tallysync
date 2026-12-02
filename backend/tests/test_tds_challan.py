@@ -174,3 +174,30 @@ def test_ticking_one_supplier_and_unticking_the_month(client, superadmin_headers
     client.put("/api/reports/to-pay/tds-paid", json={"company": CO, "month": "2026-11", "paid": False}, headers=superadmin_headers)
     _rep, nov = _nov(client, superadmin_headers)
     assert nov["amount"] == 1500 and not any(s["paid"] for s in nov["suppliers"]) and not month
+
+
+def test_unticking_a_paid_month_keeps_the_challan_in_the_audit_log(client, superadmin_headers, month, monkeypatch, TestingSessionLocal):
+    from src import audit_service
+    logged = []
+    monkeypatch.setattr(audit_service, "log_activity", lambda **kw: logged.append(kw))
+    assert client.post("/api/reports/to-pay/tds-pay", json=BODY, headers=superadmin_headers).status_code == 200
+    with TestingSessionLocal() as db:
+        db.query(TdsDeposit).update({"tally_ref": "131"})
+        db.commit()
+    _rep, nov = _nov(client, superadmin_headers)
+    assert nov["tally_ref"] == "131"                                                    # the screen can warn the payment is in Tally
+    r = client.put("/api/reports/to-pay/tds-paid", json={"company": CO, "month": "2026-11", "paid": False, "reason": "wrong month"}, headers=superadmin_headers)
+    assert r.status_code == 200
+    (kw,) = [k for k in logged if k["action"] == "TDS_MARKED_NOT_PAID"]
+    old = kw["old_values"]["payments"][0]
+    assert (old["challan_no"], old["bank"], old["paid_on"], old["tally_ref"]) == ("0510308 05122026 12345", "Canara Bank", "2026-12-05", "131")
+    assert "still there" in kw["diff_summary"] and "wrong month" in kw["diff_summary"]
+
+
+def test_unticking_a_plain_tick_writes_no_audit_row(client, superadmin_headers, month, monkeypatch):
+    from src import audit_service
+    logged = []
+    monkeypatch.setattr(audit_service, "log_activity", lambda **kw: logged.append(kw))
+    client.put("/api/reports/to-pay/tds-paid", json={"company": CO, "month": "2026-11", "paid": True}, headers=superadmin_headers)
+    client.put("/api/reports/to-pay/tds-paid", json={"company": CO, "month": "2026-11", "paid": False}, headers=superadmin_headers)
+    assert not [k for k in logged if k["action"] == "TDS_MARKED_NOT_PAID"]              # nothing was lost: no challan was saved

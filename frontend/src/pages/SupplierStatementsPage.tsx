@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BillAttachments } from '../components/Attachments/BillAttachments';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
   Building2,
@@ -24,6 +24,8 @@ import {
   FilePlus2,
   ExternalLink,
   Download,
+  Edit2,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -33,6 +35,12 @@ import { formatTallyDate, formatINR } from '../utils/formatters';
 import { downloadError, downloadFile } from '../utils/download';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
+import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
+import { apiError, deletePayment, editPayment } from '../utils/customerChanges';
+
+/** Tally's YYYYMMDD (or YYYY-MM-DD) as YYYY-MM-DD for a date input. */
+const isoDate = (d: string) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : d.slice(0, 10));
 
 const getOrdinalPaymentLabel = (index: number, total: number): string => {
   if (total === 1) return 'Payment Disbursed';
@@ -73,6 +81,33 @@ export const SupplierStatementsPage: React.FC = () => {
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(5);   // bills per page: 5, 10 or 25
   const [exporting, setExporting] = useState<'one' | 'all' | ''>('');
+  const qc = useQueryClient();
+  const [delPay, setDelPay] = useState<PaymentDisbursementDetail | null>(null);
+  const [editPay, setEditPay] = useState<PaymentDisbursementDetail | null>(null);
+  const [busyChange, setBusyChange] = useState(false);
+  const [changeError, setChangeError] = useState('');
+  const closeChange = () => { setDelPay(null); setEditPay(null); setChangeError(''); };
+  const runChange = async (fn: () => Promise<{ message?: string }>, title: string) => {
+    setBusyChange(true); setChangeError('');
+    try {
+      const res = await fn();
+      addToast({ title, message: res.message || 'Done.', type: 'success' });
+      closeChange();
+      qc.invalidateQueries({ queryKey: ['vendor-statement'] });
+      qc.invalidateQueries({ queryKey: ['unpaid_bills'] });
+    } catch (e) { setChangeError(apiError(e, 'Tally did not accept the change.')); }
+    finally { setBusyChange(false); }
+  };
+  const PaymentActions: React.FC<{ p: PaymentDisbursementDetail }> = ({ p }) => (!hasPermission('pay_bill') || p.is_note) ? null : (
+    <span className="inline-flex items-center gap-0.5">
+      {p.can_edit && (
+        <button type="button" onClick={() => { setChangeError(''); setEditPay(p); }} aria-label={`Edit payment ${p.voucher_no}`} title="Change date, amount, mode, bank or UTR"
+          className="p-1 rounded text-text-muted hover:text-primary hover:bg-surface"><Edit2 className="w-3 h-3" /></button>)}
+      {p.can_delete && (
+        <button type="button" onClick={() => { setChangeError(''); setDelPay(p); }} aria-label={`Delete payment ${p.voucher_no}`} title="Delete this payment in Tally"
+          className="p-1 rounded text-text-muted hover:text-error hover:bg-surface"><Trash2 className="w-3 h-3" /></button>)}
+    </span>
+  );
 
   const canViewSuppliers = hasPermission('all_suppliers');
 
@@ -262,6 +297,18 @@ export const SupplierStatementsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {delPay && (
+        <ConfirmDeleteModal title={`Delete payment ${delPay.voucher_no}?`} confirmLabel="Delete payment" busy={busyChange} error={changeError} onClose={closeChange}
+          onConfirm={(reason) => runChange(() => deletePayment(filterCompany, effectiveVendor, delPay.master_id || '', reason), 'Payment deleted')}>
+          The payment of {formatINR(delPay.amount)} ({formatTallyDate(delPay.date)}) to {effectiveVendor} is removed from Tally{delPay.edit?.against ? `, and bill ${delPay.edit.against} is unpaid again` : ', and the bill it paid is unpaid again'}. The money itself is not returned: only the entry is deleted.
+        </ConfirmDeleteModal>
+      )}
+      {editPay && editPay.edit && (
+        <ReceiptEditModal side="supplier" title={`Edit payment ${editPay.voucher_no}`} company={filterCompany} customer={effectiveVendor} against={editPay.edit.against}
+          busy={busyChange} error={changeError} onClose={closeChange}
+          initial={{ amount: String(editPay.amount), receipt_date: isoDate(editPay.date), receipt_mode: editPay.edit.mode, bank_account: editPay.edit.account, instrument_ref: editPay.edit.instrument_ref }}
+          onSubmit={(v: ReceiptValues) => runChange(() => editPayment(filterCompany, effectiveVendor, editPay.master_id || '', v, editPay.edit?.instrument_date || ''), 'Payment changed')} />
+      )}
       {/* Page Header */}
       <PageHeader icon={FileText} title="Supplier Statements" subtitle="Every bill and payment for a supplier, read from Tally Prime." />
 
@@ -659,8 +706,11 @@ export const SupplierStatementsPage: React.FC = () => {
                                         ({p.is_note ? p.voucher_type : 'Vch'} #{p.voucher_no})
                                       </span>
                                     </span>
-                                    <span className="font-mono font-extrabold text-success text-xs">
-                                      -{formatINR(p.amount)}
+                                    <span className="inline-flex items-center gap-1">
+                                      <PaymentActions p={p} />
+                                      <span className="font-mono font-extrabold text-success text-xs">
+                                        -{formatINR(p.amount)}
+                                      </span>
                                     </span>
                                   </div>
 
@@ -779,7 +829,7 @@ export const SupplierStatementsPage: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-text">{p.voucher_type || 'Payment'} #{p.voucher_no}</span>
-                    <span className="font-mono text-success font-bold">-{formatINR(p.amount)}</span>
+                    <span className="inline-flex items-center gap-1"><PaymentActions p={p} /><span className="font-mono text-success font-bold">-{formatINR(p.amount)}</span></span>
                   </div>
                   <div className="text-2xs text-text-muted flex items-center justify-between">
                     <span>{formatTallyDate(p.date)}</span>

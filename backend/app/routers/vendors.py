@@ -121,6 +121,7 @@ def get_vendor_statement(
             payments_raw.append(v)
 
     invoices, unlinked_payments = match_bills_and_payments(bills_raw, payments_raw)
+    _payment_flags(company, name, payments_raw, [p for inv in invoices for p in inv.payments] + list(unlinked_payments))
 
     # Sort invoices newest first for clear auditing
     invoices.sort(key=lambda inv: str(inv.bill_date), reverse=True)
@@ -139,3 +140,23 @@ def get_vendor_statement(
         unlinked_payments=unlinked_payments,
         vouchers=vouchers,
     )
+
+
+def _payment_flags(company: str, vendor: str, raws: List[Dict[str, Any]], payments: List[Any]) -> None:
+    """Which payments TallyFlow may delete or edit (by MasterID), and what the edit form starts with."""
+    from backend.app.services import payment_changes
+    by_mid = {str(t.get("master_id") or ""): t for t in raws if t.get("master_id")}
+    cash = None
+    for p in payments:
+        raw = by_mid.get(str(getattr(p, "master_id", "") or ""))
+        p.can_delete = payment_changes.can_delete(raw)
+        shp = payment_changes.shape(raw, vendor) if p.can_delete else None
+        p.can_edit = bool(shp and shp["bill_ref"]) and abs(shp["amount"] - float(p.amount)) < 0.01
+        if p.can_edit:
+            if cash is None:
+                try:
+                    from backend.app.services.tally_gateway import fetch_masters
+                    cash = {c.strip().lower() for c in fetch_masters(company).get("cash") or []} | {"cash"}
+                except Exception:
+                    cash = {"cash"}
+            p.edit = payment_changes.prefill(raw, shp, cash)

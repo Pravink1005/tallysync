@@ -950,6 +950,7 @@ def post_single_bill(
     tds_amount: float | Decimal = 0,
     tds_gross_up: bool = False,
     gst_lines: list | None = None,
+    item_lines: list | None = None,
 ) -> dict:
     """Create master ledgers (if new) and post a Journal Voucher for a Bill/Invoice.
 
@@ -966,6 +967,10 @@ def post_single_bill(
         Dr item  amount - GST,  Dr Input GST ledgers  GST,  Cr supplier  amount - tds,  Cr TDS Payable  tds
 
     `credit_days` sets the bill's Credit Period in Tally (due date = bill date + days).
+
+    `item_lines` ([(ledger, group, amount before GST), ...], two or more): a bill of several items / GST rates. Each
+    ledger is debited with its own amount instead of the one `item_name` line; they must add up to the amount before GST
+    (a grossed-up TDS goes on the first line). GST, supplier and TDS lines are as above.
 
     `narration_tag` (e.g. "TF-1A2B3C4D") is appended to the narration so an
     entry saved while Tally was offline can be found again (no double posting).
@@ -997,6 +1002,16 @@ def post_single_bill(
     # what the item ledger is debited and the supplier credited with
     dr_amount = dec_amount + (dec_tds if tds_gross_up else Decimal(0)) - gst_total
     supplier_amount = dec_amount if tds_gross_up else dec_amount - dec_tds
+    debits: list[tuple[str, str, Decimal]] = [(item_name, item_group or "Fixed Assets", dr_amount)]
+    if item_lines and len(item_lines) > 1:
+        debits = [(str(n).strip(), (g or "Fixed Assets"), Decimal(str(a)).quantize(Decimal("0.01"))) for n, g, a in item_lines]
+        if any(not n or a <= 0 for n, _g, a in debits):
+            return {"success": False, "message": "Every line of the bill needs an item and an amount above zero."}
+        if abs(sum((a for _n, _g, a in debits), Decimal(0)) - (dec_amount - gst_total)) > Decimal("0.01"):
+            return {"success": False, "message": "The lines of the bill do not add up to the bill total less GST."}
+        if tds_gross_up and dec_tds > 0:
+            n0, g0, a0 = debits[0]
+            debits[0] = (n0, g0, a0 + dec_tds)
 
     # Ensure Tally Prime is running
     if not check_tally_online(host, port):
@@ -1004,7 +1019,8 @@ def post_single_bill(
 
     # Step 1: Provision master ledgers first
     ensure_master_ledger(company, vendor_name, vendor_group or "Sundry Creditors", host, port)
-    ensure_master_ledger(company, item_name, item_group or "Fixed Assets", host, port)
+    for d_name, d_group, _a in {(n, g, 0) for n, g, _x in debits}:
+        ensure_master_ledger(company, d_name, d_group, host, port)
     if dec_tds > 0:
         ensure_master_ledger(company, tds_ledger.strip(), "Duties & Taxes", host, port)
     gst_entries: list[tuple[str, Decimal]] = []
@@ -1048,7 +1064,8 @@ def post_single_bill(
     ET.SubElement(voucher, "ISINVOICE").text = "No"
 
     ref_id = hashlib.sha256(f"{tally_date}|{vendor_name}|{item_name}|{dec_amount}|{invoice_no}".encode("utf-8")).hexdigest()[:12].upper()
-    vch_narration = narration.strip() or f"Bill from {vendor_name} for {item_name} [Inv: {invoice_no or 'N/A'}] [Ref: {ref_id}]"
+    what = item_name if len(debits) == 1 else f"{debits[0][0]} + {len(debits) - 1} more"
+    vch_narration = narration.strip() or f"Bill from {vendor_name} for {what} [Inv: {invoice_no or 'N/A'}] [Ref: {ref_id}]"
     if extra_narration:
         vch_narration += f" {extra_narration.strip()}"
     if narration_tag:
@@ -1058,11 +1075,12 @@ def post_single_bill(
     if invoice_no:
         ET.SubElement(voucher, "REFERENCE").text = invoice_no
 
-    # Debit Item / Expense / Asset Ledger
-    dr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
-    ET.SubElement(dr_entry, "LEDGERNAME").text = item_name
-    ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
-    ET.SubElement(dr_entry, "AMOUNT").text = format(-dr_amount, ".2f")
+    # Debit Item / Expense / Asset Ledger(s): one per line of the bill
+    for d_name, _g, d_amount in debits:
+        dr_entry = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(dr_entry, "LEDGERNAME").text = d_name
+        ET.SubElement(dr_entry, "ISDEEMEDPOSITIVE").text = "Yes"
+        ET.SubElement(dr_entry, "AMOUNT").text = format(-d_amount, ".2f")
 
     # Debit the input GST ledgers (CGST + SGST, or IGST)
     for gst_name, gst_value in gst_entries:
@@ -1710,6 +1728,7 @@ def update_bill_record(
     tds_amount: float = 0,
     tds_gross_up: bool = False,
     gst_lines: list | None = None,
+    item_lines: list | None = None,
 ) -> tuple[bool, str]:
     """Updates an UNPAID bill in Tally Prime by replacing the old voucher.
     Strictly enforces the 'Unpaid Only' guarantee.
@@ -1759,7 +1778,7 @@ def update_bill_record(
         item_group=new_category or "Purchase Accounts",
         amount=new_amount,
         invoice_no=ref_to_use,
-        narration=f"Bill from {new_vendor} for {new_item} [Inv: {ref_to_use}]",
+        narration=f"Bill from {new_vendor} for {new_item if not (item_lines and len(item_lines) > 1) else f'{item_lines[0][0]} + {len(item_lines) - 1} more'} [Inv: {ref_to_use}]",
         host=host,
         port=port,
         narration_tag=narration_tag,
@@ -1769,6 +1788,7 @@ def update_bill_record(
         tds_amount=tds_amount,
         tds_gross_up=tds_gross_up,
         gst_lines=gst_lines,
+        item_lines=item_lines,
     )
 
 
@@ -2922,3 +2942,82 @@ def append_entry_to_excel(company: str, file_type: str, date_val, lines: list) -
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": str(e)}
     return {"success": True, "file": str(f_path), "sheet": sheet_name}
+
+
+def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr: list, reference: str = "", narration: str = "") -> bytes:
+    """An accounting voucher with debit lines `dr` and credit lines `cr`, each [(ledger, amount)] (amounts positive)."""
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "Vouchers"
+    body = ET.SubElement(envelope, "BODY")
+    sv = ET.SubElement(ET.SubElement(body, "DESC"), "STATICVARIABLES")
+    ET.SubElement(sv, "SVCURRENTCOMPANY").text = company
+    msg = ET.SubElement(ET.SubElement(body, "DATA"), "TALLYMESSAGE")
+    voucher = ET.SubElement(msg, "VOUCHER", {"VCHTYPE": vch_type, "ACTION": "Create", "OBJVIEW": "Accounting Voucher View"})
+    ET.SubElement(voucher, "DATE").text = date_str.replace("-", "")[:8]
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = vch_type
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    ET.SubElement(voucher, "ISINVOICE").text = "No"
+    if reference:
+        ET.SubElement(voucher, "REFERENCE").text = reference
+    if narration:
+        ET.SubElement(voucher, "NARRATION").text = narration
+    for name, amt in dr:
+        e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(e, "LEDGERNAME").text = name
+        ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "Yes"
+        ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
+    for name, amt in cr:
+        e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(e, "LEDGERNAME").text = name
+        ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"
+        ET.SubElement(e, "AMOUNT").text = format(amt, ".2f")
+    return ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
+
+
+def _money_lines(lines: list) -> list:
+    out: dict = {}
+    for n, a in lines:
+        a = Decimal(str(a)).quantize(Decimal("0.01"))
+        if str(n).strip() and a > 0:
+            out[str(n).strip()] = out.get(str(n).strip(), Decimal(0)) + a
+    return list(out.items())
+
+
+def post_gst_payment(company: str, date_str: str, setoff_dr: list, setoff_cr: list, cash_lines: list, bank_ledger: str,
+                     challan_no: str = "", month_label: str = "", host: str | None = None, port: int | None = None) -> dict:
+    """Pay a month's GST in Tally, the way it is done by hand:
+        Journal (set-off):  Dr Output GST ledgers   Cr Input GST ledgers     (input credit used against the tax)
+        Payment (cash):     Dr Output GST ledgers   Cr <bank>                (the rest, paid with the challan)
+    Either may be absent. When the payment fails after the journal went in, the journal is deleted again (by MasterID)."""
+    sdr, scr, cash = _money_lines(setoff_dr), _money_lines(setoff_cr), _money_lines(cash_lines)
+    if sum(a for _n, a in sdr) != sum(a for _n, a in scr):
+        return {"success": False, "message": "The set-off does not balance (debits and credits differ)."}
+    if cash and not (bank_ledger or "").strip():
+        return {"success": False, "message": "Choose the bank the GST challan was paid from."}
+    out = {"success": True, "journal_id": None, "journal_no": None, "payment_id": None, "payment_no": None,
+           "setoff": float(sum(a for _n, a in sdr)), "cash": float(sum(a for _n, a in cash))}
+    tag = f"GST of {month_label}" if month_label else "GST"
+    if sdr:
+        res = parse_response_status(send_tally_xml(_plain_voucher_xml(
+            company, "Journal", date_str, sdr, scr, reference=f"GST set-off {month_label}".strip(),
+            narration=f"{tag}: input tax credit set off against output tax (TallyFlow)"), host, port))
+        if not res.get("success"):
+            return {"success": False, "message": f"Tally did not accept the GST set-off: {res.get('line_error') or res.get('message') or 'unknown reason'}"}
+        out["journal_id"] = res.get("last_vch_id")
+    if cash:
+        total = sum(a for _n, a in cash)
+        res = parse_response_status(send_tally_xml(_plain_voucher_xml(
+            company, "Payment", date_str, cash, [(bank_ledger.strip(), total)], reference=challan_no,
+            narration=f"{tag} paid to the government" + (f" (challan {challan_no})" if challan_no else "") + " (TallyFlow)"), host, port))
+        if not res.get("success"):
+            if out["journal_id"]:
+                delete_single_voucher(company, date_str, "Journal", "", host, port, master_id=str(out["journal_id"]))
+            return {"success": False, "message": f"Tally did not accept the GST payment: {res.get('line_error') or res.get('message') or 'unknown reason'}"
+                                                 + (" The set-off journal was removed again." if out["journal_id"] else "")}
+        out["payment_id"] = res.get("last_vch_id")
+    out["message"] = "GST posted to Tally."
+    return out

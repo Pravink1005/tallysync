@@ -42,14 +42,14 @@ describe('the grouped menu', () => {
   it('an administrator sees every group', () => {
     auth.admin = true; auth.tdsOn = true;
     wrap(<Sidebar rail={false} onToggle={() => {}} />);
-    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'TDS', 'GST', 'Bills & payments', 'Pending', 'Audit log']);
+    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'Import from Excel', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'TDS', 'GST', 'Bills & payments', 'Pending', 'Audit log']);
     ['Enter', 'Money', 'Tax', 'Reports', 'Admin'].forEach((g) => expect(screen.getByText(g)).toBeTruthy());
   });
 
   it('shows each person only what their permissions allow, and no empty group', () => {
     auth.perms = new Set(['add_invoice', 'customers']);
     wrap(<Sidebar rail={false} onToggle={() => {}} />);
-    expect(names()).toEqual(['Today', 'Invoice', 'What to collect', 'Customer statements']);
+    expect(names()).toEqual(['Today', 'Invoice', 'Import from Excel', 'What to collect', 'Customer statements']);
     expect(screen.queryByText('Tax')).toBeNull();
     expect(screen.queryByText('Admin')).toBeNull();
     expect(screen.queryByText('Reports')).toBeNull();

@@ -289,6 +289,18 @@ def mark_bill_deleted(db: Session, company: str, ref: str, user: User, kind: str
     _refresh_entries(db, company)
 
 
+def mark_deleted_by_tag(db: Session, tag: str) -> None:
+    """Mark ONE voucher's record deleted (by its TF tag), e.g. a bill deleted by an import's Undo."""
+    rec = db.get(VoucherRecord, tag)
+    if rec is None or rec.status == "deleted":
+        return
+    rec.status = "deleted"
+    _move_to_current_name(rec)
+    db.commit()
+    _write_folder(rec, [])
+    _refresh_entries(db, rec.company)
+
+
 def refresh(db: Session, company: str, user: User) -> Dict[str, Any]:
     """Re-read voucher numbers from Tally and rename folders that changed."""
     changed, unchanged, missing = [], 0, []

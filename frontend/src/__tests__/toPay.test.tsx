@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -107,6 +107,26 @@ describe('What to Pay (it replaces Unpaid Bills)', () => {
     expect(within(month).getByRole('button', { name: /Pay all/ })).toBeTruthy();
     fireEvent.click(within(lines[0]).getByRole('button', { name: 'Pay TDS of Blue Star' }));
     expect(await screen.findByRole('dialog', { name: 'Pay TDS of Oct 2026 · Blue Star' })).toBeTruthy();
+  });
+
+  it('Mark not paid asks first and warns that the Tally payment stays', async () => {
+    const { api } = await import('../services/api');
+    ITEMS.push({ id: 'tds|2026-09', kind: 'tds', party: 'Government', what: 'TDS deducted in Sep 2026', ref: '2026-09', date: '2026-09-01', due_date: '2026-10-07', days_to_due: -50, overdue_days: null,
+      status: 'paid', amount: 400, pending: false, paid: true, challan_no: 'SEP-CIN-9', paid_on: '2026-10-05', tally_ref: '131', suppliers: [], total_tds: 400 } as never);
+    try {
+      mount();
+      await screen.findByText('Supplier 01');
+      fireEvent.click(screen.getByRole('button', { name: 'Government TDS' }));
+      fireEvent.change(await screen.findByLabelText('Search'), { target: { value: 'Sep 2026' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark not paid' }));
+      const box = await screen.findByRole('dialog', { name: 'Mark TDS of Sep 2026 as not paid?' });
+      expect(box.textContent).toContain('SEP-CIN-9');
+      expect(within(box).getByTestId('unpay-tally-warning')).toBeTruthy();
+      expect(api.put).not.toHaveBeenCalled();                                             // nothing removed until confirmed
+      fireEvent.change(within(box).getByLabelText('Reason'), { target: { value: 'paid twice by mistake' } });
+      fireEvent.click(within(box).getByRole('button', { name: 'Yes, mark not paid' }));
+      await waitFor(() => expect(api.put).toHaveBeenCalledWith('/reports/to-pay/tds-paid', { company: 'QA Co', month: '2026-09', paid: false, supplier: undefined, reason: 'paid twice by mistake' }));
+    } finally { ITEMS.pop(); }
   });
 
   it('searches by supplier, bill number or item and sorts', async () => {

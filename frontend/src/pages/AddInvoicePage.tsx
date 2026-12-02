@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Clock, FileText, Pencil, Plus, Search, Trash2, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -215,11 +215,12 @@ export const AddInvoicePage: React.FC = () => {
     <div className="space-y-3">
       <PageHeader compact icon={editMode ? Pencil : FileText} title={editMode ? `Edit Invoice ${invoiceNo}` : 'Add Invoice'}
         subtitle={editMode ? 'The customer and the invoice number stay the same.' : 'A sales invoice to a customer, saved in Tally. New customers are created for you.'}
-        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
+        actions={<>{!editMode && <Link to="/import?kind=invoice" className="px-3 py-2 text-xs font-bold text-text-muted hover:text-text border border-border rounded-lg">Import from Excel</Link>}
+          <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select>} />
+        </select></>} />
 
       {editMode && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm" role="status">

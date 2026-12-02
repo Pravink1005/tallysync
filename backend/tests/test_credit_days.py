@@ -83,6 +83,8 @@ def test_days_for_and_due_date():
     assert credit_terms.days_for(terms, "blue star ") == 60 and credit_terms.days_for(terms, "Kokila") == 30
     assert credit_terms.due_date("2026-11-01", "", terms, "Kokila") == ("2026-12-01", "credit days")
     assert credit_terms.due_date("2026-11-01", "2026-11-20", terms, "Blue Star") == ("2026-11-20", "tally")
+    assert credit_terms.due_date("2026-11-01", "20261120", terms, "Blue Star") == ("2026-11-20", "tally")   # Tally's own format
+    assert credit_terms.due_date("20261101", "", terms, "Kokila") == ("2026-12-01", "credit days")
 
 
 # ----------------------------------------------------------------------------- posting

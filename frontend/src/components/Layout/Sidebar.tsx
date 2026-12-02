@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileText, HandCoins, Home,
+  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home,
   IndianRupee, Landmark, Receipt, ShieldCheck, Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -29,6 +29,7 @@ export function useMenuGroups(): Group[] {
       { to: '/pay-bill', label: 'Payment', icon: IndianRupee, visible: hasPermission('pay_bill') },
       { to: '/add-invoice', label: 'Invoice', icon: FileText, visible: hasPermission('add_invoice') },
       { to: '/receive-payment', label: 'Receipt', icon: HandCoins, visible: hasPermission('receive_payment') },
+      { to: '/import', label: 'Import from Excel', hintText: 'Many bills or invoices at once from the Excel template', icon: FileSpreadsheet, visible: hasPermission('add_bill') || hasPermission('add_invoice') },
     ] },
     { title: 'Money', items: [
       { to: '/to-pay', label: 'What to pay', hintText: 'Creditors: money you owe suppliers and the government', icon: Landmark, visible: hasPermission('unpaid_bills') || hasPermission('reports') },
