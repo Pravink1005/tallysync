@@ -248,7 +248,8 @@ def test_undo_deletes_each_posted_bill_by_masterid_and_keeps_a_paid_one(client, 
     assert tally["deleted"] == [("Journal", "M-B-1")]                                     # only Blue Star's B-1, by MasterID
     assert out["undo"]["deleted"] == 1 and "B-2" in out["undo"]["kept"][0] and "payments against it" in out["undo"]["kept"][0]
     assert out["status"] != "undone" and docs_by_ref(out)["B-2"]["status"] == "posted"
-    assert "wrong month" in get_audit_logs(company=CO, action="IMPORT_UNDONE", limit=1)[0]["diff_summary"]
+    mine = [x for x in get_audit_logs(company=CO, action="IMPORT_UNDONE", limit=50) if rep["id"] in (x.get("diff_summary") or "")]
+    assert mine and "wrong month" in mine[0]["diff_summary"]
 
 
 # ----------------------------------------------------------------------------- invoices
