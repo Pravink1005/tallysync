@@ -15,7 +15,7 @@ const dmy = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}-$
 type Tab = 'register' | 'pans' | 'sections' | 'exceptions' | 'rules';
 const TABS: [Tab, string][] = [['register', 'Register'], ['pans', 'By PAN'], ['sections', 'Section x month'], ['exceptions', 'Exceptions'], ['rules', 'Rules used']];
 const OUTCOMES: [string, string][] = [['', 'All outcomes'], ['DEDUCTED', 'Deducted'], ['BELOW_THRESHOLD', 'Below threshold'], ['EXEMPT', 'Exempt'], ['NOT_APPLICABLE', 'Not applicable']];
-const OUTCOME_COLOR: Record<string, string> = { DEDUCTED: 'text-primary', BELOW_THRESHOLD: 'text-text-muted', EXEMPT: 'text-green-600', NOT_APPLICABLE: 'text-text-muted' };
+const OUTCOME_COLOR: Record<string, string> = { DEDUCTED: 'text-primary', BELOW_THRESHOLD: 'text-text-muted', EXEMPT: 'text-success', NOT_APPLICABLE: 'text-text-muted' };
 
 const Card: React.FC<{ label: string; value: React.ReactNode; hint?: string; tone?: string }> = ({ label, value, hint, tone }) => (
   <div className="rounded-xl border border-border bg-surface p-3.5">
@@ -139,19 +139,19 @@ export const TdsReportPage: React.FC = () => {
       )}
 
       {data && data.unverified_sections > 0 && (
-        <div className="flex items-start gap-2 p-3 rounded-md border border-amber-500/40 bg-amber-500/10 text-xs text-text">
-          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 p-3 rounded-md border border-warn/40 bg-warn/10 text-xs text-text">
+          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
           <span><b>{data.unverified_sections} rule{data.unverified_sections === 1 ? '' : 's'} used in this report {data.unverified_sections === 1 ? 'has' : 'have'} not been confirmed by a CA.</b> See the Rules used tab.</span>
         </div>
       )}
-      {data?.truncated && <div className="text-xs text-amber-600">Only the first rows are shown. Narrow the filters.</div>}
+      {data?.truncated && <div className="text-xs text-warn">Only the first rows are shown. Narrow the filters.</div>}
 
       {s && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Card label="TDS deducted" value={formatINR(s.tds_total)} hint={`on a base of ${formatINR(s.base_deducted)}`} tone="text-primary" />
           <Card label="Bills" value={s.bills} hint={`${s.with_tds} with TDS, ${s.without_tds} without`} />
           <Card label="Below limit / exempt" value={s.by_outcome.BELOW_THRESHOLD + s.by_outcome.EXEMPT + s.by_outcome.NOT_APPLICABLE} hint="recorded with the reason" />
-          <Card label="Exceptions" value={s.exceptions} hint="see the Exceptions tab" tone={s.exceptions ? 'text-amber-600' : 'text-text'} />
+          <Card label="Exceptions" value={s.exceptions} hint="see the Exceptions tab" tone={s.exceptions ? 'text-warn' : 'text-text'} />
         </div>
       )}
 
@@ -164,7 +164,7 @@ export const TdsReportPage: React.FC = () => {
         ))}
       </div>
 
-      {isError && <div className="text-xs text-rose-600">The TDS report could not be loaded.</div>}
+      {isError && <div className="text-xs text-error">The TDS report could not be loaded.</div>}
       {isLoading && <div className="text-xs text-text-muted">Loading...</div>}
 
       {data && tab === 'register' && (
@@ -180,8 +180,8 @@ export const TdsReportPage: React.FC = () => {
                   <tr className="border-t border-border cursor-pointer hover:bg-surface-raised align-top" onClick={() => setOpen(open === r.id ? null : r.id)}>
                     <td className="px-3 py-2 whitespace-nowrap">{dmy(r.date)}</td>
                     <td className="px-3 py-2 whitespace-nowrap font-mono">{r.vch_no ? `${r.vch_type} ${r.vch_no}`.trim() : '-'}</td>
-                    <td className="px-3 py-2 font-semibold text-text">{r.supplier}{r.is_override && <span className="ml-1.5 text-2xs text-amber-600 font-bold">override</span>}</td>
-                    <td className="px-3 py-2 font-mono">{r.pan || <span className="text-amber-600">none</span>}</td>
+                    <td className="px-3 py-2 font-semibold text-text">{r.supplier}{r.is_override && <span className="ml-1.5 text-2xs text-warn font-bold">override</span>}</td>
+                    <td className="px-3 py-2 font-mono">{r.pan || <span className="text-warn">none</span>}</td>
                     <td className="px-3 py-2 font-mono">{r.invoice_no}</td>
                     <td className="px-3 py-2 text-right font-mono">{formatINR(r.base)}</td>
                     <td className="px-3 py-2 text-right font-mono">{r.rate ? `${r.rate}%` : '-'}</td>
@@ -194,7 +194,7 @@ export const TdsReportPage: React.FC = () => {
                       <div><b className="text-text">Why: </b>{r.reason}</div>
                       <div className="mt-1">{r.section || 'No section'}{r.nature ? `: ${r.nature}` : ''}</div>
                       <div className="mt-1">GST {formatINR(r.gst)} · bill total {formatINR(r.gross)} · this PAN's total {formatINR(r.ytd_before)} before, {formatINR(r.ytd_after)} after · entered by {r.created_by}{r.posted_at ? ` on ${r.posted_at}` : ''}{r.pending ? ' · waiting for Tally' : ''}</div>
-                      {r.override_reason && <div className="mt-1 text-amber-700">Rate changed: {r.override_reason}</div>}
+                      {r.override_reason && <div className="mt-1 text-warn">Rate changed: {r.override_reason}</div>}
                     </td></tr>
                   )}
                 </React.Fragment>
@@ -214,14 +214,14 @@ export const TdsReportPage: React.FC = () => {
             <tbody>
               {data.pans.map((p) => (
                 <tr key={p.key} className="border-t border-border cursor-pointer hover:bg-surface-raised align-top" onClick={() => drill(p.key)} title="Show this PAN's bills">
-                  <td className="px-3 py-2 font-mono">{p.pan || <span className="text-amber-600">none</span>}</td>
+                  <td className="px-3 py-2 font-mono">{p.pan || <span className="text-warn">none</span>}</td>
                   <td className="px-3 py-2 font-semibold text-text">{p.suppliers.join(', ')}</td>
                   <td className="px-3 py-2 text-text-muted">{p.deductee || '-'}</td>
                   <td className="px-3 py-2 text-right">{p.bills} <span className="text-text-muted">({p.with_tds} with TDS)</span></td>
                   <td className="px-3 py-2 text-right font-mono">{formatINR(p.base_paid)}</td>
                   <td className="px-3 py-2 text-right font-mono font-bold">{formatINR(p.tds)}</td>
                   <td className="px-3 py-2">{p.status}</td>
-                  <td className={`px-3 py-2 ${p.cert === 'expired' ? 'text-amber-600 font-bold' : 'text-text-muted'}`}>{p.cert === 'none' ? '-' : `${p.cert === 'valid' ? 'Valid' : 'Expired'} to ${dmy(p.cert_to)}`}</td>
+                  <td className={`px-3 py-2 ${p.cert === 'expired' ? 'text-warn font-bold' : 'text-text-muted'}`}>{p.cert === 'none' ? '-' : `${p.cert === 'valid' ? 'Valid' : 'Expired'} to ${dmy(p.cert_to)}`}</td>
                 </tr>
               ))}
               {data.pans.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-text-muted">No suppliers.</td></tr>}
@@ -256,7 +256,7 @@ export const TdsReportPage: React.FC = () => {
             <tbody>
               {data.exceptions.map((e, i) => (
                 <tr key={i} className="border-t border-border align-top">
-                  <td className="px-3 py-2 font-bold text-amber-700 whitespace-nowrap">{e.issue}</td>
+                  <td className="px-3 py-2 font-bold text-warn whitespace-nowrap">{e.issue}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{dmy(e.date)}</td>
                   <td className="px-3 py-2">{e.supplier}{e.pan ? <span className="text-text-muted font-mono"> {e.pan}</span> : ''}</td>
                   <td className="px-3 py-2 font-mono">{e.invoice_no}</td>
@@ -280,9 +280,9 @@ export const TdsReportPage: React.FC = () => {
                   <td className="px-3 py-2 font-mono whitespace-nowrap">{r.section}</td><td className="px-3 py-2">{r.category}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{r.rate != null ? `${r.rate}%` : 'typed'}{r.no_pan_rate != null ? ` (${r.no_pan_rate}% no PAN)` : ''}</td>
                   <td className="px-3 py-2 text-text-muted">{[r.threshold_single ? `single/monthly ${formatINR(r.threshold_single)}` : '', r.threshold_annual ? `yearly ${formatINR(r.threshold_annual)}` : ''].filter(Boolean).join(', ') || 'none'}</td>
-                  <td className={`px-3 py-2 font-bold ${r.ca_verified ? 'text-green-600' : 'text-amber-600'}`}>{r.ca_verified ? 'Yes' : 'No'}</td>
+                  <td className={`px-3 py-2 font-bold ${r.ca_verified ? 'text-success' : 'text-warn'}`}>{r.ca_verified ? 'Yes' : 'No'}</td>
                   <td className="px-3 py-2 text-right">{r.bills}</td>
-                  <td className="px-3 py-2 text-amber-700">{r.changed_since ? 'The master has changed since these bills' : ''}</td>
+                  <td className="px-3 py-2 text-warn">{r.changed_since ? 'The master has changed since these bills' : ''}</td>
                 </tr>
               ))}
               {data.rules.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-text-muted">No rules used.</td></tr>}

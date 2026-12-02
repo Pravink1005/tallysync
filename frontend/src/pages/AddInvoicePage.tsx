@@ -10,6 +10,7 @@ import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
 import { apiError } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
@@ -212,19 +213,13 @@ export const AddInvoicePage: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2">
-            {editMode ? <Pencil className="w-6 h-6 text-primary" /> : <FileText className="w-6 h-6 text-primary" />} {editMode ? `Edit Invoice ${invoiceNo}` : 'Add Invoice'}
-          </h2>
-          <p className="text-sm text-text-muted mt-1">{editMode ? 'The customer and the invoice number stay the same.' : 'A sales invoice to a customer, saved in Tally. New customers are created for you.'}</p>
-        </div>
-        <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
+      <PageHeader compact icon={editMode ? Pencil : FileText} title={editMode ? `Edit Invoice ${invoiceNo}` : 'Add Invoice'}
+        subtitle={editMode ? 'The customer and the invoice number stay the same.' : 'A sales invoice to a customer, saved in Tally. New customers are created for you.'}
+        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setLines([newLine()]); setGroup(''); setCustomer(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select>
-      </div>
+        </select>} />
 
       {editMode && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm" role="status">
@@ -236,11 +231,11 @@ export const AddInvoicePage: React.FC = () => {
           {!loaded && !loadError && <span className="text-text-muted">Opening the invoice...</span>}
         </div>
       )}
-      {loadError && <div className="text-sm text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5" role="alert">{loadError}</div>}
+      {loadError && <div className="text-sm text-error p-4 border border-error/30 rounded-xl bg-error/5" role="alert">{loadError}</div>}
 
       {s?.offline && !editRef && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
-          <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
+        <div className="flex items-start gap-3 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm" role="status">
+          <WifiOff className="w-5 h-5 text-warn shrink-0" />
           <div><b className="text-text">Tally Prime is offline.</b> <span className="text-text-muted">
             You can still save invoices: they wait in Pending and are posted when Tally is back.
             Customers and ledgers are from the last copy read ({s.as_of}).</span></div>
@@ -248,8 +243,8 @@ export const AddInvoicePage: React.FC = () => {
       )}
 
       {done && (
-        <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-4 ${done.queued ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} role="status">
-          {done.queued ? <Clock className="w-5 h-5 text-amber-400 shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
+        <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-4 ${done.queued ? 'border-warn/40 bg-warn/10' : 'border-success/40 bg-success/10'}`} role="status">
+          {done.queued ? <Clock className="w-5 h-5 text-warn shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-success shrink-0" />}
           <div className="flex-1 min-w-[240px] text-sm">
             <div className="font-bold text-text">
               {done.queued ? `Invoice ${done.no} for ${formatINR(done.total)} (${done.customer}) is saved and waiting for Tally.`
@@ -270,12 +265,12 @@ export const AddInvoicePage: React.FC = () => {
       )}
 
       {setup.isError && (
-        <div className="text-sm text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5">
+        <div className="text-sm text-error p-4 border border-error/30 rounded-xl bg-error/5">
           {(setup.error as any)?.response?.data?.detail || 'Could not read the company from Tally Prime.'}
         </div>
       )}
 
-      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
+      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] min-[1760px]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
         <div className="space-y-3 lg:col-start-1 lg:row-start-1">
           {/* 1. Customer */}
           <Step n={1} title="Customer" done={!!customer.trim() && (!isNew || !!finalGroup)}>
@@ -303,7 +298,7 @@ export const AddInvoicePage: React.FC = () => {
                 </ul>
               )}
             </div>
-            {existing && <p className="text-xs text-emerald-400 mt-2">Existing customer in Tally.</p>}
+            {existing && <p className="text-xs text-success mt-2">Existing customer in Tally.</p>}
             {isNew && !editMode && (
               <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
                 <div className="text-sm text-text"><b>New customer:</b> "{customer.trim()}" will be created in Tally (bill-wise on).</div>
@@ -355,7 +350,7 @@ export const AddInvoicePage: React.FC = () => {
           </Step>
 
         </div>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-2 2xl:col-start-2 2xl:row-start-1">
+        <div className="space-y-3 lg:col-start-1 lg:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1">
           {/* 3. What was sold */}
           <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
             <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
@@ -394,7 +389,7 @@ export const AddInvoicePage: React.FC = () => {
                       {lines.length > 1 && (
                         <div className={i === 0 ? 'sm:pt-5' : ''}>
                           <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`}
-                            className="p-2 text-text-muted hover:text-rose-400"><Trash2 className="w-4 h-4" /></button>
+                            className="p-2 text-text-muted hover:text-error"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       )}
                     </div>
@@ -424,7 +419,7 @@ export const AddInvoicePage: React.FC = () => {
         </div>
 
         {/* Summary */}
-        <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 2xl:col-start-3 2xl:row-span-1 lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
+        <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1 lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
           <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
           <dl className="text-sm space-y-2">
             <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
@@ -439,7 +434,7 @@ export const AddInvoicePage: React.FC = () => {
             <div className="flex justify-between"><dt className="text-text-muted">Due</dt><dd>{due}</dd></div>
           </dl>
           {tried && problems.length > 0 && (
-            <ul className="mt-3 text-xs text-rose-400 space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
+            <ul className="mt-3 text-xs text-error space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
           )}
           <button type="submit" disabled={save.isPending || !s || !loaded}
             className="mt-4 w-full py-3 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-60 transition">

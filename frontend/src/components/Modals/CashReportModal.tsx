@@ -94,7 +94,7 @@ export const CashReportModal: React.FC<{ companies: string[]; defaultCompany?: s
             </button>
             <button type="button" disabled={!company || download.isPending} onClick={() => download.mutate()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border text-text hover:bg-surface-raised disabled:opacity-50">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> {download.isPending ? 'Exporting...' : 'Export Excel'}
+              <FileSpreadsheet className="w-3.5 h-3.5 text-success" /> {download.isPending ? 'Exporting...' : 'Export Excel'}
             </button>
           </div>
 
@@ -123,7 +123,7 @@ export const CashReportModal: React.FC<{ companies: string[]; defaultCompany?: s
                       <td className="px-3 py-2 whitespace-nowrap">{r.date_display}</td>
                       <td className="px-3 py-2 font-semibold">{r.supplier}</td>
                       <td className="px-3 py-2 text-right">{r.payments}</td>
-                      <td className="px-3 py-2 text-right font-bold text-amber-300">{inr(r.total)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-warn">{inr(r.total)}</td>
                       <td className="px-3 py-2">{r.confirmed_by.join(', ') || <span className="text-text-muted">entered in Tally</span>}</td>
                     </tr>
                   ))}

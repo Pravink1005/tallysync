@@ -8,6 +8,8 @@ import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
 import { AppLayout } from './components/Layout/AppLayout';
 import { handleEnterKey } from './keyboard/keyboard';
+import { TodayPage } from './pages/TodayPage';
+import { GstPage } from './pages/GstPage';
 
 // Each screen is its own chunk, loaded when first opened (smaller first load).
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -68,38 +70,6 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   return <>{children}</>;
 };
 
-const DefaultRedirect: React.FC = () => {
-  const { hasPermission } = useAuth();
-  if (hasPermission('unpaid_bills')) {
-    return <Navigate to="/to-pay" replace />;
-  }
-  if (hasPermission('add_bill')) {
-    return <Navigate to="/add-bill" replace />;
-  }
-  if (hasPermission('pay_bill')) {
-    return <Navigate to="/pay-bill" replace />;
-  }
-  if (hasPermission('all_suppliers')) {
-    return <Navigate to="/suppliers" replace />;
-  }
-  if (hasPermission('add_invoice')) {
-    return <Navigate to="/add-invoice" replace />;
-  }
-  if (hasPermission('receive_payment')) {
-    return <Navigate to="/receive-payment" replace />;
-  }
-  if (hasPermission('customers')) {
-    return <Navigate to="/customers" replace />;
-  }
-  if (hasPermission('reports')) {
-    return <Navigate to="/reports" replace />;
-  }
-  if (hasPermission('pending')) {
-    return <Navigate to="/pending" replace />;
-  }
-  return <Navigate to="/to-pay" replace />;
-};
-
 export default function App() {
   // Tally-style Enter = next field, everywhere (login, forms, dialogs).
   useEffect(() => {
@@ -126,13 +96,14 @@ export default function App() {
                       </ProtectedRoute>
                     }
                   >
-                    <Route index element={<DefaultRedirect />} />
+                    <Route index element={<TodayPage />} />
                     <Route path="add-bill" element={<AddBillPage />} />
                     <Route path="pay-bill" element={<PayBillPage />} />
                     <Route path="unpaid-bills" element={<Navigate to="/to-pay" replace />} />   {/* Unpaid Bills is now What to Pay */}
                     <Route path="suppliers" element={<SupplierStatementsPage />} />
                     <Route path="supplier-tax" element={<Navigate to="/tds?tab=pan" replace />} />   {/* Supplier PAN is a tab of TDS */}
                     <Route path="tds" element={<TdsHubPage />} />
+                    <Route path="gst" element={<GstPage />} />
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />

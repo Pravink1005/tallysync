@@ -1,4 +1,3 @@
-import { TallyStatusBadge } from '../components/Tally/TallyStatusBadge';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -33,6 +32,7 @@ import { TdsPanel, TdsPanelState } from '../components/Tds/TdsPanel';
 import { checkPan, normalizePan } from '../utils/pan';
 import { useTdsSettings } from '../components/Tds/useTds';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 interface SimpleAutocompleteProps {
   label: string;
@@ -519,16 +519,8 @@ export const AddBillPage: React.FC = () => {
 
   return (
     <div className="w-full space-y-3">
-      {/* Page Title, company and status: one row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
-        <div>
-          <h2 className="text-base font-bold text-text flex items-center gap-2">
-            <FilePlus2 className="w-5 h-5 text-primary" />
-            <span>Add a Bill</span>
-          </h2>
-          <p className="text-2xs text-text-muted">Enter a supplier bill or expense. It is posted straight into Tally Prime.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader compact icon={FilePlus2} title="Add a Bill" subtitle="Enter a supplier bill or expense. It is posted straight into Tally Prime."
+        actions={<>
           <label className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-text-muted">
             <Building2 className="w-4 h-4 text-primary" /> Company *
             <select value={selectedCompany} onChange={(e) => setSelectedCompany(e.target.value)} aria-label="Company"
@@ -541,14 +533,12 @@ export const AddBillPage: React.FC = () => {
             className="flex items-center gap-1 px-2.5 py-1.5 text-2xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg transition">
             <Plus className="w-3 h-3" /><span>New Company</span>
           </button>
-          <TallyStatusBadge />
-        </div>
-      </div>
+        </>} />
 
       <OfflineNotice asOf={masters?.as_of} what="Bills" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className={`grid grid-cols-1 gap-4 w-full xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] 2xl:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]`}>
+      <div className={`grid grid-cols-1 gap-4 w-full xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] min-[1760px]:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]`}>
         {/* Left column: the bill */}
         <div className="space-y-3 xl:col-start-1 xl:row-start-1">
           {/* Form Card */}
@@ -576,9 +566,9 @@ export const AddBillPage: React.FC = () => {
               {/* Row: Invoice Ref & Bill Date */}
               <div className="contents">
                 {/* Bill / Invoice Number (MANDATORY) */}
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-3">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1 whitespace-nowrap">
-                    Bill / Invoice Number <span className="text-error">*</span>
+                    Bill number <span className="text-error">*</span>
                   </label>
                   <div className="relative">
                     <Hash className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-3 pointer-events-none" />
@@ -605,7 +595,7 @@ export const AddBillPage: React.FC = () => {
                 </div>
 
                 {/* Bill Date with Calendar Picker on Click */}
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-4">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
                     Bill Date <span className="text-error">*</span>
                   </label>
@@ -760,7 +750,7 @@ export const AddBillPage: React.FC = () => {
 
         {/* Middle column: GST for every company, and TDS for companies that use it */}
         {(
-          <div className="bg-surface border border-border rounded-xl shadow-xs p-3 space-y-2 self-start xl:col-start-1 xl:row-start-2 2xl:col-start-2 2xl:row-start-1" data-testid="gst-tds-column">
+          <div className="bg-surface border border-border rounded-xl shadow-xs p-3 space-y-2 self-start xl:col-start-1 xl:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1" data-testid="gst-tds-column">
 
                   <div className={`grid grid-cols-1 gap-3 ${newSupplier ? 'sm:grid-cols-2' : ''}`}>
                   {newSupplier && (
@@ -811,10 +801,10 @@ export const AddBillPage: React.FC = () => {
                     )}
                     </div>
                     {gstPct > 0 && (
-                      <div className="flex rounded-lg border border-border overflow-hidden text-2xs font-bold whitespace-nowrap mt-2 w-fit" role="radiogroup" aria-label="GST type">
+                      <div className="flex rounded-lg border border-border overflow-hidden text-2xs font-bold mt-2 w-full" role="radiogroup" aria-label="GST type">
                         {([['intra', 'Same state: CGST + SGST'], ['inter', 'Other state: IGST']] as ['intra' | 'inter', string][]).map(([k, text]) => (
                           <button key={k} type="button" role="radio" aria-checked={gstKind === k} onClick={() => setGstKind(k)}
-                            className={`px-3 py-1.5 ${gstKind === k ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}>{text}</button>
+                            className={`flex-1 min-w-0 px-2 py-1.5 text-center leading-tight ${gstKind === k ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}>{text}</button>
                         ))}
                       </div>
                     )}
@@ -841,7 +831,7 @@ export const AddBillPage: React.FC = () => {
         )}
 
         {/* Right Column: Live Digital Voucher Preview & Recent Activity */}
-        <div className="space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 2xl:col-start-3 2xl:row-span-1">
+        <div className="space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1">
           {/* Live Digital Voucher Preview Card */}
           <div className="bg-surface border border-border rounded-xl p-3 shadow-xs space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-border">
@@ -1007,9 +997,9 @@ export const AddBillPage: React.FC = () => {
       {/* Centered Success Dialog */}
       {duplicateInfo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Bill already in Tally">
-          <div className="bg-surface border border-amber-500/40 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4">
+          <div className="bg-surface border border-warn/40 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4">
             <h3 className="font-bold text-sm text-text flex items-center gap-2">
-              <span className="text-amber-400">⚠</span> This bill is already in Tally
+              <span className="text-warn">⚠</span> This bill is already in Tally
             </h3>
             <p className="text-xs text-text-muted">{duplicateInfo}</p>
             <div className="flex justify-end gap-2">
@@ -1031,7 +1021,7 @@ export const AddBillPage: React.FC = () => {
                   setDuplicateInfo(null);
                   createBillMutation.mutate(true);
                 }}
-                className="px-3 py-1.5 text-xs rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10"
+                className="px-3 py-1.5 text-xs rounded border border-warn/40 text-warn hover:bg-warn/10"
               >
                 Post anyway
               </button>
@@ -1044,7 +1034,7 @@ export const AddBillPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
           <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className={`flex items-center gap-2 ${savedBillInfo.queued ? 'text-amber-400' : 'text-success'}`}>
+              <div className={`flex items-center gap-2 ${savedBillInfo.queued ? 'text-warn' : 'text-success'}`}>
                 <CheckCircle2 className="w-5 h-5" />
                 <h3 className="font-bold text-sm text-text">
                   {savedBillInfo.queued ? 'Bill saved. Waiting for Tally' : 'Bill Successfully Posted!'}

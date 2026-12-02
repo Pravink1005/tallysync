@@ -249,7 +249,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   title="Tally Prime"
                   icon={<Server className="w-4 h-4 text-primary" />}
                   action={
-                    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${t?.online ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${t?.online ? 'text-success' : 'text-error'}`}>
                       {t?.online ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
                       {t ? (t.online ? 'Connected' : 'Not connected') : '...'}
                     </span>

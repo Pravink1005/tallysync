@@ -633,7 +633,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen
                               onClick={() => toggleStatusMutation.mutate(u.username)}
                               className={`p-1.5 rounded border transition-colors cursor-pointer ${
                                 u.is_active
-                                  ? 'text-text-muted hover:text-amber-500 hover:border-amber-500/50 hover:bg-amber-500/10'
+                                  ? 'text-text-muted hover:text-warn hover:border-warn/50 hover:bg-warn/10'
                                   : 'text-success hover:bg-success/10 border-success/40'
                               }`}
                               title={u.is_active ? 'Suspend Account' : 'Activate Account'}

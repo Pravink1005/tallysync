@@ -2373,7 +2373,8 @@ def sanitize_company_folder_name(company: str) -> str:
 
 def get_company_excel_path(company: str | None = None, file_type: str = "bill") -> Path:
     """Return company-specific Excel path (e.g. data/input/Demo_new/Bill_Entry.xlsx)."""
-    fname = "Bill_Entry.xlsx" if file_type.lower() == "bill" else "Payment_Entry.xlsx"
+    fname = {"bill": "Bill_Entry.xlsx", "payment": "Payment_Entry.xlsx", "invoice": "Invoice_Entry.xlsx", "receipt": "Receipt_Entry.xlsx",
+             "entries": "TallyFlow_Entries.xlsx"}.get(file_type.lower(), "Payment_Entry.xlsx")
     base_in = get_data_dir() / "data" / "input"
     if company and company.strip():
         c_folder = sanitize_company_folder_name(company)
@@ -2795,3 +2796,129 @@ def capture_tally_snapshot(company: str = "Demo", host: str | None = None, port:
 
 
 
+
+
+# ----------------------------------------------------------------------------- GST summary and TDS challan
+
+def _gst_vouchers_query(company: str, date_from: str, date_to: str) -> bytes:
+    """Every voucher of `company` dated date_from..date_to (YYYYMMDD) with its ledger lines."""
+    return (
+        f'<ENVELOPE>'
+        f'<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>GstVouchers</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+        f'<SVFROMDATE TYPE="Date">{date_from}</SVFROMDATE><SVTODATE TYPE="Date">{date_to}</SVTODATE></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="GstVouchers"><TYPE>Voucher</TYPE>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,PartyLedgerName,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+
+
+def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None) -> list[dict]:
+    """Vouchers dated date_from..date_to (YYYY-MM-DD) as {date, type, number, master_id, ref, party, lines: [(ledger, amount)]}.
+    Tally's sign is kept: a debit is negative, a credit positive. Raises ConnectionError (offline) or LookupError (not open)."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    f, t = date_from.replace("-", ""), date_to.replace("-", "")
+    root = ET.fromstring(send_tally_xml(_gst_vouchers_query(company, f, t), host, port, timeout=60))
+    out: list[dict] = []
+    for v in root.findall(".//VOUCHER"):
+        d = (v.findtext("DATE") or "").strip()
+        if not d or not (f <= d[:8] <= t):          # a collection can ignore the dates: filter here as well
+            continue
+        lines = []
+        for e in v.findall(".//ALLLEDGERENTRIES.LIST"):
+            name = (e.findtext("LEDGERNAME") or "").strip()
+            try:
+                amt = float(e.findtext("AMOUNT") or 0)
+            except ValueError:
+                amt = 0.0
+            if name:
+                lines.append((name, amt))
+        out.append({"date": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "type": (v.findtext("VOUCHERTYPENAME") or "").strip(),
+                    "number": (v.findtext("VOUCHERNUMBER") or "").strip(), "master_id": (v.findtext("MASTERID") or "").strip(),
+                    "ref": (v.findtext("REFERENCE") or "").strip(), "party": (v.findtext("PARTYLEDGERNAME") or "").strip(), "lines": lines})
+    return out
+
+
+def post_tds_challan(company: str, date_str: str, bank_ledger: str, lines: list, challan_no: str = "", narration: str = "",
+                     host: str | None = None, port: int | None = None) -> dict:
+    """Pay TDS to the government: a Payment voucher that debits each TDS Payable ledger and credits the bank.
+        Dr TDS Payable - <section>   amount      (one line per ledger)
+        Cr <bank>                    total
+    `lines` is [(ledger, amount)]. The TDS Payable ledgers already exist (they were credited when the bills were posted)."""
+    clean = [(str(n).strip(), Decimal(str(a)).quantize(Decimal("0.01"))) for n, a in lines if Decimal(str(a)) > 0 and str(n).strip()]
+    if not clean:
+        return {"success": False, "message": "There is no TDS to pay for this month."}
+    if not (bank_ledger or "").strip():
+        return {"success": False, "message": "Choose the bank the challan was paid from."}
+    total = sum((a for _, a in clean), Decimal(0))
+    tally_date = date_str.replace("-", "")[:8]
+
+    envelope = ET.Element("ENVELOPE")
+    header = ET.SubElement(envelope, "HEADER")
+    ET.SubElement(header, "VERSION").text = "1"
+    ET.SubElement(header, "TALLYREQUEST").text = "Import"
+    ET.SubElement(header, "TYPE").text = "Data"
+    ET.SubElement(header, "ID").text = "Vouchers"
+    body = ET.SubElement(envelope, "BODY")
+    desc = ET.SubElement(body, "DESC")
+    sv = ET.SubElement(desc, "STATICVARIABLES")
+    ET.SubElement(sv, "SVCURRENTCOMPANY").text = company
+    msg = ET.SubElement(ET.SubElement(body, "DATA"), "TALLYMESSAGE")
+    voucher = ET.SubElement(msg, "VOUCHER", {"VCHTYPE": "Payment", "ACTION": "Create", "OBJVIEW": "Accounting Voucher View"})
+    ET.SubElement(voucher, "DATE").text = tally_date
+    ET.SubElement(voucher, "VOUCHERTYPENAME").text = "Payment"
+    ET.SubElement(voucher, "PERSISTEDVIEW").text = "Accounting Voucher View"
+    ET.SubElement(voucher, "ISINVOICE").text = "No"
+    if challan_no:
+        ET.SubElement(voucher, "REFERENCE").text = challan_no
+    ET.SubElement(voucher, "NARRATION").text = narration or f"TDS paid to the government{f' (challan {challan_no})' if challan_no else ''}"
+    for name, amt in clean:
+        dr = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(dr, "LEDGERNAME").text = name
+        ET.SubElement(dr, "ISDEEMEDPOSITIVE").text = "Yes"
+        ET.SubElement(dr, "AMOUNT").text = format(-amt, ".2f")
+    cr = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+    ET.SubElement(cr, "LEDGERNAME").text = bank_ledger.strip()
+    ET.SubElement(cr, "ISDEEMEDPOSITIVE").text = "No"
+    ET.SubElement(cr, "AMOUNT").text = format(total, ".2f")
+
+    res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
+    res["amount"] = float(total)
+    if not res.get("success"):
+        res["message"] = f"Tally did not accept the TDS payment: {res.get('line_error') or res.get('message') or 'unknown reason'}"
+    return res
+
+
+
+def append_entry_to_excel(company: str, file_type: str, date_val, lines: list) -> dict:
+    """Add one entry to Invoice_Entry.xlsx / Receipt_Entry.xlsx (same layout as Bill_Entry.xlsx: Date, Particulars, Debit,
+    Credit, one sheet a month). `lines` is [(particulars, debit, credit)], debits first."""
+    import openpyxl
+    from openpyxl.styles import Font
+
+    sheet_name, date_str = parse_date_to_sheet_and_str(date_val)
+    f_path = get_company_excel_path(company, file_type)
+    f_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if f_path.exists():
+            wb = openpyxl.load_workbook(f_path)
+        else:
+            wb = openpyxl.Workbook()
+            wb.remove(wb.active)
+        ws = wb[sheet_name] if sheet_name in wb.sheetnames else wb.create_sheet(title=sheet_name)
+        if ws.max_row is None or (ws.max_row <= 1 and ws.cell(1, 1).value is None):
+            for i, h in enumerate(("Date", "Particulars", "Debit", "Credit"), 1):
+                ws.cell(row=1, column=i, value=h).font = Font(bold=True)
+        for i, (part, dr, cr) in enumerate(lines):
+            ws.append([date_str if i == 0 else None, (part if (dr or i == 0) else f"To {part}").strip(),
+                       float(dr) if dr else None, float(cr) if cr else None])
+        wb.save(f_path)
+        wb.close()
+    except PermissionError:
+        return {"success": False, "locked": True, "error": f"'{f_path.name}' is open in Microsoft Excel. Close it so entries can be added."}
+    except Exception as e:  # noqa: BLE001
+        return {"success": False, "error": str(e)}
+    return {"success": True, "file": str(f_path), "sheet": sheet_name}

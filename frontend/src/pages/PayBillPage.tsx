@@ -1,4 +1,3 @@
-import { TallyStatusBadge } from '../components/Tally/TallyStatusBadge';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -37,6 +36,7 @@ import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
 import { focusSibling } from '../keyboard/keyboard';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
 
@@ -510,16 +510,8 @@ export const PayBillPage: React.FC = () => {
 
   return (
     <div className="w-full space-y-3">
-      {/* Page Title, company and status: one row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
-        <div>
-          <h2 className="text-base font-bold text-text flex items-center gap-2">
-            <IndianRupee className="w-5 h-5 text-success" />
-            <span>Pay a Bill</span>
-          </h2>
-          <p className="text-2xs text-text-muted">Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader compact icon={IndianRupee} tone="success" title="Pay a Bill" subtitle="Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime."
+        actions={<>
           <label className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-text-muted">
             <Building2 className="w-4 h-4 text-primary" /> Company *
             <select value={selectedCompany} aria-label="Company" onChange={(e) => { setSelectedCompany(e.target.value); setAutoDetectedCompany(null); }}
@@ -533,9 +525,7 @@ export const PayBillPage: React.FC = () => {
               <Zap className="w-3 h-3 text-accent" /> Auto-Detected from Bill
             </span>
           )}
-          <TallyStatusBadge />
-        </div>
-      </div>
+        </>} />
 
       <OfflineNotice asOf={masters?.as_of} what="Payments" />
 
@@ -671,7 +661,7 @@ export const PayBillPage: React.FC = () => {
                                 <span className="font-mono font-bold text-text">#{b.ref}</span>
                                 {b.voucher_no && <span className="ml-1.5 text-3xs text-text-muted font-mono">Vch {b.voucher_no}</span>}
                                 {b.pending && (
-                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-3xs font-bold" title="Saved while Tally was offline">
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-warn/15 text-warn text-3xs font-bold" title="Saved while Tally was offline">
                                     Not in Tally yet
                                   </span>
                                 )}
@@ -951,8 +941,8 @@ export const PayBillPage: React.FC = () => {
                 return (
                   <div
                     className={`rounded-lg border px-3 py-2 text-xs space-y-0.5 ${
-                      overSingle ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                        : overDay ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+                      overSingle ? 'border-error/40 bg-error/10 text-error'
+                        : overDay ? 'border-warn/40 bg-warn/10 text-warn'
                         : 'border-border bg-surface-raised text-text'
                     }`}
                     role="status"
@@ -1155,9 +1145,9 @@ export const PayBillPage: React.FC = () => {
                     isFullSettlement
                       ? (excessAdvance > 0
                           ? 'bg-accent/10 text-accent border-accent/30'
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30')
+                          : 'bg-success/10 text-success border-success/30')
                       : isPartialSettlement
-                      ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                      ? 'bg-warn/10 text-warn border-warn/30'
                       : 'bg-primary/10 text-primary border-primary/20'
                   }`}>
                     {isFullSettlement
@@ -1175,7 +1165,7 @@ export const PayBillPage: React.FC = () => {
                     <span className="font-mono font-bold text-text">
                       {excessAdvance > 0 ? (
                         <span>
-                          <span className="text-emerald-400">100% Settled</span> • <span className="text-accent">+{formatINR(excessAdvance)} Advance</span>
+                          <span className="text-success">100% Settled</span> • <span className="text-accent">+{formatINR(excessAdvance)} Advance</span>
                         </span>
                       ) : (
                         <span>{percentSettled}% of {formatINR(currentDue)}</span>
@@ -1193,7 +1183,7 @@ export const PayBillPage: React.FC = () => {
                     <div
                       style={{ width: `${percentSettled}%` }}
                       className={`h-full transition-all duration-300 ${
-                        isFullSettlement ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-primary'
+                        isFullSettlement ? 'bg-gradient-to-r from-success to-teal-400' : 'bg-primary'
                       }`}
                       title={`This payment clears: ${formatINR(billCleared)}`}
                     />
@@ -1212,13 +1202,13 @@ export const PayBillPage: React.FC = () => {
                 <div className="relative pl-6 space-y-2 before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
                   {/* Step 1: Bill Invoiced */}
                   <div className="relative group">
-                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-blue-500/60 flex items-center justify-center text-blue-400 shadow-xs">
+                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-info/60 flex items-center justify-center text-info shadow-xs">
                       <Receipt className="w-2.5 h-2.5" />
                     </div>
                     <div className="bg-surface-raised border border-border/60 hover:border-border rounded-lg px-2.5 py-1.5 transition-colors">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-text">Bill Invoiced</span>
-                        <span className="font-mono font-bold text-blue-400">
+                        <span className="font-mono font-bold text-info">
                           +{formatINR(origAmt)}
                         </span>
                       </div>
@@ -1233,13 +1223,13 @@ export const PayBillPage: React.FC = () => {
                   {/* Step 2 (Conditional): Prior Disbursements */}
                   {priorPaid > 0 && (
                     <div className="relative group">
-                      <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-purple-500/60 flex items-center justify-center text-purple-400 shadow-xs">
+                      <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-info/60 flex items-center justify-center text-info shadow-xs">
                         <History className="w-2.5 h-2.5" />
                       </div>
                       <div className="bg-surface-raised border border-border/60 hover:border-border rounded-lg px-2.5 py-1.5 transition-colors">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-text">Prior Payments Cleared</span>
-                          <span className="font-mono font-bold text-purple-400">
+                          <span className="font-mono font-bold text-info">
                             -{formatINR(priorPaid)}
                           </span>
                         </div>
@@ -1252,7 +1242,7 @@ export const PayBillPage: React.FC = () => {
 
                   {/* Step 3: Current Disbursement */}
                   <div className="relative group">
-                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-emerald-500 flex items-center justify-center text-emerald-400 shadow-xs animate-pulse">
+                    <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-surface border-2 border-success flex items-center justify-center text-success shadow-xs animate-pulse">
                       {paymentMode === 'Bank Cheque' ? (
                         <Landmark className="w-2.5 h-2.5" />
                       ) : paymentMode === 'UPI' ? (
@@ -1263,15 +1253,15 @@ export const PayBillPage: React.FC = () => {
                         <CreditCard className="w-2.5 h-2.5" />
                       )}
                     </div>
-                    <div className="bg-surface-raised border border-emerald-500/30 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                    <div className="bg-surface-raised border border-success/30 rounded-lg px-2.5 py-1.5 shadow-2xs">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-text flex items-center gap-1.5">
                           <span>This payment</span>
-                          <span className="text-3xs font-medium px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400">
+                          <span className="text-3xs font-medium px-1.5 py-0.2 rounded bg-success/10 text-success">
                             {paymentMode}
                           </span>
                         </span>
-                        <span className="font-mono font-extrabold text-emerald-400">
+                        <span className="font-mono font-extrabold text-success">
                           -{currentDisbursed > 0 ? formatINR(currentDisbursed) : '₹0.00'}
                         </span>
                       </div>
@@ -1302,11 +1292,11 @@ export const PayBillPage: React.FC = () => {
                       {/* Explicit Smart Split Allocation Pills when Disbursement exceeds Bill */}
                       {excessAdvance > 0 && (
                         <div className="mt-1.5 pt-1.5 border-t border-border/50 grid grid-cols-2 gap-1.5 text-3xs font-mono">
-                          <div className="flex items-center justify-between px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
-                            <span className="text-emerald-400 font-sans font-semibold flex items-center gap-1">
+                          <div className="flex items-center justify-between px-2 py-0.5 rounded bg-success/10 border border-success/20">
+                            <span className="text-success font-sans font-semibold flex items-center gap-1">
                               <Check className="w-2.5 h-2.5" /> Clears Bill:
                             </span>
-                            <span className="text-emerald-400 font-bold">{formatINR(billCleared)}</span>
+                            <span className="text-success font-bold">{formatINR(billCleared)}</span>
                           </div>
                           <div className="flex items-center justify-between px-2 py-0.5 rounded bg-accent/10 border border-accent/25">
                             <span className="text-accent font-sans font-semibold flex items-center gap-1">
@@ -1324,19 +1314,19 @@ export const PayBillPage: React.FC = () => {
                 <div className={`rounded-lg p-2.5 border transition-all ${
                   isFullSettlement
                     ? (excessAdvance > 0
-                        ? 'bg-gradient-to-r from-emerald-950/20 via-surface-raised to-accent/10 border-accent/30 text-text'
-                        : 'bg-gradient-to-r from-emerald-950/20 via-surface-raised to-teal-950/15 border-emerald-500/35 text-text')
+                        ? 'bg-gradient-to-r from-success/20 via-surface-raised to-accent/10 border-accent/30 text-text'
+                        : 'bg-gradient-to-r from-success/20 via-surface-raised to-teal-950/15 border-success/35 text-text')
                     : isPartialSettlement
-                    ? 'bg-gradient-to-r from-amber-950/20 via-surface-raised to-amber-950/10 border-amber-500/35 text-text'
+                    ? 'bg-gradient-to-r from-warn/20 via-surface-raised to-warn/10 border-warn/35 text-text'
                     : 'bg-surface-raised border-border text-text-muted'
                 }`}>
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
                       <div className={`p-1 rounded-md shrink-0 ${
                         isFullSettlement
-                          ? (excessAdvance > 0 ? 'bg-accent/20 text-accent' : 'bg-emerald-500/20 text-emerald-400')
+                          ? (excessAdvance > 0 ? 'bg-accent/20 text-accent' : 'bg-success/20 text-success')
                           : isPartialSettlement
-                          ? 'bg-amber-500/20 text-amber-400'
+                          ? 'bg-warn/20 text-warn'
                           : 'bg-surface border border-border text-text-muted'
                       }`}>
                         {isFullSettlement ? (
@@ -1354,16 +1344,16 @@ export const PayBillPage: React.FC = () => {
                         <div className="text-2xs font-semibold text-text">
                           {isFullSettlement ? (
                             excessAdvance > 0 ? (
-                              <span className="text-emerald-400 font-bold">
+                              <span className="text-success font-bold">
                                 Bill #{matchedBill.ref} 100% Cleared <span className="text-accent">+ {formatINR(excessAdvance)} Advance</span>
                               </span>
                             ) : (
-                              <span className="text-emerald-400 font-bold">
+                              <span className="text-success font-bold">
                                 Bill #{matchedBill.ref} 100% Fully Settled
                               </span>
                             )
                           ) : isPartialSettlement ? (
-                            <span className="text-amber-400 font-medium">
+                            <span className="text-warn font-medium">
                               Partial payment: {formatINR(projectedRemaining)} remains open
                             </span>
                           ) : (
@@ -1376,7 +1366,7 @@ export const PayBillPage: React.FC = () => {
                     <div className="text-right shrink-0">
                       {excessAdvance > 0 ? (
                         <div className="space-y-0.5">
-                          <div className="text-3xs font-mono font-bold text-emerald-400">
+                          <div className="text-3xs font-mono font-bold text-success">
                             Bill Due: ₹0.00
                           </div>
                           <div className="text-2xs font-mono font-extrabold text-accent">
@@ -1386,7 +1376,7 @@ export const PayBillPage: React.FC = () => {
                       ) : (
                         <div>
                           <div className={`font-mono text-sm font-extrabold ${
-                            isFullSettlement ? 'text-emerald-400' : isPartialSettlement ? 'text-amber-400' : 'text-text'
+                            isFullSettlement ? 'text-success' : isPartialSettlement ? 'text-warn' : 'text-text'
                           }`}>
                             {formatINR(projectedRemaining)}
                           </div>
@@ -1515,9 +1505,9 @@ export const PayBillPage: React.FC = () => {
       {/* Cash rules: refused (single limit) or day notice to confirm */}
       {cashBlock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Cash limit">
-          <div className={`bg-surface border rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3 ${cashBlock.code === 'cash_limit' ? 'border-rose-500/40' : 'border-amber-500/40'}`}>
+          <div className={`bg-surface border rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3 ${cashBlock.code === 'cash_limit' ? 'border-error/40' : 'border-warn/40'}`}>
             <h3 className="font-bold text-sm text-text flex items-center gap-2">
-              <span className={cashBlock.code === 'cash_limit' ? 'text-rose-400' : 'text-amber-400'}>⚠</span>
+              <span className={cashBlock.code === 'cash_limit' ? 'text-error' : 'text-warn'}>⚠</span>
               {cashBlock.code === 'cash_limit' ? 'Cash payment not allowed' : 'Cash above the day limit'}
             </h3>
             <p className="text-xs text-text-muted">{cashBlock.message}</p>
@@ -1548,7 +1538,7 @@ export const PayBillPage: React.FC = () => {
                     setCashBlock(null);
                     recordPaymentMutation.mutate({ confirmOverLimit: true });
                   }}
-                  className="px-3 py-1.5 text-xs rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10 disabled:opacity-40"
+                  className="px-3 py-1.5 text-xs rounded border border-warn/40 text-warn hover:bg-warn/10 disabled:opacity-40"
                 >
                   Post in cash
                 </button>
@@ -1563,7 +1553,7 @@ export const PayBillPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
           <div className="bg-surface border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className={`flex items-center gap-2 ${paymentResult.queued ? 'text-amber-400' : 'text-success'}`}>
+              <div className={`flex items-center gap-2 ${paymentResult.queued ? 'text-warn' : 'text-success'}`}>
                 <CheckCircle2 className="w-5 h-5" />
                 <h3 className="font-bold text-sm text-text">
                   {paymentResult.queued ? 'Payment saved. Waiting for Tally' : 'Payment Recorded in Tally Prime!'}

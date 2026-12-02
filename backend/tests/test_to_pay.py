@@ -12,8 +12,8 @@ from backend.app.services import to_pay
 CO = "QA_Company_A"
 
 
-def _entry(i: str, bill_date: str, tds: float, outcome: str = "DEDUCTED", status: str = "posted") -> TdsEntry:
-    return TdsEntry(id=i, company=CO, supplier="S", group_key="s", tax_year="2026-27", bill_date=bill_date, gross_amount=1000, gst_amount=0,
+def _entry(i: str, bill_date: str, tds: float, outcome: str = "DEDUCTED", status: str = "posted", supplier: str = "S", pan: str = None) -> TdsEntry:
+    return TdsEntry(id=i, company=CO, supplier=supplier, pan=pan, invoice_no="INV-" + i, group_key=supplier.lower(), tax_year="2026-27", bill_date=bill_date, gross_amount=1000, gst_amount=0,
                     base_amount=1000, mode="DEDUCT", outcome=outcome, rate=10, reason="r", tds_amount=tds, net_payable=1000 - tds,
                     choice="{}", warnings="[]", snapshot="{}", status=status, created_by="t", created_at=datetime.now())
 
@@ -115,3 +115,40 @@ def test_unpaid_bills_permission_is_enough_but_shows_only_supplier_bills(client,
         with TestingSessionLocal() as db:
             db.query(User).filter(User.username == "bills_only").delete()
             db.commit()
+
+
+def test_government_tds_shows_which_supplier_it_belongs_to_and_can_be_filtered(client, superadmin_headers, clean, TestingSessionLocal):
+    with TestingSessionLocal() as db:
+        db.add_all([_entry("T1", "2026-11-05", 100, supplier="Blue Star", pan="AAACB1234C"), _entry("T2", "2026-11-09", 40, supplier="Blue Star", pan="AAACB1234C"),
+                    _entry("T3", "2026-11-12", 300, supplier="Kokila"), _entry("T4", "2026-10-02", 25, supplier="Kokila")])
+        db.commit()
+    url = f"/api/reports/to-pay?company={CO}&kind=government"
+    body = client.get(url, headers=superadmin_headers).json()
+    assert body["vendors"] == ["Blue Star", "Kokila"]                                    # the drop-down
+    nov = next(i for i in body["items"] if i["ref"] == "2026-11")
+    assert nov["amount"] == 440
+    assert [(r["supplier"], r["pan"], r["bills"], r["tds"]) for r in nov["suppliers"]] == [("Kokila", "", 1, 300.0), ("Blue Star", "AAACB1234C", 2, 140.0)]
+    assert sorted(nov["suppliers"][1]["refs"]) == ["INV-T1", "INV-T2"]
+    one = client.get(url + "&supplier=Blue Star", headers=superadmin_headers).json()
+    assert [i["ref"] for i in one["items"]] == ["2026-11"] and one["items"][0]["amount"] == 140 and one["totals"]["total"] == 140
+    assert one["vendors"] == ["Blue Star", "Kokila"]                                     # the drop-down still lists everyone
+    assert client.get(url + "&supplier=Nobody", headers=superadmin_headers).json()["items"] == []
+
+
+def test_supplier_filter_on_unpaid_bills(client, superadmin_headers, clean):
+    body = client.get(f"/api/reports/to-pay?company={CO}&kind=suppliers&supplier=Soon Ltd", headers=superadmin_headers).json()
+    assert [i["party"] for i in body["items"]] == ["Soon Ltd"] and body["totals"]["suppliers"] == 700.0
+    assert body["vendors"] == ["Far Ltd", "Late Ltd", "Soon Ltd"]
+
+
+def test_excel_has_a_tds_by_supplier_sheet(client, superadmin_headers, clean, TestingSessionLocal):
+    import io
+    from openpyxl import load_workbook
+    with TestingSessionLocal() as db:
+        db.add_all([_entry("T1", "2026-11-05", 100, supplier="Blue Star", pan="AAACB1234C"), _entry("T3", "2026-11-12", 300, supplier="Kokila")])
+        db.commit()
+    x = client.get(f"/api/reports/to-pay?company={CO}&kind=government&format=xlsx", headers=superadmin_headers)
+    wb = load_workbook(io.BytesIO(x.content))
+    assert wb.sheetnames == ["To pay", "TDS by supplier"]
+    rows = [r for r in wb["TDS by supplier"].iter_rows(values_only=True) if r[2] in ("Kokila", "Blue Star")]
+    assert [(r[2], r[3], r[6]) for r in rows] == [("Kokila", "none", 300), ("Blue Star", "AAACB1234C", 100)]

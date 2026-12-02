@@ -147,7 +147,7 @@ export const CreateCompanyModal: React.FC<CreateCompanyModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1">
-              Company Name <span className="text-rose-500">*</span>
+              Company Name <span className="text-error">*</span>
             </label>
             <input
               type="text"

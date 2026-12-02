@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from backend.app.db import get_db
 from backend.app.deps import get_current_active_user, require_admin, require_permission, verify_company_scope
 from backend.app.models import PendingEntry, User
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.app.services import cash_limit, credit_terms, pending_queue, supplier_report, tally_gateway, to_pay
 
@@ -104,6 +104,7 @@ def what_to_pay(
     company: str = Query(...),
     kind: str = Query("all", pattern="^(all|suppliers|government)$"),
     due: str = Query("", pattern="^(late|week)?$"),
+    supplier: str = Query("", description="Only this supplier (their bills, or their part of the TDS)"),
     format: str = Query("json", pattern="^(json|xlsx)$"),
     current_user: User = Depends(_can_see_to_pay),
     db: Session = Depends(get_db),
@@ -115,10 +116,83 @@ def what_to_pay(
         if kind == "government":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access Denied: Account lacks required permission 'reports'")
         kind = "suppliers"
-    rep = to_pay.build(db, company, kind=kind, due=due)
+    rep = to_pay.build(db, company, kind=kind, due=due, supplier=supplier)
     if format == "xlsx":
         return Response(to_pay.to_xlsx(rep), media_type=_MEDIA["xlsx"],
                         headers={"Content-Disposition": f'attachment; filename="What_to_pay_{company}.xlsx"'.replace(" ", "_")})
+    return rep
+
+
+@router.get("/to-pay/tds-month")
+def tds_month(company: str = Query(...), month: str = Query(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$"), supplier: Optional[str] = Query(None),
+              current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """The TDS of one month by section (TDS Payable ledger), before paying it: the whole month, or one supplier's part."""
+    verify_company_scope(company, current_user)
+    return to_pay.tds_month(db, company, month, supplier)
+
+
+class TdsPayBody(BaseModel):
+    company: str
+    month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    bank_account: str = Field(..., min_length=1)
+    paid_on: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="Date on the challan")
+    challan_no: str = Field(..., min_length=1, max_length=60)
+    supplier: Optional[str] = Field(None, description="Pay only this supplier's TDS (one challan per supplier)")
+
+
+@router.post("/to-pay/tds-pay")
+def pay_tds(body: TdsPayBody, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Pay the TDS of a month: posts a Payment voucher in Tally (Dr each TDS Payable ledger, Cr the bank) and marks the month paid."""
+    verify_company_scope(body.company, current_user)
+    return to_pay.pay_tds(db, body.company, body.month, body.bank_account, body.paid_on, body.challan_no, current_user, body.supplier)
+
+
+@router.get("/entries-export")
+def entries_export(company: str = Query(...), current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Excel of every bill, payment, invoice and receipt entered through TallyFlow for this company (from SQLite), with its status."""
+    from backend.app.services import entries
+    verify_company_scope(company, current_user)
+    name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"TallyFlow_Entries_{company}.xlsx")
+    return Response(entries.workbook_bytes(db, company), media_type=_MEDIA["xlsx"], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/gst-summary")
+def gst_summary(
+    company: str = Query(...),
+    date_from: str = Query(..., description="YYYY-MM-DD"),
+    date_to: str = Query(..., description="YYYY-MM-DD"),
+    format: str = Query("json", pattern="^(json|xlsx)$"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """GST collected on sales and paid on purchases, by month and by rate, read from Tally's vouchers."""
+    from backend.app.models import TdsEntry
+    from backend.app.services import gst_summary as gs
+    verify_company_scope(company, current_user)
+    d_from, d_to = supplier_report.iso(date_from), supplier_report.iso(date_to)
+    if not d_from or not d_to or d_from > d_to:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Choose a valid period: the From date must be on or before the To date.")
+    tally_gateway.ensure_tally_online()
+    if company not in tally_gateway.fetch_open_companies():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Company '{company}' is not open in Tally Prime. Open it in Tally and try again.")
+    try:
+        vouchers = tally_gateway.fetch_gst_vouchers(company, d_from, d_to)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tally Prime is offline. Open Tally Prime and try again.")
+    m = tally_gateway.fetch_masters(company)
+    parties = list(m.get("vendors") or []) + list(m.get("customers") or [])
+    # bills posted through TallyFlow with GST inside the item amount (no CGST / SGST / IGST line in Tally): input GST not claimed
+    with_gst_lines = {(v.get("ref") or "").strip().lower() for v in vouchers if any(gs.gst_head(n) for n, _a in v["lines"])}
+    missing = []
+    for e in db.query(TdsEntry).filter(TdsEntry.company == company, TdsEntry.status == "posted").all():
+        if (e.gst_amount or 0) > 0.004 and d_from <= (e.bill_date or "") <= d_to and (e.invoice_no or "").strip().lower() not in with_gst_lines:
+            missing.append({"ref": e.invoice_no, "supplier": e.supplier, "date": e.bill_date, "gst": float(e.gst_amount)})
+    rep = gs.compute(company, vouchers, parties, d_from, d_to, missing)
+    if format == "xlsx":
+        name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"GST_summary_{company}_{d_from}_{d_to}.xlsx")
+        return Response(gs.to_xlsx(rep), media_type=_MEDIA["xlsx"], headers={"Content-Disposition": f'attachment; filename="{name}"'})
     return rep
 
 
@@ -126,6 +200,7 @@ class TdsPaidBody(BaseModel):
     company: str
     month: str
     paid: bool = True
+    supplier: Optional[str] = None     # tick only this supplier's TDS of the month
 
 
 @router.put("/to-pay/tds-paid")
@@ -135,5 +210,5 @@ def mark_tds_paid(body: TdsPaidBody, current_user: User = Depends(require_permis
     verify_company_scope(body.company, current_user)
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", body.month):
         raise HTTPException(status_code=422, detail="Month must look like 2026-11.")
-    to_pay.set_tds_paid(db, body.company, body.month, body.paid, current_user.username)
+    to_pay.set_tds_paid(db, body.company, body.month, body.paid, current_user.username, body.supplier)
     return {"ok": True}

@@ -13,6 +13,8 @@ import { Pager, pageOf } from '../components/Common/Pager';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { apiError, deleteInvoice, editInvoiceUrl } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { StatCard } from '../components/Common/StatCard';
+import { PageHeader } from '../components/Common/PageHeader';
 
 type Due = '' | 'late' | 'week';
 type Age = '' | '0-30' | '31-60' | '61-90' | '90+';
@@ -88,17 +90,12 @@ export const UnpaidInvoicesPage: React.FC = () => {
           {formatINR(del.original_amount)} for {del.customer} will be removed from Tally. Nothing was received against it. Its number is not used again.
         </ConfirmDeleteModal>
       )}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2"><Hourglass className="w-6 h-6 text-amber-400" /> Unpaid Invoices</h2>
-          <p className="text-sm text-text-muted mt-1">Money customers still owe you, from the sales invoices in Tally.</p>
-        </div>
-        <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
-          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
-          {companies.length === 0 && <option value="">No company open in Tally</option>}
-          <CompanyOptions companies={companies} />
-        </select>
-      </div>
+      <PageHeader icon={Hourglass} tone="warn" title="What to Collect" subtitle="Money customers still owe you, from the sales invoices in Tally."
+        actions={<select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
+            className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
+            {companies.length === 0 && <option value="">No company open in Tally</option>}
+            <CompanyOptions companies={companies} />
+        </select>} />
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <div className="relative flex-1 min-w-[220px] max-w-md">
@@ -125,14 +122,14 @@ export const UnpaidInvoicesPage: React.FC = () => {
       </div>
 
       {d?.as_of && (
-        <div className="flex items-center gap-2 text-xs text-amber-300 p-3 rounded-lg border border-amber-500/30 bg-amber-500/5">
+        <div className="flex items-center gap-2 text-xs text-warn p-3 rounded-lg border border-warn/30 bg-warn/5">
           <WifiOff className="w-4 h-4" /> Tally Prime is offline: this is the last copy read ({d.as_of}), plus invoices waiting in Pending.
         </div>
       )}
 
       {q.isFetching && !d && <div className="text-xs text-text-muted p-6 text-center">Reading Tally Prime...</div>}
       {q.isError && !d && (
-        <div className="text-xs text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5">
+        <div className="text-xs text-error p-4 border border-error/30 rounded-xl bg-error/5">
           {(q.error as any)?.response?.data?.detail || 'Could not read the invoices from Tally Prime.'}
         </div>
       )}
@@ -140,21 +137,11 @@ export const UnpaidInvoicesPage: React.FC = () => {
       {d && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-surface border border-border rounded-xl p-5">
-              <div className="text-sm font-semibold text-text-muted">To collect</div>
-              <div className="text-2xl font-bold font-mono mt-1.5 text-text">{formatINR(d.total)}</div>
-              <div className="text-sm text-text-muted mt-1">{d.count} invoice{d.count === 1 ? '' : 's'}</div>
-            </div>
-            <div className="bg-surface border border-border rounded-xl p-5">
-              <div className="text-sm font-semibold text-text-muted">Late</div>
-              <div className={`text-2xl font-bold font-mono mt-1.5 ${d.late_total > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(d.late_total)}</div>
-              <div className="text-sm text-text-muted mt-1">{d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'}</div>
-            </div>
-            <div className="bg-surface border border-border rounded-xl p-5">
-              <div className="text-sm font-semibold text-text-muted">Due this week</div>
-              <div className={`text-2xl font-bold font-mono mt-1.5 ${weekTotal > 0.01 ? 'text-amber-400' : 'text-text'}`}>{formatINR(weekTotal)}</div>
-              <div className="text-sm text-text-muted mt-1">{weekCount ? `${weekCount} invoice${weekCount === 1 ? '' : 's'} today and the next 6 days` : 'Nothing due this week'}</div>
-            </div>
+            <StatCard label="To collect" value={formatINR(d.total)} sub={`${d.count} invoice${d.count === 1 ? '' : 's'}`} />
+            <StatCard label="Late" value={formatINR(d.late_total)} tone={d.late_total > 0.01 ? 'error' : 'success'}
+              sub={d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'} />
+            <StatCard label="Due this week" value={formatINR(weekTotal)} tone={weekTotal > 0.01 ? 'warn' : 'default'}
+              sub={weekCount ? `${weekCount} invoice${weekCount === 1 ? '' : 's'} today and the next 6 days` : 'Nothing due this week'} />
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="group" aria-label="Invoice age">
@@ -182,15 +169,15 @@ export const UnpaidInvoicesPage: React.FC = () => {
                     <tr key={`${i.customer}|${i.ref}`} className="border-t border-border">
                       <td className="px-4 py-3 font-mono">{dmy(i.date)}</td>
                       <td className="px-4 py-3 font-bold">{i.customer}
-                        {i.billwise_off && <div className="text-2xs font-normal text-amber-300" title="Bill-wise is off for this customer in Tally">bill-wise off</div>}</td>
-                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className={`text-2xs ${i.pending ? 'text-amber-300' : 'text-text-muted'}`}>{i.pending ? 'Waiting in Pending' : i.is_opening ? 'Opening balance' : `Tally Sales ${i.voucher_no}`}</div></td>
+                        {i.billwise_off && <div className="text-2xs font-normal text-warn" title="Bill-wise is off for this customer in Tally">bill-wise off</div>}</td>
+                      <td className="px-4 py-3"><div className="font-bold">{i.ref}</div><div className={`text-2xs ${i.pending ? 'text-warn' : 'text-text-muted'}`}>{i.pending ? 'Waiting in Pending' : i.is_opening ? 'Opening balance' : `Tally Sales ${i.voucher_no}`}</div></td>
                       <td className="px-4 py-3 text-right font-mono">{formatINR(i.original_amount)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-emerald-400">{i.paid_amount > 0.01 ? formatINR(i.paid_amount) : '-'}
+                      <td className="px-4 py-3 text-right font-mono text-success">{i.paid_amount > 0.01 ? formatINR(i.paid_amount) : '-'}
                         {(i.payments?.filter((x) => !x.is_note).length || 0) > 1 && <div className="text-2xs text-text-muted font-sans">{i.payments!.filter((x) => !x.is_note).length} payments</div>}
-                        {(i.notes_amount || 0) > 0.01 && <div className="text-2xs text-amber-300 font-sans">+ {formatINR(i.notes_amount || 0)} credit note</div>}</td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-rose-400">{formatINR(i.amount)}</td>
+                        {(i.notes_amount || 0) > 0.01 && <div className="text-2xs text-warn font-sans">+ {formatINR(i.notes_amount || 0)} credit note</div>}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-error">{formatINR(i.amount)}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {i.overdue_days ? <span className="text-rose-400 font-bold">Late {i.overdue_days} days</span>
+                        {i.overdue_days ? <span className="text-error font-bold">Late {i.overdue_days} days</span>
                           : i.due_date ? <span className="text-text-muted">{i.days_to_due === 0 ? 'Today' : `Due ${dmy(i.due_date)}`}</span> : '-'}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -199,7 +186,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                             <button type="button" onClick={() => navigate(editInvoiceUrl(company, i.customer, i.ref))} aria-label={`Edit invoice ${i.ref}`} title="Edit this invoice"
                               className="p-1.5 rounded text-text-muted hover:text-text hover:bg-surface-raised"><Pencil className="w-3.5 h-3.5" /></button>
                             <button type="button" onClick={() => { setDelError(''); setDel(i); }} aria-label={`Delete invoice ${i.ref}`} title="Delete this invoice"
-                              className="p-1.5 rounded text-rose-400 hover:bg-rose-500/10"><Trash2 className="w-3.5 h-3.5" /></button>
+                              className="p-1.5 rounded text-error hover:bg-error/10"><Trash2 className="w-3.5 h-3.5" /></button>
                           </span>
                         )}
                         {hasPermission('receive_payment') && (

@@ -29,8 +29,8 @@ export const OfflineNotice: React.FC<{ asOf?: string | null; what: string }> = (
   });
   if (!data || data.tally_online) return null;
   return (
-    <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-text" role="status">
-      <CloudOff className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+    <div className="flex items-start gap-3 p-3 rounded-lg border border-warn/40 bg-warn/10 text-xs text-text" role="status">
+      <CloudOff className="w-5 h-5 text-warn shrink-0 mt-0.5" />
       <div className="space-y-0.5">
         <div className="font-bold text-sm">Tally Prime is offline. You can keep working.</div>
         <div className="text-text-muted">

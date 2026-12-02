@@ -92,7 +92,7 @@ export const CreditDaysModal: React.FC<{ company: string; side?: 'supplier' | 'c
                     onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, days: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) } : x)))} />
                   days
                   <button type="button" aria-label={`Remove ${r.name}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                    className="p-1 text-text-muted hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                    className="p-1 text-text-muted hover:text-error"><Trash2 className="w-3.5 h-3.5" /></button>
                 </span>
               </div>
             ))}
@@ -109,7 +109,7 @@ export const CreditDaysModal: React.FC<{ company: string; side?: 'supplier' | 'c
               </button>
             </div>
           </div>
-          {invalid && <div className="text-2xs text-rose-400">Credit days can be 0 to 365.</div>}
+          {invalid && <div className="text-2xs text-error">Credit days can be 0 to 365.</div>}
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-border">
           <button type="button" onClick={onClose} className="px-3 py-1.5 text-xs rounded border border-border hover:bg-surface-raised">Cancel</button>

@@ -155,8 +155,8 @@ export const TdsMasterModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
 
         <div className="px-4 pt-3 space-y-2 text-xs">
           {unverified > 0 && (
-            <div className="flex items-start gap-2 p-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 text-text">
-              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 p-2.5 rounded-md border border-warn/40 bg-warn/10 text-text">
+              <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
               <span>
                 These rates and limits come from a compiled reference, not the Act. <b>{unverified} section{unverified === 1 ? ' is' : 's are'} not yet confirmed by your CA.</b>{' '}
                 Tick <i>CA verified</i> on a row once your Chartered Accountant has checked it. Rows with a yellow note need a decision first.
@@ -212,11 +212,11 @@ export const TdsMasterModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                   <td className="px-2 py-1.5 font-mono whitespace-nowrap">{s.schedule === 'EXEMPT' ? s.serial : `${s.schedule} ${s.serial}`}</td>
                   <td className="px-2 py-1.5">
                     <div className="font-semibold text-text">{s.category}{s.is_custom && <span className="ml-1.5 text-2xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">Custom</span>}</div>
-                    {s.review_note && <div className="mt-0.5 text-2xs text-amber-600">⚠ {s.review_note}</div>}
+                    {s.review_note && <div className="mt-0.5 text-2xs text-warn">⚠ {s.review_note}</div>}
                   </td>
                   <td className="px-2 py-1.5 whitespace-nowrap">{rateText(s)}</td>
                   <td className="px-2 py-1.5 text-text-muted">{s.schedule === 'EXEMPT' ? <span className="italic">a reason for 'No TDS'</span> : s.threshold_text}</td>
-                  <td className="px-2 py-1.5 text-center">{s.ca_verified ? <span className="text-green-600 font-bold">Yes</span> : <span className="text-text-muted">No</span>}</td>
+                  <td className="px-2 py-1.5 text-center">{s.ca_verified ? <span className="text-success font-bold">Yes</span> : <span className="text-text-muted">No</span>}</td>
                   <td className="px-2 py-1.5 text-center whitespace-nowrap">
                     {!s.active ? 'Off' : s.hidden ? 'Hidden' : s.show_common ? 'Common' : 'Shown'}
                   </td>

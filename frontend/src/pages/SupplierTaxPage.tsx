@@ -41,11 +41,11 @@ const toDraft = (r: SupplierTaxRow): Draft => ({
 
 const Badge: React.FC<{ status: SupplierTaxRow['pan_status'] }> = ({ status }) =>
   status === 'valid' ? (
-    <span className="inline-flex items-center gap-1 text-green-600 font-bold"><CheckCircle2 className="w-3.5 h-3.5" />PAN OK</span>
+    <span className="inline-flex items-center gap-1 text-success font-bold"><CheckCircle2 className="w-3.5 h-3.5" />PAN OK</span>
   ) : status === 'invalid' ? (
-    <span className="inline-flex items-center gap-1 text-rose-600 font-bold"><AlertTriangle className="w-3.5 h-3.5" />Invalid</span>
+    <span className="inline-flex items-center gap-1 text-error font-bold"><AlertTriangle className="w-3.5 h-3.5" />Invalid</span>
   ) : (
-    <span className="inline-flex items-center gap-1 text-amber-600 font-bold"><AlertTriangle className="w-3.5 h-3.5" />No PAN</span>
+    <span className="inline-flex items-center gap-1 text-warn font-bold"><AlertTriangle className="w-3.5 h-3.5" />No PAN</span>
   );
 
 /** Supplier PAN and TDS details: PAN (checked), deductee type, default section, certificate, declaration. */
@@ -143,8 +143,8 @@ export const SupplierTaxPage: React.FC = () => {
         </div>
       )}
       {data && !data.tally_known && (
-        <div className="flex items-start gap-2 p-3 rounded-md border border-amber-500/40 bg-amber-500/10 text-xs text-text">
-          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 p-3 rounded-md border border-warn/40 bg-warn/10 text-xs text-text">
+          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
           <span>Tally is offline and its supplier list was never seen, so only suppliers you saved here are shown.</span>
         </div>
       )}
@@ -223,7 +223,7 @@ export const SupplierTaxPage: React.FC = () => {
               <div>
                 <label>
                   <span className={label}>PAN</span>
-                  <input autoFocus maxLength={14} className={`${input} font-mono tracking-wider ${live.status === 'invalid' ? 'border-rose-500' : ''}`}
+                  <input autoFocus maxLength={14} className={`${input} font-mono tracking-wider ${live.status === 'invalid' ? 'border-error' : ''}`}
                     value={draft.pan} placeholder="AAAAA9999A"
                     onChange={(e) => {
                       const pan = normalizePan(e.target.value).slice(0, 10);
@@ -231,7 +231,7 @@ export const SupplierTaxPage: React.FC = () => {
                       set({ pan, deductee_type: c.status === 'valid' && !draft.deductee_type ? (c.deducteeType as string) : draft.deductee_type });
                     }} />
                 </label>
-                <p className={`mt-1 ${live.status === 'invalid' ? 'text-rose-600' : live.status === 'valid' ? 'text-green-600' : 'text-amber-600'}`}>{live.message}</p>
+                <p className={`mt-1 ${live.status === 'invalid' ? 'text-error' : live.status === 'valid' ? 'text-success' : 'text-warn'}`}>{live.message}</p>
                 {editing.same_pan_as.length > 0 && <p className="mt-1 text-text-muted">This PAN is also used by: {editing.same_pan_as.join(', ')}. Their payments are added together for the yearly limits.</p>}
               </div>
 
@@ -243,7 +243,7 @@ export const SupplierTaxPage: React.FC = () => {
                     <option value="INDIVIDUAL_HUF">Individual / HUF</option>
                     <option value="COMPANY_FIRM_OTHER">Company / Firm / LLP / Other</option>
                   </select>
-                  {typeMismatch && <span className="block mt-1 text-amber-600">The PAN's 4th letter says {live.holder}; check this choice.</span>}
+                  {typeMismatch && <span className="block mt-1 text-warn">The PAN's 4th letter says {live.holder}; check this choice.</span>}
                 </label>
                 <label>
                   <span className={label}>Deduct TDS on this supplier's bills</span>

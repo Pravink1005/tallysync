@@ -224,3 +224,53 @@ def test_the_read_cache_is_cleared_after_a_write_not_only_before(monkeypatch):
     with pytest.raises(Exception):
         tally_gateway.execute_tally_write(failing)
     assert "unpaid_bills_Y" not in tally_gateway._read_cache
+
+
+# ----------------------------------------------------------------------------- TDS that would be more than the whole bill
+
+from backend.tests.test_tds_posting import sid  # noqa: E402
+
+
+def _preview(client, headers, sec, **kw):
+    body = {"company": BILL["company"], "supplier": "No Pan Supplier", "bill_date": "2026-12-01", "gross_amount": 10500, "gst_amount": 500,
+            "mode": "DEDUCT", "section_id": sec, "ytd_base_before": 100000, "ytd_tds_before": 1905, **kw}
+    return client.post("/api/tds/preview", json=body, headers=headers)
+
+
+def test_tds_more_than_the_whole_bill_is_refused_with_the_reason(client, tds, superadmin_headers):
+    sec = sid(client, superadmin_headers, "Sl. 1(ii)")
+    r = _preview(client, superadmin_headers, sec)
+    assert r.status_code == 422, r.text
+    d = r.json()["detail"]
+    assert "not less than the whole bill" in d and "supplier would be paid nothing" in d
+    assert "earlier payments to this PAN that have no TDS recorded" in d and "PAN is missing" in d and "Supplier PAN" in d
+
+
+def test_the_same_catch_up_on_a_bigger_bill_is_fine(client, tds, superadmin_headers):
+    sec = sid(client, superadmin_headers, "Sl. 1(ii)")
+    ok = _preview(client, superadmin_headers, sec, gross_amount=200000, gst_amount=0)
+    assert ok.status_code == 200 and ok.json()["net_payable"] > 0
+
+
+def test_a_bill_whose_tds_would_exceed_it_is_not_posted_or_queued(client, tds, superadmin_headers):
+    sec = sid(client, superadmin_headers, "Sl. 1(ii)")
+    client.put("/api/tds/suppliers", json={"company": BILL["company"], "supplier": "Blue Star", "pan": ""}, headers=superadmin_headers)
+    body = {**BILL, "ref": "NEG-1", "amount": 100, "gst_amount": 0, "vendor": "Blue Star", "tds": {"mode": "DEDUCT", "section_id": sec}}
+    r = client.post("/api/bills", json=body, headers=superadmin_headers)
+    # 100 rupees under a yearly-limit section with no PAN: either below the limit (fine) or refused, never a negative payment
+    assert r.status_code in (201, 422)
+    if r.status_code == 422:
+        assert "not less than the whole bill" in r.json()["detail"] and not tds.calls
+
+
+def test_the_reason_says_when_the_limit_was_already_crossed_by_earlier_payments():
+    from datetime import date
+    from decimal import Decimal
+    from backend.app.services import tds_engine as te
+    rule = te.Rule("393(1)", "Sl. 1(ii)", "Commission", rate=Decimal(2), no_pan_rate=Decimal(20), threshold_type="ANNUAL",
+                   threshold_annual=Decimal(20000), ca_verified=True)
+    d = te.evaluate(te.TdsInput(bill_date=date(2026, 12, 1), gross_amount=10500, gst_amount=500, rule=rule, pan_status="missing",
+                                ytd_base_before=100000, ytd_tds_before=1905))
+    assert float(d.tds_amount) == 20095 and "was already above the yearly limit" in d.reason and "crossed by this bill" not in d.reason
+    first = te.evaluate(te.TdsInput(bill_date=date(2026, 12, 1), gross_amount=15000, rule=rule, pan_status="valid", ytd_base_before=10000))
+    assert "crossed by this bill" in first.reason                                          # a bill that really crosses it still says so

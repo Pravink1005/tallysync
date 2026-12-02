@@ -72,7 +72,7 @@ export const ReceiptEditModal: React.FC<Props> = ({ title, company, customer, ag
                 <input aria-label="Reference" value={v.instrument_ref} onChange={(e) => set('instrument_ref', e.target.value)} className={`${input} font-mono`} /></label>
             </div>
           )}
-          {error && <div className="text-xs text-rose-400" role="alert">{error}</div>}
+          {error && <div className="text-xs text-error" role="alert">{error}</div>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-border">
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg text-text hover:bg-surface-raised">Cancel</button>

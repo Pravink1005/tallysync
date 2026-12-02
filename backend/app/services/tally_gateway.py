@@ -718,3 +718,28 @@ def fetch_unpaid_invoices(companies: List[str]) -> List[Dict[str, Any]]:
 
 def forget_company_reads(company: str) -> None:
     _forget_company_reads(company)
+
+
+def fetch_gst_vouchers(company: str, date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    """Vouchers with their ledger lines for the GST summary (see tally_service.get_gst_vouchers)."""
+    from src.tally_service import get_gst_vouchers
+    return execute_cached_read(f"gst_{company}_{date_from}_{date_to}", get_gst_vouchers, ttl=10.0, company=company,
+                               date_from=date_from, date_to=date_to, host=_tally_host(), port=_tally_port())
+
+
+def pay_tds_challan_transaction(company: str, date: str, bank: str, lines: list, challan_no: str, month_label: str,
+                                username: str, role: str) -> Tuple[bool, str, Dict[str, Any]]:
+    """Post the TDS challan payment to Tally (Dr TDS Payable ledgers, Cr bank) and write it to the audit log."""
+    from src.tally_service import post_tds_challan
+
+    def _call():
+        res = post_tds_challan(company, date, bank, lines, challan_no=challan_no,
+                               narration=f"TDS deducted in {month_label} paid to the government" + (f" (challan {challan_no})" if challan_no else ""),
+                               host=_tally_host(), port=_tally_port())
+        ok = bool(res.get("success"))
+        if ok:
+            log_activity(username=username, role=role, action="TDS_CHALLAN_PAID", company=company, target_ref=challan_no or month_label,
+                         new_values={"month": month_label, "bank": bank, "amount": res.get("amount"), "lines": [[n, float(a)] for n, a in lines]},
+                         diff_summary=f"Paid TDS of {month_label} Rs. {float(res.get('amount') or 0):,.2f} from {bank}" + (f", challan {challan_no}" if challan_no else ""))
+        return ok, (res.get("message") or ("TDS payment posted to Tally." if ok else "Tally did not accept the TDS payment.")), res
+    return execute_tally_write(_call)

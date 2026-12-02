@@ -8,6 +8,7 @@ import { formatINR } from '../utils/formatters';
 import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 import type { MastersData } from '../types';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 interface PayLine { vch_no: string; date: string; amount: number; ref: string; mode: string; type?: string; is_note?: boolean }
 interface BillRow {
@@ -37,9 +38,9 @@ const SHOW: [Show, string][] = [
   ['paid', 'Fully paid'],
 ];
 const STATUS_STYLE: Record<BillRow['status'], string> = {
-  SETTLED: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-  PARTIALLY_PAID: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
-  UNPAID: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
+  SETTLED: 'bg-success/10 text-success border-success/30',
+  PARTIALLY_PAID: 'bg-warn/10 text-warn border-warn/30',
+  UNPAID: 'bg-error/10 text-error border-error/30',
 };
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -116,6 +117,20 @@ export const ReportsPage: React.FC = () => {
     },
   });
 
+  const allEntries = useMutation({
+    mutationFn: async () => {
+      const res = await api.get('/reports/entries-export', { params: { company }, responseType: 'blob' });
+      const cd = String(res.headers['content-disposition'] || '');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(res.data);
+      a.download = /filename="([^"]+)"/.exec(cd)?.[1] || 'TallyFlow_Entries.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
+  });
+
   const r = report.data;
   const t = r?.totals;
 
@@ -152,14 +167,7 @@ export const ReportsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-bold text-text flex items-center gap-2">
-          <BarChart3 className="w-5 h-5 text-violet-400" /> Bills &amp; Payments Report
-        </h2>
-        <p className="text-xs text-text-muted mt-0.5">
-          Bills dated between the two dates: how much was paid and how much is still to pay.
-        </p>
-      </div>
+      <PageHeader icon={BarChart3} tone="info" title="Bills & Payments Report" subtitle="Bills dated between the two dates: how much was paid and how much is still to pay." />
 
       {/* Filters: one row */}
       <div className="bg-surface border border-border rounded-xl p-3.5 flex flex-wrap items-end gap-3 text-xs">
@@ -189,19 +197,24 @@ export const ReportsPage: React.FC = () => {
         <div className="flex gap-2 ml-auto">
           <button type="button" onClick={() => download.mutate('pdf')} disabled={!r || download.isPending}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border font-bold text-text hover:bg-surface-raised disabled:opacity-50">
-            <FileText className="w-3.5 h-3.5 text-rose-400" /> PDF
+            <FileText className="w-3.5 h-3.5 text-error" /> PDF
           </button>
           <button type="button" onClick={() => download.mutate('xlsx')} disabled={!r || download.isPending}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border font-bold text-text hover:bg-surface-raised disabled:opacity-50">
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> Excel
+            <FileSpreadsheet className="w-3.5 h-3.5 text-success" /> Excel
+          </button>
+          <button type="button" onClick={() => allEntries.mutate()} disabled={!company || allEntries.isPending}
+            title="Every bill, payment, invoice and receipt entered in TallyFlow, one sheet each"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border font-bold text-text hover:bg-surface-raised disabled:opacity-50">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-success" /> All entries
           </button>
         </div>
       </div>
 
-      {badRange && <div className="text-xs text-rose-400">Choose a From date that is on or before the To date.</div>}
+      {badRange && <div className="text-xs text-error">Choose a From date that is on or before the To date.</div>}
       {report.isFetching && !r && <div className="text-xs text-text-muted p-6 text-center">Reading Tally Prime...</div>}
       {report.isError && !r && (
-        <div className="text-xs text-rose-400 p-4 border border-rose-500/30 rounded-xl bg-rose-500/5">
+        <div className="text-xs text-error p-4 border border-error/30 rounded-xl bg-error/5">
           {(report.error as any)?.response?.data?.detail || 'Could not read the report from Tally Prime.'}
         </div>
       )}
@@ -217,15 +230,15 @@ export const ReportsPage: React.FC = () => {
             </div>
             <div className="bg-surface border border-border rounded-xl p-4">
               <div className="text-xs font-bold text-text-muted">Paid</div>
-              <div className="text-2xl font-bold font-mono mt-1 text-emerald-400">{formatINR(t.paid_on_bills)}</div>
+              <div className="text-2xl font-bold font-mono mt-1 text-success">{formatINR(t.paid_on_bills)}</div>
               <div className="text-xs text-text-muted mt-0.5">on these bills, up to today</div>
             </div>
             <div className="bg-surface border border-border rounded-xl p-4">
               <div className="text-xs font-bold text-text-muted">Still to pay</div>
-              <div className={`text-2xl font-bold font-mono mt-1 ${t.balance_on_bills > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatINR(t.balance_on_bills)}</div>
+              <div className={`text-2xl font-bold font-mono mt-1 ${t.balance_on_bills > 0.01 ? 'text-error' : 'text-success'}`}>{formatINR(t.balance_on_bills)}</div>
               <div className="text-xs text-text-muted mt-0.5">
                 {t.unpaid_count ? `${t.unpaid_count} bill${t.unpaid_count === 1 ? '' : 's'}` : 'Nothing left to pay'}
-                {t.late_amount > 0.01 && <span className="text-rose-400 font-bold"> · {formatINR(t.late_amount)} is late</span>}
+                {t.late_amount > 0.01 && <span className="text-error font-bold"> · {formatINR(t.late_amount)} is late</span>}
               </div>
             </div>
           </div>
@@ -256,9 +269,9 @@ export const ReportsPage: React.FC = () => {
                         <td className="p-2.5 font-bold text-primary">{s.vendor}</td>
                         <td className="p-2.5 text-right">{s.bills_count}</td>
                         <td className="p-2.5 text-right"><Money v={s.bills_amount} /></td>
-                        <td className="p-2.5 text-right"><Money v={s.paid_on_bills} className="text-emerald-400" /></td>
-                        <td className="p-2.5 text-right"><Money v={s.balance_on_bills} className={s.balance_on_bills > 0.01 ? 'text-rose-400 font-bold' : ''} /></td>
-                        <td className="p-2.5 text-right">{s.late_amount > 0.01 ? <Money v={s.late_amount} className="text-rose-400" /> : '-'}</td>
+                        <td className="p-2.5 text-right"><Money v={s.paid_on_bills} className="text-success" /></td>
+                        <td className="p-2.5 text-right"><Money v={s.balance_on_bills} className={s.balance_on_bills > 0.01 ? 'text-error font-bold' : ''} /></td>
+                        <td className="p-2.5 text-right">{s.late_amount > 0.01 ? <Money v={s.late_amount} className="text-error" /> : '-'}</td>
                       </tr>
                     ))}
                     {suppliers.length === 0 && <tr><td colSpan={6} className="p-5 text-center text-text-muted">No supplier matches "{supQ}".</td></tr>}
@@ -299,19 +312,19 @@ export const ReportsPage: React.FC = () => {
                         <div className="text-2xs text-text-muted">Tally {b.vch_type} {b.vch_no}</div>
                       </td>
                       <td className="p-2.5 text-right"><Money v={b.amount} /></td>
-                      <td className="p-2.5 text-right"><Money v={b.paid} className="text-emerald-400" /></td>
-                      <td className="p-2.5 text-right"><Money v={b.balance} className={b.balance > 0.01 ? 'text-rose-400 font-bold' : ''} /></td>
+                      <td className="p-2.5 text-right"><Money v={b.paid} className="text-success" /></td>
+                      <td className="p-2.5 text-right"><Money v={b.balance} className={b.balance > 0.01 ? 'text-error font-bold' : ''} /></td>
                       <td className="p-2.5 whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded-full border text-2xs font-bold ${STATUS_STYLE[b.status]}`}>{b.status_label}</span>
                         {b.balance > 0.01 && b.due_date && (
-                          <div className={`text-2xs mt-1 ${b.overdue_days ? 'text-rose-400 font-bold' : 'text-text-muted'}`}>
+                          <div className={`text-2xs mt-1 ${b.overdue_days ? 'text-error font-bold' : 'text-text-muted'}`}>
                             {b.overdue_days ? `Late by ${b.overdue_days} days` : `Due ${dmy(b.due_date)}`}
                           </div>
                         )}
                       </td>
                       <td className="p-2.5 text-2xs">
                         {b.payments.length === 0 ? <span className="text-text-muted">-</span> : b.payments.map((p) => (
-                          <div key={p.vch_no + p.date} className={`whitespace-nowrap ${p.is_note ? 'text-amber-300' : ''}`}>
+                          <div key={p.vch_no + p.date} className={`whitespace-nowrap ${p.is_note ? 'text-warn' : ''}`}>
                             {dmy(p.date)} · {p.is_note ? `${p.type} (return) · ` : ''}<Money v={p.amount} />{p.mode ? ` · ${p.mode}` : ''}{p.ref ? ` · ${p.ref}` : ''}
                           </div>
                         ))}
@@ -346,14 +359,14 @@ export const ReportsPage: React.FC = () => {
           )}
 
           {r.pending.length > 0 && (
-            <section className="bg-amber-500/5 border border-amber-500/30 rounded-xl overflow-hidden">
-              <h3 className="px-4 py-2.5 text-sm font-bold text-amber-400 border-b border-amber-500/30">
+            <section className="bg-warn/5 border border-warn/30 rounded-xl overflow-hidden">
+              <h3 className="px-4 py-2.5 text-sm font-bold text-warn border-b border-warn/30">
                 Saved while Tally was offline, not in Tally yet ({r.pending.length}) - not in the totals
               </h3>
               <table className="w-full text-xs">
                 <tbody>
                   {r.pending.map((p, i) => (
-                    <tr key={i} className="border-t border-amber-500/20">
+                    <tr key={i} className="border-t border-warn/20">
                       <td className="p-2.5 font-mono">{dmy(p.date)}</td><td className="p-2.5">{p.kind}</td><td className="p-2.5">{p.vendor}</td>
                       <td className="p-2.5">{p.ref}</td><td className="p-2.5 text-right"><Money v={p.amount} /></td>
                     </tr>

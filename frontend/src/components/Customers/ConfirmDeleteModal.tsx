@@ -22,7 +22,7 @@ export const ConfirmDeleteModal: React.FC<Props> = ({ title, children, confirmLa
         className="w-full max-w-md bg-surface border border-border rounded-xl shadow-xl"
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-          <h3 className="font-bold text-sm text-text flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-rose-400" />{title}</h3>
+          <h3 className="font-bold text-sm text-text flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-error" />{title}</h3>
           <button type="button" data-dialog-close onClick={onClose} className="p-1 text-text-muted hover:text-text" aria-label="Close"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-5 space-y-3 text-sm text-text">
@@ -32,7 +32,7 @@ export const ConfirmDeleteModal: React.FC<Props> = ({ title, children, confirmLa
             <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} aria-label="Reason"
               className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
           </label>
-          {error && <div className="text-xs text-rose-400" role="alert">{error}</div>}
+          {error && <div className="text-xs text-error" role="alert">{error}</div>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-border">
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg text-text hover:bg-surface-raised">Cancel</button>

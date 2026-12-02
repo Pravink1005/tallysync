@@ -21,6 +21,7 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import type { PagedAuditLogsResponse, AuditLogItem } from '../types';
 import { formatTallyDate } from '../utils/formatters';
+import { PageHeader } from '../components/Common/PageHeader';
 
 export const AuditLogsPage: React.FC = () => {
   const { user } = useAuth();
@@ -193,8 +194,8 @@ export const AuditLogsPage: React.FC = () => {
 
   const getActionBadgeColor = (action: string) => {
     if (action.startsWith('AUTH_')) return 'bg-primary/10 text-primary border-primary/20';
-    if (action.startsWith('BILL_CREATE')) return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-    if (action.startsWith('BILL_DELETE')) return 'bg-rose-500/10 text-rose-500 border-rose-500/20';
+    if (action.startsWith('BILL_CREATE')) return 'bg-success/10 text-success border-success/20';
+    if (action.startsWith('BILL_DELETE')) return 'bg-error/10 text-error border-error/20';
     if (action.startsWith('PAYMENT_')) return 'bg-primary/15 text-primary border-primary/30';
     if (action.startsWith('USER_')) return 'bg-primary-light/10 text-primary-light border-primary-light/20';
     return 'bg-surface-raised text-text-muted border-border';
@@ -213,18 +214,9 @@ export const AuditLogsPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Header & Export Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-border">
-        <div>
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-bold text-text">Audit Log (MCA Rule 3(1))</h2>
-          </div>
-          <p className="text-2xs text-text-muted mt-0.5">
-            Record of every bill, payment, ledger and user change and every sign-in made through TallyFlow (Companies (Accounts) Rules, 2014, Rule 3(1)).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+      <PageHeader icon={ShieldAlert} title="Audit Log (MCA Rule 3(1))"
+        subtitle="Record of every bill, payment, ledger and user change and every sign-in made through TallyFlow (Companies (Accounts) Rules, 2014, Rule 3(1))."
+        actions={<>
           <button
             type="button"
             onClick={() => setCashReportOpen(true)}
@@ -232,7 +224,7 @@ export const AuditLogsPage: React.FC = () => {
             title="Suppliers paid more than the day limit in cash on one day (Income Tax s.40A(3))"
             className="inline-flex items-center whitespace-nowrap gap-1.5 px-3 py-1.5 bg-surface-raised hover:bg-border/30 text-text border border-border rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
           >
-            <span className="text-amber-400 font-bold">₹</span>
+            <span className="text-warn font-bold">₹</span>
             <span>Cash report</span>
           </button>
           {cashReportOpen && (
@@ -243,7 +235,7 @@ export const AuditLogsPage: React.FC = () => {
             disabled={downloadingExcel || logs.length === 0}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-raised hover:bg-border/30 text-text border border-border rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
           >
-            <FileSpreadsheet className={`w-3.5 h-3.5 text-emerald-400 ${downloadingExcel ? 'animate-spin' : ''}`} />
+            <FileSpreadsheet className={`w-3.5 h-3.5 text-success ${downloadingExcel ? 'animate-spin' : ''}`} />
             <span>{downloadingExcel ? 'Exporting...' : 'Export Excel'}</span>
           </button>
 
@@ -255,8 +247,7 @@ export const AuditLogsPage: React.FC = () => {
             <FileText className={`w-3.5 h-3.5 ${downloadingPdf ? 'animate-spin' : ''}`} />
             <span>{downloadingPdf ? 'Exporting...' : 'Download PDF'}</span>
           </button>
-        </div>
-      </div>
+        </>} />
 
       {/* Filter Toolbar */}
       <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs flex flex-wrap items-end gap-3">
@@ -447,7 +438,7 @@ export const AuditLogsPage: React.FC = () => {
                       {item.diff_summary || '—'}
                     </td>
                     <td className="py-2.5 px-3.5 text-center">
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-success/10 text-success border border-success/20">
                         {item.status}
                       </span>
                     </td>

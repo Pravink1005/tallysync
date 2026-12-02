@@ -20,6 +20,7 @@ export interface NavShortcut {
 
 /** Screen shortcuts. F9/F5 follow Tally (F9 Purchase, F5 Payment). */
 export const NAV_SHORTCUTS: NavShortcut[] = [
+  { to: '/', label: 'Today (home)', keys: [{ key: 'h', alt: true }], hint: 'Alt+H' },
   { to: '/add-bill', label: 'Add Bill', keys: [{ key: 'F9' }, { key: '1', alt: true }], hint: 'F9' },
   { to: '/pay-bill', label: 'Pay Bill', keys: [{ key: 'F5' }, { key: '2', alt: true }], hint: 'F5' },
   { to: '/to-pay', label: 'What to Pay (unpaid bills)', keys: [{ key: '3', alt: true }], hint: 'Alt+3' },
@@ -40,6 +41,7 @@ export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'Enter (in a list)', action: 'Pick the highlighted suggestion' },
   { keys: 'Esc', action: 'Close a list or a dialog' },
   { keys: 'Ctrl + S  or  Ctrl + Enter', action: 'Save / post the current form' },
+  { keys: 'Alt + H', action: 'Today: what needs you first' },
   { keys: 'Alt + 1 … 7', action: 'Suppliers: Add Bill, Pay Bill, Unpaid Bills, Statements; Audit Log, Pending, Reports' },
   { keys: 'Alt + 8 / 9 / 0 (or F6)', action: 'Customers: Receive Payment, Unpaid Invoices, Customer Statements (F8: Add Invoice)' },
   { keys: 'Ctrl + /', action: 'Show this list' },

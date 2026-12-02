@@ -16,7 +16,7 @@ export const TallyStatusBadge: React.FC = () => {
   return (
     <div
       className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-xs ${
-        online ? 'bg-surface border-border text-text' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+        online ? 'bg-surface border-border text-text' : 'bg-error/10 border-error/30 text-error'
       }`}
       title={online ? `Connected to Tally Prime on port ${port}` : `Tally Prime on port ${port} is not reachable`}
     >

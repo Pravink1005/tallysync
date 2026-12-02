@@ -66,8 +66,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
         <div
           className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold border shadow-2xs transition-all ${
             isTallyOnline
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+              ? 'bg-success/10 border-success/30 text-success'
+              : 'bg-error/10 border-error/30 text-error'
           }`}
           title={isTallyOnline ? `Tally Prime active on ${tallyAddress}` : `Tally Prime on ${tallyAddress} is offline or unreachable (change it in Settings)`}
         >
@@ -148,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
           <button
             type="button"
             onClick={logout}
-            className="p-1.5 text-text-muted hover:text-rose-400 bg-surface hover:bg-rose-500/10 rounded-lg border border-border hover:border-rose-500/30 transition-colors cursor-pointer shadow-2xs"
+            className="p-1.5 text-text-muted hover:text-error bg-surface hover:bg-error/10 rounded-lg border border-border hover:border-error/30 transition-colors cursor-pointer shadow-2xs"
             title="Sign out of TallyFlow"
           >
             <LogOut className="w-3.5 h-3.5" />

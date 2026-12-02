@@ -79,16 +79,16 @@ export const AttachmentPicker: React.FC<{
           }}
         />
       </div>
-      {error && <div className="text-2xs text-rose-400">{error}</div>}
+      {error && <div className="text-2xs text-error">{error}</div>}
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((f, i) => (
             <li key={f.name + f.size} className="flex items-center justify-between gap-2 text-xs bg-surface-raised border border-border rounded px-2.5 py-1.5">
               <span className="flex items-center gap-2 min-w-0">
                 {f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? (
-                  <FileText className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                  <FileText className="w-3.5 h-3.5 text-error shrink-0" />
                 ) : (
-                  <ImageIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <ImageIcon className="w-3.5 h-3.5 text-info shrink-0" />
                 )}
                 <span className="truncate text-text">{f.name}</span>
                 <span className="text-text-muted shrink-0">{formatSize(f.size)}</span>
@@ -98,7 +98,7 @@ export const AttachmentPicker: React.FC<{
                 tabIndex={-1}
                 aria-label={`Remove ${f.name}`}
                 onClick={() => onChange(files.filter((_, j) => j !== i))}
-                className="p-0.5 text-text-muted hover:text-rose-400"
+                className="p-0.5 text-text-muted hover:text-error"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

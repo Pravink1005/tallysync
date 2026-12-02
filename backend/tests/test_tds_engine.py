@@ -659,7 +659,7 @@ def test_seeded_contractor_rows_follow_the_plans_examples():
     assert ev(by["Sl. 6(i)(b)"], 118000, 18000).tds_amount == 2000           # 2% of 1,00,000
     assert ev(by["Sl. 6(i)(a)"], 118000, 18000).tds_amount == 1000           # 1% for Individual / HUF
     d = ev(by["Sl. 6(i)(b)"], 50000, ytd_base_before=65000)
-    assert d.tds_amount == 2300 and any("OR and AND" in w or "single" in w for w in d.warnings)
+    assert d.tds_amount == 2300 and any("either is crossed" in w for w in d.warnings)
 
 
 def test_from_row_reads_the_masters_api_shape():

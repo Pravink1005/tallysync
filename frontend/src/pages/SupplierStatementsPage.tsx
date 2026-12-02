@@ -32,6 +32,7 @@ import type { MastersData, VendorStatementResponse, BillJourneyItem, PaymentDisb
 import { formatTallyDate, formatINR } from '../utils/formatters';
 import { downloadError, downloadFile } from '../utils/download';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 const getOrdinalPaymentLabel = (index: number, total: number): string => {
   if (total === 1) return 'Payment Disbursed';
@@ -262,17 +263,7 @@ export const SupplierStatementsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
-        <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary" />
-            <span>Supplier Statements</span>
-          </h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            Every bill and payment for a supplier, read from Tally Prime.
-          </p>
-        </div>
-      </div>
+      <PageHeader icon={FileText} title="Supplier Statements" subtitle="Every bill and payment for a supplier, read from Tally Prime." />
 
       {/* Top Controls Bar with Company & Supplier Filters */}
       <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -389,9 +380,9 @@ export const SupplierStatementsPage: React.FC = () => {
         <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Total paid</span>
-            <IndianRupee className="w-4 h-4 text-emerald-400" />
+            <IndianRupee className="w-4 h-4 text-success" />
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-emerald-400 mt-1.5 font-mono">
+          <div className="text-lg sm:text-xl font-extrabold text-success mt-1.5 font-mono">
             {formatINR(totalPaid)}
           </div>
           <div className="text-2xs text-text-muted mt-0.5">
@@ -403,11 +394,11 @@ export const SupplierStatementsPage: React.FC = () => {
         <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs text-text-muted font-bold uppercase tracking-wider">Unpaid Amount (Balance)</span>
-            <Scale className={`w-4 h-4 ${unpaidAmount > 0.01 ? 'text-rose-500' : 'text-emerald-400'}`} />
+            <Scale className={`w-4 h-4 ${unpaidAmount > 0.01 ? 'text-error' : 'text-success'}`} />
           </div>
           <div
             className={`text-lg sm:text-xl font-extrabold mt-1.5 font-mono ${
-              unpaidAmount > 0.01 ? 'text-rose-500' : 'text-emerald-400'
+              unpaidAmount > 0.01 ? 'text-error' : 'text-success'
             }`}
           >
             {formatINR(unpaidAmount)}
@@ -459,7 +450,7 @@ export const SupplierStatementsPage: React.FC = () => {
                 className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                   statusFilter === 'SETTLED'
                     ? 'bg-emerald-500 text-white shadow-2xs'
-                    : 'text-text-muted hover:text-emerald-400'
+                    : 'text-text-muted hover:text-success'
                 }`}
               >
                 Settled ({settledCount})
@@ -473,7 +464,7 @@ export const SupplierStatementsPage: React.FC = () => {
                 className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                   statusFilter === 'UNPAID'
                     ? 'bg-rose-500 text-white shadow-2xs'
-                    : 'text-text-muted hover:text-rose-400'
+                    : 'text-text-muted hover:text-error'
                 }`}
               >
                 Pending ({unsettledCount})
@@ -498,7 +489,7 @@ export const SupplierStatementsPage: React.FC = () => {
         </div>
 
         {statement?.billwise_off && (
-          <div className="mx-4 mt-3 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300" role="alert">
+          <div className="mx-4 mt-3 p-3 rounded-lg border border-warn/40 bg-warn/10 text-xs text-warn" role="alert">
             <b>Bill-wise is off for this supplier in Tally.</b> Tally keeps no bill-by-bill details for this ledger, so the bill-wise
             amounts below are TallyFlow's best guess (oldest bill first). The total due is correct. To fix: in Tally, alter the ledger and set
             <i> Maintain balances bill-by-bill</i> to Yes.
@@ -546,7 +537,7 @@ export const SupplierStatementsPage: React.FC = () => {
                             Bill #{inv.bill_ref || inv.voucher_no}
                           </span>
                           {inv.is_opening ? (
-                            <span className="text-2xs font-semibold text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
+                            <span className="text-2xs font-semibold text-warn bg-warn/10 px-1.5 py-0.5 rounded border border-warn/30">
                               Opening balance
                             </span>
                           ) : (
@@ -564,7 +555,7 @@ export const SupplierStatementsPage: React.FC = () => {
                     {/* Status Badge */}
                     <div className="flex items-center gap-2 self-start sm:self-auto">
                       {isSettled && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-success/15 text-success border border-success/30">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>
                             SETTLED
@@ -576,14 +567,14 @@ export const SupplierStatementsPage: React.FC = () => {
                       )}
 
                       {isPartial && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-warn/15 text-warn border border-warn/30">
                           <Clock className="w-3.5 h-3.5" />
                           <span>PARTIALLY PAID • Bal: {formatINR(inv.balance_amount)}</span>
                         </span>
                       )}
 
                       {isUnpaid && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-bold bg-error/15 text-error border border-error/30">
                           <AlertCircle className="w-3.5 h-3.5" />
                           <span>PENDING PAYMENT • Due: {formatINR(inv.balance_amount)}</span>
                         </span>
@@ -639,14 +630,14 @@ export const SupplierStatementsPage: React.FC = () => {
                       {inv.payments && inv.payments.length > 0 ? (
                         <>
                           <div className="flex items-center justify-between text-2xs font-bold text-text-muted uppercase tracking-wider">
-                            <span className="flex items-center gap-1 text-emerald-400">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                            <span className="flex items-center gap-1 text-success">
+                              <CheckCircle2 className="w-3 h-3 text-success" />
                               <span>2. Payment Settlement ({inv.payments.length} {inv.payments.length === 1 ? 'Voucher' : 'Vouchers'})</span>
                             </span>
                             <span className="flex items-center gap-1.5">
                               <BillAttachments company={filterCompany} billRef={inv.bill_ref || inv.voucher_no}
                                 kind="payment" vendor={effectiveVendor} allowAdd={hasPermission('pay_bill')} />
-                              <span className="font-mono text-emerald-400 font-bold">
+                              <span className="font-mono text-success font-bold">
                                 Total: -{formatINR(inv.paid_amount)}
                               </span>
                             </span>
@@ -668,7 +659,7 @@ export const SupplierStatementsPage: React.FC = () => {
                                         ({p.is_note ? p.voucher_type : 'Vch'} #{p.voucher_no})
                                       </span>
                                     </span>
-                                    <span className="font-mono font-extrabold text-emerald-400 text-xs">
+                                    <span className="font-mono font-extrabold text-success text-xs">
                                       -{formatINR(p.amount)}
                                     </span>
                                   </div>
@@ -704,14 +695,14 @@ export const SupplierStatementsPage: React.FC = () => {
                       ) : (
                         <div className="py-1">
                           <div className="flex items-center justify-between text-2xs font-bold text-text-muted uppercase tracking-wider">
-                            <span className="flex items-center gap-1 text-rose-400">
+                            <span className="flex items-center gap-1 text-error">
                               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                               2. Awaiting Settlement
                             </span>
-                            <span className="text-rose-400 font-mono">Pending</span>
+                            <span className="text-error font-mono">Pending</span>
                           </div>
 
-                          <div className="text-sm font-extrabold text-rose-400 font-mono pt-1">
+                          <div className="text-sm font-extrabold text-error font-mono pt-1">
                             Due: {formatINR(inv.balance_amount)}
                           </div>
 
@@ -739,13 +730,13 @@ export const SupplierStatementsPage: React.FC = () => {
                       </span>
                       <span>•</span>
                       <span>
-                        Disbursed: <strong className="font-mono text-emerald-400">{formatINR(inv.paid_amount)}</strong>
+                        Disbursed: <strong className="font-mono text-success">{formatINR(inv.paid_amount)}</strong>
                       </span>
                       <span>•</span>
                       <span>
                         Outstanding Balance:{' '}
                         <strong
-                          className={`font-mono ${inv.balance_amount > 0.01 ? 'text-rose-400' : 'text-emerald-400'}`}
+                          className={`font-mono ${inv.balance_amount > 0.01 ? 'text-error' : 'text-success'}`}
                         >
                           {formatINR(inv.balance_amount)}
                         </strong>
@@ -788,7 +779,7 @@ export const SupplierStatementsPage: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-text">{p.voucher_type || 'Payment'} #{p.voucher_no}</span>
-                    <span className="font-mono text-emerald-400 font-bold">-{formatINR(p.amount)}</span>
+                    <span className="font-mono text-success font-bold">-{formatINR(p.amount)}</span>
                   </div>
                   <div className="text-2xs text-text-muted flex items-center justify-between">
                     <span>{formatTallyDate(p.date)}</span>

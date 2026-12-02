@@ -255,7 +255,17 @@ def record(db: Session, *, tag: str, company: str, kind: str, details: Dict[str,
         _write_folder(rec, atts)
     except Exception as exc:
         _log.warning("Could not write voucher folder %s: %s", rec.folder, exc)
+    _refresh_entries(db, company)
     return rec
+
+
+def _refresh_entries(db: Session, company: str) -> None:
+    """Keep TallyFlow_Entries.xlsx (every entry, from SQLite) in step; never stops a posting."""
+    try:
+        from backend.app.services import entries
+        entries.refresh(db, company)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("Could not refresh the entries workbook of %s: %s", company, exc)
 
 
 def attach_more(db: Session, company: str, kind: str, ref: str, atts: List[Attachment]) -> None:
@@ -276,6 +286,7 @@ def mark_bill_deleted(db: Session, company: str, ref: str, user: User, kind: str
             _move_to_current_name(rec)
             db.commit()
             _write_folder(rec, [])
+    _refresh_entries(db, company)
 
 
 def refresh(db: Session, company: str, user: User) -> Dict[str, Any]:
@@ -335,6 +346,7 @@ def mark_deleted_by_vch(db: Session, company: str, kind: str, vch_no: str) -> No
         _move_to_current_name(rec)
         db.commit()
         _write_folder(rec, [])
+    _refresh_entries(db, company)
 
 
 def tag_for_vch(db: Session, company: str, kind: str, vch_no: str) -> str:

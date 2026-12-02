@@ -27,8 +27,8 @@ export const CompanyNotice: React.FC = () => {
   if (!none && !closed) return null;
   const refresh = async () => { setBusy(true); try { await refreshCompanies(qc); } finally { setBusy(false); } };
   return (
-    <div className="flex items-center gap-3 px-4 py-2 border-b border-rose-500/30 bg-rose-500/10 text-xs text-text" role="alert" data-testid="company-notice">
-      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+    <div className="flex items-center gap-3 px-4 py-2 border-b border-error/30 bg-error/10 text-xs text-text" role="alert" data-testid="company-notice">
+      <AlertTriangle className="w-4 h-4 text-error shrink-0" />
       <span className="flex-1">
         {none
           ? <><b>No company is open in Tally Prime.</b> Open your company in Tally, then press Refresh.</>

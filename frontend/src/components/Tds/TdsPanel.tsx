@@ -195,7 +195,7 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         <div className="text-xs text-text-muted">
           No TDS is deducted. The bill is recorded as "Not deducted".
           {deductedThisYear > 0 && (
-            <span className="flex items-start gap-1.5 mt-1.5 text-amber-700" role="alert">
+            <span className="flex items-start gap-1.5 mt-1.5 text-warn" role="alert">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               TDS was deducted on {deductedThisYear} earlier bill{deductedThisYear === 1 ? '' : 's'} of this supplier this tax year. Check that No is right.
             </span>
@@ -288,18 +288,18 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
         if (mode === 'DEDUCT' && choice.section_id == null) need.push('the TDS category');
         if (mode === 'EXEMPT' && choice.section_id == null) need.push('the exemption');
         if (mode === 'NOT_APPLICABLE' && reference.trim().length < 3) need.push('the reason');
-        return need.length ? <div className="text-xs text-amber-500" data-testid="tds-missing">TDS is worked out once you give {need.join(', ')}.</div> : null;
+        return need.length ? <div className="text-xs text-warn" data-testid="tds-missing">TDS is worked out once you give {need.join(', ')}.</div> : null;
       })()}
       {problem && (
-        <div className="flex items-start gap-2 p-2.5 rounded-md border border-rose-500/40 bg-rose-500/10 text-xs text-text" role="alert">
-          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" /><span>{problem}</span>
+        <div className="flex items-start gap-2 p-2.5 rounded-md border border-error/40 bg-error/10 text-xs text-text" role="alert">
+          <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" /><span>{problem}</span>
         </div>
       )}
       {decision && (
         <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-2xs space-y-1.5" data-testid="tds-result">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-text flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-primary" />{OUTCOME_TEXT[decision.outcome]}</span>
-            <span className="text-text-muted">PAN: <b className="font-mono text-text">{decision.pan || 'none'}</b>{decision.pan_status !== 'valid' && <span className="text-amber-600 font-bold"> ({decision.pan_status})</span>}</span>
+            <span className="text-text-muted">PAN: <b className="font-mono text-text">{decision.pan || 'none'}</b>{decision.pan_status !== 'valid' && <span className="text-warn font-bold"> ({decision.pan_status})</span>}</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div><div className={label}>Base (before GST)</div><div className="font-mono font-bold text-text">{formatINR(decision.base_amount)}</div></div>
@@ -310,8 +310,8 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
           <details className="group" data-testid="tds-more">
             <summary className="cursor-pointer select-none font-semibold text-text-muted hover:text-text">
               Why, this PAN's year total and notes
-              {decision.warnings.length > 0 && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 font-bold">{decision.warnings.length} note{decision.warnings.length === 1 ? '' : 's'}</span>}
-              {decision.incomplete_check && <span className="ml-1.5 font-bold text-amber-600">Check incomplete</span>}
+              {decision.warnings.length > 0 && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-warn/15 text-warn font-bold">{decision.warnings.length} note{decision.warnings.length === 1 ? '' : 's'}</span>}
+              {decision.incomplete_check && <span className="ml-1.5 font-bold text-warn">Check incomplete</span>}
             </summary>
             <div className="mt-1.5 space-y-1.5">
           <div className="text-text-muted leading-snug"><b className="text-text">Why: </b>{decision.reason}</div>
@@ -324,13 +324,13 @@ export const TdsPanel: React.FC<Props> = ({ company, supplier, date, amount, gst
                   ? ` (read from Tally and TallyFlow${decision.ytd_detail.external.length ? `; ${decision.ytd_detail.external.length} bill(s) entered directly in Tally counted in full` : ''})`
                   : " (Tally could not be read: TallyFlow's own records only)"
                 : ''}
-              {decision.incomplete_check && <span className="ml-1.5 font-bold text-amber-600">Check incomplete</span>}
+              {decision.incomplete_check && <span className="ml-1.5 font-bold text-warn">Check incomplete</span>}
             </div>
           )}
           {decision.warnings.length > 0 && (
             <ul className="space-y-0.5">
               {decision.warnings.map((w) => (
-                <li key={w} className="flex items-start gap-1.5 text-amber-700"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{w}</li>
+                <li key={w} className="flex items-start gap-1.5 text-warn"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{w}</li>
               ))}
             </ul>
           )}

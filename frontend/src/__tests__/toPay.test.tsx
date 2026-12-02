@@ -13,9 +13,10 @@ const bill = (i: number, over: Record<string, unknown> = {}) => ({
 const ITEMS = [
   ...Array.from({ length: 30 }, (_, i) => bill(i + 1)),
   bill(31, { pending: true, bill: { ...bill(31).bill, pending: true } }),
-  { id: 'tds|2026-10', kind: 'tds', party: 'Government', what: 'TDS deducted in Oct 2026', ref: '2026-10', date: '2026-10-01', due_date: '2026-11-07', days_to_due: -23, overdue_days: 23, status: 'late', amount: 150, pending: false, paid: false },
+  { id: 'tds|2026-10', kind: 'tds', party: 'Government', what: 'TDS deducted in Oct 2026', ref: '2026-10', date: '2026-10-01', due_date: '2026-11-07', days_to_due: -23, overdue_days: 23, status: 'late', amount: 150, pending: false, paid: false,
+    suppliers: [{ supplier: 'Blue Star', pan: 'AAACB1234C', bills: 2, tds: 100, base: 5000, refs: ['B-1', 'B-2'] }, { supplier: 'Kokila', pan: '', bills: 1, tds: 50, base: 2500, refs: ['K-1'], paid: true, challan_no: 'KOK-CIN-1', paid_on: '2026-11-05' }], total_tds: 150 },
 ];
-const REPORT = { company: 'QA Co', today: '2026-11-30', as_of: null, items: ITEMS, totals: { total: 40000, late: 150, week: 0, later: 39850, suppliers: 39850, government: 150, count: 32, late_count: 1 } };
+const REPORT = { company: 'QA Co', today: '2026-11-30', as_of: null, items: ITEMS, vendors: ['Blue Star', 'Kokila'], totals: { total: 40000, late: 150, week: 0, later: 39850, suppliers: 39850, government: 150, count: 32, late_count: 1 } };
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => true }) }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
@@ -64,6 +65,48 @@ describe('What to Pay (it replaces Unpaid Bills)', () => {
     await screen.findByText('TDS to pay the government');
     expect(asked[asked.length - 1]).toMatchObject({ kind: 'government' });
     expect(screen.getByText('Total TDS to pay')).toBeTruthy();
+  });
+
+  it('Government TDS shows which supplier each rupee of TDS belongs to, and can be filtered by supplier', async () => {
+    mount();
+    await screen.findByText('Supplier 01');
+    fireEvent.click(screen.getByRole('button', { name: 'Government TDS' }));
+    await screen.findByText('TDS to pay the government');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));     // (this fake server sends every row whatever the view, so the TDS month is on page 2)
+    const lines = await screen.findAllByTestId('tds-supplier-row');
+    expect(lines.length).toBe(2);
+    expect(lines[0].textContent).toContain('Blue Star');
+    expect(lines[0].textContent).toContain('AAACB1234C');
+    expect(lines[0].textContent).toContain('2 bills');
+    expect(lines[1].textContent).toContain('Kokila');
+    expect(lines[1].textContent).toContain('none');                       // no PAN: shown, so it can be fixed
+    const pick = screen.getByLabelText('Supplier') as HTMLSelectElement;
+    expect(Array.from(pick.options).map((o) => o.value)).toEqual(['', 'Blue Star', 'Kokila']);
+    fireEvent.change(pick, { target: { value: 'Kokila' } });
+    await screen.findByText('TDS to pay the government');
+    expect(asked[asked.length - 1]).toMatchObject({ kind: 'government', supplier: 'Kokila' });
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('button', { name: 'Mark as paid' }).hasAttribute('disabled')).toBe(false);  // ticks only Kokila's part of the month
+    expect(screen.getByRole('button', { name: /Pay TDS/ })).toBeTruthy();                                // pays only Kokila's TDS
+    fireEvent.click(screen.getByRole('button', { name: 'Unpaid bills' }));
+    expect((screen.getByLabelText('Supplier') as HTMLSelectElement).value).toBe('');                    // each view starts on all suppliers
+  });
+
+  it('each supplier of a TDS month has its own Pay TDS, and a paid supplier shows its challan', async () => {
+    mount();
+    await screen.findByText('Supplier 01');
+    fireEvent.click(screen.getByRole('button', { name: 'Government TDS' }));
+    await screen.findByText('TDS to pay the government');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    const lines = await screen.findAllByTestId('tds-supplier-row');
+    expect(within(lines[0]).getByRole('button', { name: 'Pay TDS of Blue Star' })).toBeTruthy();
+    expect(within(lines[1]).queryByRole('button', { name: /Pay TDS/ })).toBeNull();                 // Kokila is already paid
+    expect(lines[1].textContent).toContain('challan KOK-CIN-1');
+    const month = screen.getByText('Government').closest('tr') as HTMLElement;
+    expect(month.textContent).toContain('Part paid: 1 of 2 suppliers');
+    expect(within(month).getByRole('button', { name: /Pay all/ })).toBeTruthy();
+    fireEvent.click(within(lines[0]).getByRole('button', { name: 'Pay TDS of Blue Star' }));
+    expect(await screen.findByRole('dialog', { name: 'Pay TDS of Oct 2026 · Blue Star' })).toBeTruthy();
   });
 
   it('searches by supplier, bill number or item and sorts', async () => {

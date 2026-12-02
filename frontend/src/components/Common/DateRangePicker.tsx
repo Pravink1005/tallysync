@@ -169,7 +169,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           <button
             type="button"
             onClick={handleClear}
-            className="p-0.5 hover:bg-primary/20 rounded-full text-primary hover:text-rose-400 transition-colors ml-0.5 cursor-pointer"
+            className="p-0.5 hover:bg-primary/20 rounded-full text-primary hover:text-error transition-colors ml-0.5 cursor-pointer"
             title="Clear date filter"
           >
             <X className="w-3.5 h-3.5" />
@@ -269,7 +269,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                 <button
                   type="button"
                   onClick={handleClear}
-                  className="flex items-center gap-1 text-rose-400 hover:text-rose-300 font-bold transition-colors cursor-pointer"
+                  className="flex items-center gap-1 text-error hover:text-error font-bold transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reset</span>

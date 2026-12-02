@@ -152,6 +152,16 @@ def decide(db: Session, company: str, supplier: str, bill_date: date, gross: flo
             catch_up=settings["catch_up"], goods_buyer=settings["goods_buyer"]))
     except tds_engine.TdsInputError as e:
         raise HTTPException(422, str(e)) from None
+    if decision.outcome == tds_engine.DEDUCTED and not ch["gross_up"] and decision.tds_amount >= decision.gross_amount:
+        m = tds_engine.money
+        raise HTTPException(422, (
+            f"The TDS worked out ({m(decision.tds_amount)}) is not less than the whole bill ({m(decision.gross_amount)}), so the supplier "
+            "would be paid nothing. "
+            + (f"{m(decision.catch_up_amount)} of it is tax on earlier payments to this PAN that have no TDS recorded (for example "
+               "bills entered directly in Tally). " if decision.catch_up_amount > 0 else "")
+            + (f"The supplier's PAN is missing, so the higher rate {tds_engine.pct(decision.rate)} applies: add the PAN under TDS > Supplier PAN. "
+               if decision.rate_source == "no_pan" else "")
+            + "Ask your CA what to do (the tax may have to come from a later payment), or choose 'No TDS: exempt' / 'Not applicable' and write the reason."))
     if detail is not None:
         decision.snapshot["ytd_detail"] = detail          # saved with the decision: how the totals were put together
     return Decided(decision=decision, choice=ch, company=company, supplier=supplier, pan=chk["pan"], pan_status=chk["status"],

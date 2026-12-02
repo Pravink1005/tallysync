@@ -110,6 +110,15 @@ def check_invoice_offline(req: InvoiceRequest) -> str:
     return d
 
 
+def _register(company: str, kind: str, date_iso: str, lines: list) -> None:
+    """Add the entry to Invoice_Entry.xlsx / Receipt_Entry.xlsx; a locked or missing file never stops the posting."""
+    try:
+        from src.tally_service import append_entry_to_excel
+        append_entry_to_excel(company, kind, date_iso, lines)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice_no: str = "",
                  replace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Post a sales invoice. With `replace` ({"delete": fn, "restore": fn, "old": {...}}) it is an edit: inside the same Tally
@@ -217,6 +226,9 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
                    "item": narration, "group": ", ".join(sales_lines), "amount": fig["taxable"],
                    "gst": ", ".join(f"{k} {a:,.2f}" for k, a in fig["taxes"]), "total": total, "credit_days": days}
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user)
+    if not replace:   # Invoice_Entry.xlsx: Dr customer, Cr each sales ledger and each GST ledger
+        _register(req.company, "invoice", d, [(customer, total, None)] + [(n, None, a) for n, a in sales_lines.items()]
+                  + [(n, None, a) for n, a, _x in tax_ledgers])
     try:
         log_activity(username=user.username, role=user.role, action="INVOICE_EDITED" if replace else "INVOICE_CREATED",
                      company=req.company, target_ref=invoice_no, old_values=(replace or {}).get("old"),
@@ -346,6 +358,11 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
                "amount": float(req.amount), "tds": float(req.tds_amount), "writeoff": float(req.writeoff_amount),
                "settled": float(total)}
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="receipt", details=details, user=user, atts=atts)
+    if not replace:   # Receipt_Entry.xlsx: Dr bank / cash (and TDS, write-off), Cr customer
+        _register(req.company, "receipt", date_iso, [(account, float(req.amount), None)]
+                  + ([(tds_ledger, float(req.tds_amount), None)] if req.tds_amount else [])
+                  + ([(wo_ledger, float(req.writeoff_amount), None)] if req.writeoff_amount else [])
+                  + [(customer, None, float(total))])
     try:
         log_activity(username=user.username, role=user.role, action="RECEIPT_EDITED" if replace else "RECEIPT_POSTED",
                      company=req.company, target_ref=link_ref, old_values=(replace or {}).get("old"), new_values=details, status="SUCCESS",

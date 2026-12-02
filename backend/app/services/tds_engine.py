@@ -329,8 +329,14 @@ def evaluate(i: TdsInput) -> TdsDecision:
              + f" = {money(tds)}."]
     parts.append(_crossed_sentence(rule, eff, P, M, ty))
     if catch:
-        parts.append(f"The yearly limit is crossed by this bill, so tax is also deducted on the {money(P)} paid earlier "
-                     f"({money(catch)} of this TDS).")
+        _single, annual = _limits(rule)
+        if annual is not None and P > annual:       # the limit was already crossed before this bill: that tax was missed, not crossed now
+            parts.append(f"The {money(P)} paid earlier to this PAN was already above the yearly limit of {money(annual)}, but no TDS is "
+                         f"recorded on it here (for example bills entered directly in Tally), so tax is deducted on it now "
+                         f"({money(catch)} of this TDS).")
+        else:
+            parts.append(f"The yearly limit is crossed by this bill, so tax is also deducted on the {money(P)} paid earlier "
+                         f"({money(catch)} of this TDS).")
     if i.gross_up:
         parts.append(f"Tax borne by the payer (393(10)): the base {money(base)} is grossed up to {money(eff)}; the supplier receives the full {money(gross)}.")
     if rate_note:

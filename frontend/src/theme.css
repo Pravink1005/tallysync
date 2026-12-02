@@ -17,9 +17,12 @@
   --color-primary-accent: #93C5FD;
 
   /* Accents */
-  --color-accent: #F59E0B;
-  --color-success: #10B981;
-  --color-error: #EF4444;
+  --color-accent: #B45309;
+  /* Status colours: each has 4.5:1 or more against white (text) and against the dark surface */
+  --color-error: #BE123C;     /* late, failed, refused */
+  --color-success: #047857;   /* paid, matched, ok */
+  --color-warn: #92400E;      /* due soon, check this */
+  --color-info: #1D4ED8;      /* notes, waiting */
 }
 
 .dark {
@@ -40,8 +43,10 @@
 
   /* Accents */
   --color-accent: #F59E0B;
-  --color-success: #10B981;
-  --color-error: #EF4444;
+  --color-error: #FB7185;
+  --color-success: #34D399;
+  --color-warn: #FBBF24;
+  --color-info: #93C5FD;
 }
 
 /* Global density & base styles */

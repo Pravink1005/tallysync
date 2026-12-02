@@ -269,3 +269,10 @@ class TdsDeposit(Base):
     month = Column(String, nullable=False)                    # YYYY-MM: the month the TDS was deducted
     paid_by = Column(String, nullable=False)
     paid_at = Column(DateTime, nullable=False, default=datetime.now)
+    # v2.1.8: set when the challan payment was posted to Tally from TallyFlow (empty when only ticked as paid)
+    challan_no = Column(String, nullable=True)                # CIN / BSR code + challan serial, as on the challan
+    bank_account = Column(String, nullable=True)
+    paid_on = Column(String, nullable=True)                   # YYYY-MM-DD, the date on the challan
+    amount = Column(Float, nullable=True)
+    tally_ref = Column(String, nullable=True)                 # the voucher number Tally gave the payment
+    supplier = Column(String, nullable=True)                  # set when the challan covers only this supplier's TDS (empty = the whole month)

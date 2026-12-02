@@ -170,6 +170,21 @@ def init_system_database() -> None:
                     conn.execute(text("ALTER TABLE vendor_tax_profiles ADD COLUMN tds_default VARCHAR"))
         except Exception as e:
             logger.warning(f"vendor_tax_profiles.tds_default column check skipped: {e}")
+        try:  # v2.1.8: TDS challan details on tds_deposits
+            from sqlalchemy import inspect, text
+            have = {c["name"] for c in inspect(engine).get_columns("tds_deposits")}
+            new_cols = {"challan_no": "VARCHAR", "bank_account": "VARCHAR", "paid_on": "VARCHAR", "amount": "FLOAT", "tally_ref": "VARCHAR", "supplier": "VARCHAR"}
+            with engine.begin() as conn:
+                for col, typ in new_cols.items():
+                    if col not in have:
+                        conn.execute(text(f"ALTER TABLE tds_deposits ADD COLUMN {col} {typ}"))
+        except Exception as e:
+            logger.warning(f"tds_deposits column check skipped: {e}")
+        try:  # v2.1.8: the readable `entries` view over voucher_records (open the database in any SQLite tool)
+            from backend.app.services import entries as _entries
+            _entries.ensure_view(engine)
+        except Exception as e:
+            logger.warning(f"entries view skipped: {e}")
         init_audit_db()
 
         with SessionLocal() as db:

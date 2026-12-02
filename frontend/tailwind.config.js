@@ -1,4 +1,10 @@
 /** @type {import('tailwindcss').Config} */
+/** A theme colour that also works with a tint: tf('--c') gives var(--c), and bg-x/10 gives 10% of it. */
+const tf = (name) => ({ opacityValue }) =>
+  opacityValue === undefined || Number.isNaN(Number(opacityValue))
+    ? `var(${name})`
+    : `color-mix(in srgb, var(${name}) ${Math.round(Number(opacityValue) * 1000) / 10}%, transparent)`;
+
 export default {
   content: [
     "./index.html",
@@ -8,34 +14,32 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Controlled via CSS variables in src/theme.css derived from src/theme.py
+        // Controlled via CSS variables in src/theme.css. Each one also takes a tint (bg-primary/10, border-error/30):
+        // a plain var() colour cannot, so those classes used to produce no CSS at all.
         primary: {
-          DEFAULT: 'var(--color-primary)',
-          hover: 'var(--color-primary-hover)',
-          light: 'var(--color-primary-light)',
-          accent: 'var(--color-primary-accent)',
+          DEFAULT: tf('--color-primary'),
+          hover: tf('--color-primary-hover'),
+          light: tf('--color-primary-light'),
+          accent: tf('--color-primary-accent'),
         },
-        accent: {
-          DEFAULT: 'var(--color-accent)',
-        },
-        success: {
-          DEFAULT: 'var(--color-success)',
-        },
-        error: {
-          DEFAULT: 'var(--color-error)',
-        },
-        background: 'var(--color-bg)',
+        accent: { DEFAULT: tf('--color-accent') },
+        // status colours: error = late / failed, success = paid / ok, warn = due soon / check, info = notes
+        success: { DEFAULT: tf('--color-success') },
+        error: { DEFAULT: tf('--color-error') },
+        warn: { DEFAULT: tf('--color-warn') },
+        info: { DEFAULT: tf('--color-info') },
+        background: tf('--color-bg'),
         surface: {
-          DEFAULT: 'var(--color-surface)',
-          raised: 'var(--color-surface-raised)',
+          DEFAULT: tf('--color-surface'),
+          raised: tf('--color-surface-raised'),
         },
         border: {
-          DEFAULT: 'var(--color-border)',
-          subtle: 'var(--color-border-subtle)',
+          DEFAULT: tf('--color-border'),
+          subtle: tf('--color-border-subtle'),
         },
         text: {
-          DEFAULT: 'var(--color-text)',
-          muted: 'var(--color-text-muted)',
+          DEFAULT: tf('--color-text'),
+          muted: tf('--color-text-muted'),
         },
       },
       // Readable type scale (was 10-13px for most UI text).

@@ -10,6 +10,7 @@ import { uploadFiles, useRefreshAttachments } from '../components/Attachments/at
 import { formatINR } from '../utils/formatters';
 import type { MastersData } from '../types';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
 
 const MODES = [
   ['UPI', 'UPI'],
@@ -51,7 +52,7 @@ const Step: React.FC<{ n: number; title: string; done?: boolean; children: React
 
 const DueChip: React.FC<{ inv: OpenInvoice }> = ({ inv }) =>
   inv.overdue_days ? (
-    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-500/15 text-rose-400">Late {inv.overdue_days} days</span>
+    <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-error/15 text-error">Late {inv.overdue_days} days</span>
   ) : inv.due_date ? (
     <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-surface-raised text-text-muted">Due {dmy(inv.due_date)}</span>
   ) : null;
@@ -203,29 +204,24 @@ export const ReceivePaymentPage: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2"><HandCoins className="w-6 h-6 text-emerald-400" /> Receive Payment</h2>
-          <p className="text-sm text-text-muted mt-1">Money received from a customer, saved in Tally as a Receipt against the invoice.</p>
-        </div>
-        <select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
+      <PageHeader compact icon={HandCoins} tone="success" title="Receive Payment" subtitle="Money received from a customer, saved in Tally as a Receipt against the invoice."
+        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select>
-      </div>
+        </select>} />
 
       {offlineAsOf && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
-          <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
+        <div className="flex items-start gap-3 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm" role="status">
+          <WifiOff className="w-5 h-5 text-warn shrink-0" />
           <div><b className="text-text">Tally Prime is offline.</b> <span className="text-text-muted">
             Receipts you save now wait in Pending and are posted when Tally is back. Invoices shown are from the last copy read ({offlineAsOf}).</span></div>
         </div>
       )}
 
       {done && (
-        <div className={`flex items-start gap-3 rounded-xl border p-4 ${done.queued ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} role="status">
-          {done.queued ? <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />}
+        <div className={`flex items-start gap-3 rounded-xl border p-4 ${done.queued ? 'border-warn/40 bg-warn/10' : 'border-success/40 bg-success/10'}`} role="status">
+          {done.queued ? <Clock className="w-5 h-5 text-warn shrink-0 mt-0.5" /> : <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />}
           <div className="flex-1 text-sm">
             <div className="font-bold text-text">{done.message}</div>
             {!done.queued && <div className="text-text-muted mt-0.5">
@@ -237,7 +233,7 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
+      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] min-[1760px]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
         <div className="space-y-3 lg:col-start-1 lg:row-start-1">
           {/* 1. Customer */}
           <Step n={1} title="Who paid?" done={!!known}>
@@ -246,11 +242,11 @@ export const ReceivePaymentPage: React.FC = () => {
                 <div>
                   <div className="text-base font-bold text-text">{known}</div>
                   {(masters?.billwise_off || []).includes(known) && (
-                    <div className="text-xs text-amber-300 mt-1">Bill-wise is off for this customer in Tally: the money is recorded against the customer, not a single invoice.</div>
+                    <div className="text-xs text-warn mt-1">Bill-wise is off for this customer in Tally: the money is recorded against the customer, not a single invoice.</div>
                   )}
                   <div className="text-xs text-text-muted mt-0.5">
                     {owed[known] ? <>Owes <b className="text-text">{formatINR(owed[known].total)}</b> on {owed[known].count} invoice{owed[known].count === 1 ? '' : 's'}
-                      {owed[known].late > 0.01 && <span className="text-rose-400 font-semibold"> · {formatINR(owed[known].late)} late</span>}</>
+                      {owed[known].late > 0.01 && <span className="text-error font-semibold"> · {formatINR(owed[known].late)} late</span>}</>
                       : 'No open invoices'}
                   </div>
                 </div>
@@ -285,7 +281,7 @@ export const ReceivePaymentPage: React.FC = () => {
                           <span className="text-sm font-semibold text-text">{c}</span>
                           <span className="text-xs text-right">
                             {owed[c] ? <><b className="font-mono text-text">{formatINR(owed[c].total)}</b>
-                              {owed[c].late > 0.01 && <span className="ml-2 text-rose-400 font-semibold">late</span>}</>
+                              {owed[c].late > 0.01 && <span className="ml-2 text-error font-semibold">late</span>}</>
                               : <span className="text-text-muted">nothing due</span>}
                           </span>
                         </button>
@@ -319,15 +315,15 @@ export const ReceivePaymentPage: React.FC = () => {
                         <span className="font-bold text-text">{i.ref}</span>
                         <span className="text-xs text-text-muted">{dmy(i.date)} · {formatINR(i.original_amount)}</span>
                         <DueChip inv={i} />
-                        {i.is_opening && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-500/15 text-amber-300">Opening balance</span>}
-                        {i.pending && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-500/15 text-amber-300">Waiting in Pending</span>}
+                        {i.is_opening && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-warn/15 text-warn">Opening balance</span>}
+                        {i.pending && <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-warn/15 text-warn">Waiting in Pending</span>}
                       </div>
                       {i.paid_amount > 0.01 && (
-                        <div className="text-xs text-emerald-400 mt-0.5">
+                        <div className="text-xs text-success mt-0.5">
                           Received {formatINR(i.paid_amount)} in {i.payments?.filter((p) => !p.is_note).length || 1} payment{(i.payments?.filter((p) => !p.is_note).length || 1) === 1 ? '' : 's'}
                         </div>
                       )}
-                      {(i.notes_amount || 0) > 0.01 && <div className="text-xs text-amber-300 mt-0.5">Credit note {formatINR(i.notes_amount || 0)} (return)</div>}
+                      {(i.notes_amount || 0) > 0.01 && <div className="text-xs text-warn mt-0.5">Credit note {formatINR(i.notes_amount || 0)} (return)</div>}
                     </div>
                     <div className="text-right">
                       <div className="font-mono font-bold text-text">{formatINR(i.amount)}</div>
@@ -348,7 +344,7 @@ export const ReceivePaymentPage: React.FC = () => {
           </Step>
 
         </div>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-2 2xl:col-start-2 2xl:row-start-1">
+        <div className="space-y-3 lg:col-start-1 lg:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1">
           {/* 3. Payment */}
           <Step n={3} title="How much and how?">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -429,33 +425,33 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
 
         {/* Summary */}
-        <aside className="space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2 2xl:col-start-3 2xl:row-span-1 lg:sticky lg:top-4 h-fit">
+        <aside className="space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1 lg:sticky lg:top-4 h-fit">
           <div className="bg-surface border border-border rounded-xl p-5">
             <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
             <dl className="text-sm space-y-2">
               <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt><dd className="font-semibold text-right truncate">{known || '-'}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-semibold">{invoice ? invoice.ref : 'Advance'}</dd></div>
               {invoice && <div className="flex justify-between"><dt className="text-text-muted">Due now</dt><dd className="font-mono">{formatINR(invoice.amount)}</dd></div>}
-              <div className="flex justify-between"><dt className="text-text-muted">Receiving</dt><dd className="font-mono text-emerald-400 font-bold">{formatINR(received)}</dd></div>
+              <div className="flex justify-between"><dt className="text-text-muted">Receiving</dt><dd className="font-mono text-success font-bold">{formatINR(received)}</dd></div>
               {tdsAmt > 0 && <div className="flex justify-between"><dt className="text-text-muted">TDS</dt><dd className="font-mono">{formatINR(tdsAmt)}</dd></div>}
               {wo > 0 && <div className="flex justify-between"><dt className="text-text-muted">Written off</dt><dd className="font-mono">{formatINR(wo)}</dd></div>}
               {invoice && (
                 <div className="flex justify-between border-t border-border pt-2 mt-1 font-bold">
                   <dt>Left after this</dt>
-                  <dd className={`font-mono ${left - wo > 0.004 ? 'text-amber-400' : 'text-emerald-400'}`}>{formatINR(Math.max(0, left - wo))}</dd>
+                  <dd className={`font-mono ${left - wo > 0.004 ? 'text-warn' : 'text-success'}`}>{formatINR(Math.max(0, left - wo))}</dd>
                 </div>
               )}
             </dl>
 
             {canWriteOff && (
-              <label className="mt-3 flex items-start gap-2 text-xs text-text cursor-pointer rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
+              <label className="mt-3 flex items-start gap-2 text-xs text-text cursor-pointer rounded-lg bg-warn/10 border border-warn/30 p-2.5">
                 <input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} className="mt-0.5" />
                 <span>Write off the last <b>{formatINR(left)}</b> as discount and close the invoice.</span>
               </label>
             )}
 
             {tried && problems.length > 0 && (
-              <ul className="mt-3 text-xs text-rose-400 space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
+              <ul className="mt-3 text-xs text-error space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
             )}
             <button type="submit" disabled={save.isPending}
               className="mt-4 w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition">
@@ -470,7 +466,7 @@ export const ReceivePaymentPage: React.FC = () => {
                 {invoice.payments!.map((p, idx) => (
                   <li key={p.voucher_no + p.date} className="flex justify-between gap-2">
                     <span className="text-text-muted">{idx + 1}. {dmy(p.date)} · {p.type || 'Receipt'} {p.voucher_no}</span>
-                    <span className={`font-mono ${p.is_note ? 'text-amber-300' : 'text-emerald-400'}`}>{formatINR(p.amount)}</span>
+                    <span className={`font-mono ${p.is_note ? 'text-warn' : 'text-success'}`}>{formatINR(p.amount)}</span>
                   </li>
                 ))}
                 <li className="flex justify-between border-t border-border pt-2 font-bold">

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Header } from './Header';
-import { Navbar } from './Navbar';
+import { Sidebar } from './Sidebar';
 import { SettingsModal } from '../Modals/SettingsModal';
 import { UserManagementModal } from '../Modals/UserManagementModal';
 import { TallyChooserModal } from '../Modals/TallyChooserModal';
@@ -15,6 +15,15 @@ export const AppLayout: React.FC = () => {
   const { user } = useAuth();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserMgmtOpen, setIsUserMgmtOpen] = useState(false);
+  // The menu is open on a wide screen and a narrow strip of icons on a small one; the button remembers the choice
+  const [rail, setRail] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('tallyflow_menu');
+      if (saved === 'rail' || saved === 'open') return saved === 'rail';
+    } catch { /* not important */ }
+    return typeof window !== 'undefined' && window.innerWidth < 1400;
+  });
+  const toggleRail = () => setRail((r) => { try { localStorage.setItem('tallyflow_menu', r ? 'open' : 'rail'); } catch { /* ok */ } return !r; });
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-text">
@@ -42,24 +51,27 @@ export const AppLayout: React.FC = () => {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <Navbar />
-      <PendingBanner />
-      <CompanyNotice />
+      <div className="flex flex-1 min-h-0">
+        <Sidebar rail={rail} onToggle={toggleRail} />
+        <div className="flex-1 min-w-0 flex flex-col">
+          <PendingBanner />
+          <CompanyNotice />
 
-      {/* Main Content Area */}
-      <main className="flex-1 p-4 md:p-5 max-w-[1800px] w-full mx-auto">
-        <Outlet />
-      </main>
+          {/* Main Content Area */}
+          <main className="flex-1 p-4 md:p-5 max-w-[1800px] w-full mx-auto">
+            <Outlet />
+          </main>
 
-      {/* Footer */}
-      <footer className="border-t border-border bg-surface px-4 py-2 text-2xs text-text-muted flex items-center justify-between">
-        <div>TallyFlow &bull; Bills &amp; payments into Tally Prime</div>
-        <div className="flex items-center gap-4">
-          <span>Audit log as per MCA Companies (Accounts) Rules, 2014, Rule 3(1)</span>
-          <span id="shortcuts-slot" />
+          {/* Footer */}
+          <footer className="border-t border-border bg-surface px-4 py-2 text-2xs text-text-muted flex items-center justify-between">
+            <div>TallyFlow &bull; Bills &amp; payments into Tally Prime</div>
+            <div className="flex items-center gap-4">
+              <span>Audit log as per MCA Companies (Accounts) Rules, 2014, Rule 3(1)</span>
+              <span id="shortcuts-slot" />
+            </div>
+          </footer>
         </div>
-      </footer>
+      </div>
 
       {/* Modals */}
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />

@@ -86,7 +86,7 @@ export const TallyPicker: React.FC<TallyPickerProps> = ({ status, isLoading, onR
             <li
               key={inst.port}
               className={`flex items-center justify-between gap-3 p-2.5 rounded border ${
-                current ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-border bg-surface'
+                current ? 'border-success/40 bg-success/5' : 'border-border bg-surface'
               }`}
             >
               <div className="min-w-0">
@@ -94,7 +94,7 @@ export const TallyPicker: React.FC<TallyPickerProps> = ({ status, isLoading, onR
                   <Server className="w-3.5 h-3.5 text-primary shrink-0" />
                   Port {inst.port}
                   {current && (
-                    <span className="flex items-center gap-1 text-3xs font-bold uppercase text-emerald-400">
+                    <span className="flex items-center gap-1 text-3xs font-bold uppercase text-success">
                       <CheckCircle2 className="w-3 h-3" /> In use
                     </span>
                   )}

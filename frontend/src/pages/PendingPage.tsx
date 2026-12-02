@@ -10,14 +10,15 @@ import { AttachmentButton } from '../components/Attachments/AttachmentViewer';
 import { ReceiptEditModal, type ReceiptValues } from '../components/Customers/ReceiptEditModal';
 import { apiError } from '../utils/customerChanges';
 import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
+import { PageHeader } from '../components/Common/PageHeader';
 
 type Show = 'open' | 'posted' | 'cancelled';
 
 const STATUS_STYLE: Record<string, string> = {
-  waiting: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  posting: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
-  failed: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  posted: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  waiting: 'bg-warn/15 text-warn border-warn/30',
+  posting: 'bg-info/15 text-info border-info/30',
+  failed: 'bg-error/15 text-error border-error/30',
+  posted: 'bg-success/15 text-success border-success/30',
   cancelled: 'bg-surface-raised text-text-muted border-border',
 };
 const STATUS_LABEL: Record<string, string> = {
@@ -77,21 +78,12 @@ export const PendingPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-text flex items-center gap-2">
-            <CloudUpload className="w-5 h-5 text-primary" /> Pending (saved while Tally was offline)
-          </h2>
-          <p className="text-xs text-text-muted mt-1 max-w-3xl">
-            Bills and payments saved while Tally Prime could not be reached. They are posted in this order: bills
-            first, then payments, oldest first. Each one carries a tag (e.g. <span className="font-mono">TF-1A2B3C4D</span>)
-            in its Tally narration, so it is never posted twice.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader icon={CloudUpload} title="Pending (saved while Tally was offline)"
+        subtitle={<>Bills and payments saved while Tally Prime could not be reached. They are posted in this order: bills first, then payments, oldest first. Each one carries a tag (e.g. <span className="font-mono">TF-1A2B3C4D</span>) in its Tally narration, so it is never posted twice.</>}
+        actions={<>
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
-              online ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-rose-500/30 text-rose-300 bg-rose-500/10'
+              online ? 'border-success/30 text-success bg-success/10' : 'border-error/30 text-error bg-error/10'
             }`}
           >
             {online ? <CheckCircle2 className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
@@ -106,8 +98,7 @@ export const PendingPage: React.FC = () => {
           >
             {post.isPending ? 'Posting...' : `Post all to Tally${openCount ? ` (${openCount})` : ''}`}
           </button>
-        </div>
-      </div>
+        </>} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex gap-1.5 text-xs font-semibold" role="tablist">
@@ -187,7 +178,7 @@ export const PendingPage: React.FC = () => {
                       {e.status === 'failed' ? <AlertTriangle className="w-3 h-3" /> : e.status === 'posted' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                       {STATUS_LABEL[e.status]}
                     </span>
-                    {e.error && <div className="text-2xs text-rose-300 mt-1">{e.error}</div>}
+                    {e.error && <div className="text-2xs text-error mt-1">{e.error}</div>}
                     {e.status === 'posted' && (
                       <div className="text-2xs text-text-muted mt-1">
                         {ddmmyyyy(e.posted_at)} by {e.posted_by}
@@ -227,7 +218,7 @@ export const PendingPage: React.FC = () => {
                               remove.mutate(e.id);
                             }
                           }}
-                          className="p-1.5 rounded text-rose-400 hover:bg-rose-500/10"
+                          className="p-1.5 rounded text-error hover:bg-error/10"
                           title="Delete (never post)"
                           aria-label="Delete"
                         >
