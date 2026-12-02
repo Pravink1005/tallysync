@@ -46,6 +46,20 @@ def _empty() -> Dict[str, float]:
 TRADE_TYPES = ("sales", "purchase", "credit note", "debit note")
 
 
+FIX_RE = re.compile(r"\[TF-GSTFIX taxable=([0-9.]+)\]")
+
+
+def correction_taxable(v: Dict[str, Any]) -> Optional[float]:
+    """TallyFlow's GST correction journal (GST moved out of a bill's item ledger): the bill's taxable value, else None."""
+    m = FIX_RE.search(v.get("narration") or "")
+    return float(m.group(1)) if m else None
+
+
+def _fix_party(v: Dict[str, Any]) -> str:
+    m = re.search(r"GST correction for bill .*? of (.*?): GST", v.get("narration") or "")
+    return m.group(1).strip() if m else ""
+
+
 def is_settlement(v: Dict[str, Any], taxable: float) -> bool:
     """A Payment / Journal / Contra / Receipt with GST lines but nothing taxed: it pays GST to the government or sets
     input credit off against output GST (TallyFlow's own GST payment is one). It is not GST on a sale or purchase."""
@@ -74,6 +88,10 @@ def classify(v: Dict[str, Any], party_set: set) -> Optional[Dict[str, Any]]:
         side, sign = ("input", 1) if debit >= credit else ("output", 1)
     gst_sign_negative = side == "input" if not (is_cn or is_dn) else side == "output"   # the GST lines' own direction
     party = v.get("party") or next((n for n, _a in v["lines"] if n.strip().lower() in party_set), "")
+    fix = correction_taxable(v)
+    if fix is not None:                      # input GST of a bill that had it inside its item amount: a purchase, not a payment
+        return {"side": "input", "sign": 1, "heads": heads, "taxable": fix, "party": party or _fix_party(v),
+                "is_cn": False, "is_dn": False, "settlement": False}
     taxable = 0.0
     for n, a in v["lines"]:
         low = n.strip().lower()
@@ -123,8 +141,9 @@ def compute(company: str, vouchers: Iterable[Dict[str, Any]], parties: Iterable[
             checks.append({"kind": "halves", "text": f"{v.get('type')} {v.get('number')} ({party}): CGST {heads['CGST']:,.2f} and SGST {heads['SGST']:,.2f} are not equal.", **_ref(row)})
 
     for b in missing_split or []:
-        checks.append({"kind": "inside", "text": f"Bill {b['ref']} of {b['supplier']} ({b['date']}): GST Rs. {b['gst']:,.2f} is inside the item amount in Tally, so it is not claimed as input. Edit the bill and choose CGST + SGST or IGST.",
-                       "date": b["date"], "number": "", "party": b["supplier"]})
+        checks.append({"kind": "inside", "text": f"Bill {b['ref']} of {b['supplier']} ({b['date']}): GST Rs. {b['gst']:,.2f} is inside the item amount in Tally, "
+                               "so it is not claimed as input. Use \"Post GST correction\" to move it to Input GST (the bill and its payment stay as they are).",
+                       "date": b["date"], "number": "", "party": b["supplier"], "ref": b["ref"], "gst": b["gst"]})
 
     month_rows = []
     for m in sorted(months):

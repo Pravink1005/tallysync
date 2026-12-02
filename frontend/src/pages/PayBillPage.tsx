@@ -40,6 +40,17 @@ import { PageHeader } from '../components/Common/PageHeader';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
 
+/** The bill number as typed or copied, without words put in front of it on other screens:
+ * "Bill MOS/26-27/112", "Bill No: 4245", "Bill #4245", "#4245" -> "MOS/26-27/112", "4245", ...
+ * A number that really starts with letters ("INV-2026-001", "BILL-7") is kept: the word must be followed by a space, # or :. */
+export function cleanBillRef(r: string): string {
+  return (r || '').trim().replace(/^(bill|invoice|inv)(?=[\s#:.])\s*(no\.?(?![a-z])|number(?![a-z]))?\s*[#:.]?\s*/i, '').replace(/^#+/, '').trim();
+}
+/** For comparing bill numbers: cleaned, without spaces, any case ("MOS / 26-27 / 112" = "mos/26-27/112"). */
+export function billRefKey(r: string): string {
+  return cleanBillRef(r).replace(/\s+/g, '').toLowerCase();
+}
+
 export const PayBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -56,7 +67,7 @@ export const PayBillPage: React.FC = () => {
   const todayStr = new Date().toISOString().split('T')[0];
 
   // Helper to normalize invoice references for robust fuzzy matching (strips leading # and whitespace)
-  const normalizeRef = (r: string) => r.trim().replace(/^#+/, '').trim().toLowerCase();
+  const normalizeRef = billRefKey;
 
   // Form states
   const [selectedBillRef, setSelectedBillRef] = useState(
@@ -68,7 +79,7 @@ export const PayBillPage: React.FC = () => {
   const [vendor, setVendor] = useState(searchParams.get('vendor') || '');
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>('UPI');
-  const [bankAccount, setBankAccount] = useState('Canara Bank');
+  const [bankAccount, setBankAccount] = useState('');   // a real bank of the company, chosen below once its banks are read
   const [instrumentRef, setInstrumentRef] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayStr);
   const [chequeDate, setChequeDate] = useState(todayStr);
@@ -187,6 +198,25 @@ export const PayBillPage: React.FC = () => {
     },
     staleTime: 20000,
   });
+  // The Payment voucher number Tally is expected to give (its automatic numbering; the final one comes back after posting)
+  const { data: nextVch } = useQuery<{ next: string | null }>({
+    queryKey: ['next-vch', 'Payment', selectedCompany, paymentDate],
+    queryFn: async () => (await api.get('/payments/next-number', { params: { company: selectedCompany, date: paymentDate || undefined } })).data,
+    enabled: !!selectedCompany,
+    staleTime: 10000,
+    retry: false,
+  });
+  // Only the banks that exist in this company's Tally (never a made-up list); a new one is added with "Add Bank".
+  const addedBank = useRef('');   // a bank just created with "Add Bank" (kept while the list reloads)
+  const realBanks = useMemo(() => {
+    const list = masters?.bank_ledgers ?? masters?.banks ?? [];
+    return addedBank.current && !list.includes(addedBank.current) ? [...list, addedBank.current] : list;
+  }, [masters]);
+  useEffect(() => { addedBank.current = ''; setBankAccount(''); }, [selectedCompany]);   // another company: its own bank is chosen again
+  useEffect(() => {
+    if (!masters || (bankAccount && (realBanks.includes(bankAccount) || bankAccount === addedBank.current))) return;
+    setBankAccount(realBanks.length === 1 ? realBanks[0] : '');
+  }, [masters, realBanks, bankAccount]);
 
   // Filter bills matching the typed bill search input
   const matchingBills = useMemo(() => {
@@ -300,7 +330,7 @@ export const PayBillPage: React.FC = () => {
       handleSelectBill(exactMatch);
     } else {
       // Keep typed bill ref active so payment is disbursed against this invoice number
-      setSelectedBillRef(val.trim().replace(/^#+/, ''));
+      setSelectedBillRef(cleanBillRef(val));
     }
   };
 
@@ -373,6 +403,7 @@ export const PayBillPage: React.FC = () => {
       });
       // Invalidate cache
       queryClient.invalidateQueries({ queryKey: ['unpaid_bills'] });
+      queryClient.invalidateQueries({ queryKey: ['next-vch'] });
       queryClient.invalidateQueries({ queryKey: ['pending-summary'] });
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['statement'] });
@@ -430,6 +461,7 @@ export const PayBillPage: React.FC = () => {
         bank_name: newBankName.trim(),
       });
       success('Bank Ledger Created', `Bank '${newBankName}' created in Tally Prime.`);
+      addedBank.current = newBankName.trim();
       queryClient.invalidateQueries({ queryKey: ['masters'] });
       setBankAccount(newBankName.trim());
       setNewBankName('');
@@ -459,6 +491,11 @@ export const PayBillPage: React.FC = () => {
     }
     if (numAmt > matchedBill.amount + 0.004) {
       error('More than is due', `Bill #${matchedBill.ref} has only ₹${matchedBill.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} to pay. A payment above the bill (an advance) is not allowed.`);
+      return;
+    }
+
+    if (paymentMode !== 'Cash' && !bankAccount) {
+      error('Choose the bank', realBanks.length ? 'Choose the bank the money was paid from.' : 'This company has no bank ledger in Tally yet. Use "Add Bank" to create it.');
       return;
     }
 
@@ -832,14 +869,18 @@ export const PayBillPage: React.FC = () => {
                     </div>
                     <select
                       value={bankAccount}
+                      aria-label="Pay from (bank)"
                       onChange={(e) => setBankAccount(e.target.value)}
                       className="w-full bg-background border border-border text-text text-xs rounded py-2.5 px-3 focus:outline-none focus:border-primary cursor-pointer"
                     >
-                      {masters?.banks.map((b) => (
+                      {realBanks.length === 0
+                        ? <option value="">No bank ledger in Tally: use Add Bank</option>
+                        : realBanks.length > 1 && !bankAccount && <option value="">Choose the bank</option>}
+                      {realBanks.map((b) => (
                         <option key={b} value={b}>
                           {b}
                         </option>
-                      )) || <option value="Canara Bank">Canara Bank</option>}
+                      ))}
                     </select>
                   </div>
                 ) : (
@@ -1024,6 +1065,13 @@ export const PayBillPage: React.FC = () => {
                       Auto-detected
                     </span>
                   )}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs" data-testid="preview-vch-no"
+                title="Tally gives the final number when the payment is saved; it is shown after posting.">
+                <span className="text-text-muted">Tally Vch No.:</span>
+                <span className="font-mono font-bold text-text">
+                  {nextVch?.next ? <>Payment {nextVch.next} <span className="text-3xs font-normal text-text-muted">(expected)</span></> : <span className="text-text-muted font-normal">given by Tally</span>}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs">

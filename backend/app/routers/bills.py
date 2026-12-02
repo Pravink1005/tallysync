@@ -368,6 +368,7 @@ def post_bill(db: Session, current_user: User, req: BillCreateRequest) -> dict:
         **_tds_kwargs(plan),
         **bill_gst.kwargs(req.gst_amount, req.tds, req.gst_kind),
         item_lines=bill_gst.item_lines(req.lines),
+        **({"vendor_group": req.vendor_group} if req.vendor_group else {}),
     )
 
     if not success:

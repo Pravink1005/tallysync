@@ -248,6 +248,7 @@ class BillCreateRequest(BaseModel):
     gst_kind: Optional[str] = Field(default=None, pattern="^(intra|inter)$", description="intra = CGST + SGST, inter = IGST. Omit to post the GST inside the item amount as before")
     tds: Optional[TdsChoice] = Field(default=None, description="Required when TDS is switched on for the company")
     lines: Optional[List[BillLine]] = Field(default=None, description="Several items / GST rates; amount, gst_amount, item and group then come from them")
+    vendor_group: Optional[str] = Field(default=None, description="Group for a NEW supplier (inside Sundry Creditors); an existing supplier keeps its group")
 
     @model_validator(mode="before")
     @classmethod

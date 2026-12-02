@@ -10,6 +10,7 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ hasPermission: (p: string) => p === 'all_suppliers', selectedCompany: 'QA Co' }),
 }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+const many = vi.hoisted(() => ({ rows: [] as unknown[] }));   // extra suppliers for the paging test
 vi.mock('../services/api', () => ({
   default: {
     put: (url: string, body: unknown) => put(url, body),
@@ -25,6 +26,7 @@ vi.mock('../services/api', () => ({
               { supplier: 'Kokila', pan: '', pan_status: 'missing', pan_message: '', pan_holder: '', deductee_type: null, deductee_label: '',
                 default_section_id: null, cert_no: null, cert_rate: null, cert_from: null, cert_to: null, declaration_type: null, declaration_valid_to: null,
                 same_pan_as: [], updated_at: null, updated_by: null, has_profile: false, in_tally: true },
+              ...many.rows,
             ],
           },
         });
@@ -106,5 +108,24 @@ describe('Supplier PAN screen', () => {
     fireEvent.change(screen.getByPlaceholderText('AAAAA9999A'), { target: { value: 'AAACA1234B' } });
     expect(box.disabled).toBe(false);
     expect(box.checked).toBe(false);
+  });
+
+  it('shows 25 suppliers a page with page buttons; a search starts again at page 1', async () => {
+    many.rows = Array.from({ length: 60 }, (_, i) => ({
+      supplier: `Supplier ${String(i + 1).padStart(2, '0')}`, pan: '', pan_status: 'missing', pan_message: '', pan_holder: '', deductee_type: null,
+      deductee_label: '', default_section_id: null, cert_no: null, cert_rate: null, cert_from: null, cert_to: null, declaration_type: null,
+      declaration_valid_to: null, same_pan_as: [], updated_at: null, updated_by: null, has_profile: false, in_tally: true }));
+    try {
+      renderPage();
+      await screen.findByText('Supplier 01');
+      expect(screen.getAllByTestId('supplier-pan-row')).toHaveLength(25);
+      expect(screen.getByText('Showing 1-25 of 62 suppliers')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(screen.getByText('Showing 26-50 of 62 suppliers')).toBeTruthy();
+      expect(screen.queryByText('Supplier 01')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Search suppliers'), { target: { value: 'Supplier 0' } });
+      expect(screen.getAllByTestId('supplier-pan-row')).toHaveLength(9);                 // Supplier 01-09, back on page 1
+      expect(screen.queryByRole('navigation', { name: 'suppliers pages' })).toBeNull();   // one page: no page buttons
+    } finally { many.rows = []; }
   });
 });

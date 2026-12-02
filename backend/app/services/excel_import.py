@@ -256,8 +256,9 @@ def totals(kind: str, data: Dict[str, Any]) -> Dict[str, float]:
 class Context:
     """What every check needs, read once: Tally's names and numbers, the TDS sections, the paid months."""
 
-    def __init__(self, db: Session, company: str, kind: str, docs: List[Dict[str, Any]]):
+    def __init__(self, db: Session, company: str, kind: str, docs: List[Dict[str, Any]], batch_id: str = ""):
         self.db, self.company, self.kind = db, company, kind
+        self.decisions = get_decisions(db, batch_id) if batch_id else {}
         try:
             tally_gateway.ensure_tally_online()
             m = tally_gateway.fetch_masters(company)
@@ -270,6 +271,8 @@ class Context:
         self.parties = list(m.get("vendors" if kind == "bill" else "customers") or [])
         self.by_lower = {p.strip().lower(): p for p in self.parties}
         self.ledgers = {x.strip().lower(): x for x in (m.get("income_ledgers") or [])}
+        self.party_groups = list(m.get("creditor_groups" if kind == "bill" else "debtor_groups") or
+                                 ["Sundry Creditors" if kind == "bill" else "Sundry Debtors"])
         self.all_ledgers = {x.strip().lower() for x in (m.get("all_ledgers") or [])}
         self.memory = _memory(db, company, kind)
         self.tally_refs: Dict[str, set] = {}
@@ -289,6 +292,7 @@ class Context:
         self.sections = {tpl.section_code(s.schedule, s.serial).lower(): s for s in db.query(TdsSection).all()} if kind == "bill" else {}
         low = company.strip().lower()
         self.tds_paid = {d.month for d in db.query(TdsDeposit).all() if d.company.strip().lower() == low}
+        self.edu = tally_is_edu(db, company)
         self.gst_paid = {g.month for g in db.query(GstPayment).all() if g.company.strip().lower() == low}
 
     def resolve(self, name: Any) -> Tuple[str, str]:
@@ -303,6 +307,15 @@ class Context:
 
     def closest(self, name: Any) -> List[str]:
         return difflib.get_close_matches(_norm(name), self.parties, n=3, cutoff=0.6)
+
+    def lookalike(self, name: Any) -> str:
+        """An existing name that is almost the same (a likely typo: 'Sharma Stationer' / 'Sharma Stationers'), else ''."""
+        k = _key(name)
+        best = max(((difflib.SequenceMatcher(None, k, p.lower()).ratio(), p) for p in self.parties), default=(0.0, ""))
+        return best[1] if best[0] >= 0.88 else ""
+
+    def decision(self, kind: str, name: Any) -> Dict[str, Any]:
+        return self.decisions.get(f"{kind}|{_key(name)}") or {}
 
 
 def _memory(db: Session, company: str, kind: str) -> Dict[str, str]:
@@ -326,6 +339,61 @@ def remember(db: Session, company: str, kind: str, typed: str, tally_name: str) 
     db.commit()
 
 
+EDU_DAYS = (1, 2, 31)
+EDU_TEXT = ("Tally is in Educational mode: it accepts only the 1st, 2nd and 31st of a month as a date. "
+            "Use a licensed Tally Prime, or change the date to the 1st, 2nd or 31st.")
+
+
+def _edu_key(company: str) -> str:
+    return f"tally_edu|{company.strip().lower()}"
+
+
+def tally_is_edu(db: Session, company: str) -> bool:
+    row = db.get(AppSetting, _edu_key(company))
+    return bool(row and row.value == "1")
+
+
+def _set_edu(db: Session, company: str, on: bool) -> None:
+    row = db.get(AppSetting, _edu_key(company))
+    if row is None:
+        db.add(AppSetting(key=_edu_key(company), value="1" if on else "0"))
+    else:
+        row.value = "1" if on else "0"
+    db.commit()
+
+
+def _edu_refusal(message: str) -> bool:
+    """Tally's answer when Educational mode refuses a date ("Voucher date is missing ...")."""
+    m = (message or "").lower()
+    return "voucher date is missing" in m or "edu accepts only" in m or "educational mode" in m
+
+
+def _edu_day_ok(iso: Optional[str]) -> bool:
+    try:
+        return int((iso or "")[8:10]) in EDU_DAYS
+    except ValueError:
+        return True
+
+
+def get_decisions(db: Session, batch_id: str) -> Dict[str, Dict[str, Any]]:
+    """What the user decided for each new name of this import: {"party|ravi steels": {"create": True, "group": ..., ...}}."""
+    row = db.get(AppSetting, f"import_new|{batch_id}")
+    try:
+        return json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        return {}
+
+
+def _save_decisions(db: Session, batch_id: str, dec: Dict[str, Dict[str, Any]]) -> None:
+    key = f"import_new|{batch_id}"
+    row = db.get(AppSetting, key)
+    if row is None:
+        db.add(AppSetting(key=key, value=json.dumps(dec)))
+    else:
+        row.value = json.dumps(dec)
+    db.commit()
+
+
 def check_doc(ctx: Context, data: Dict[str, Any], others: List[Dict[str, Any]], accept_new: bool) -> Tuple[str, List[Dict[str, str]], Dict[str, Any]]:
     """(label, messages, preview) of one bill / invoice. Nothing is posted."""
     kind, msgs = ctx.kind, []
@@ -340,6 +408,9 @@ def check_doc(ctx: Context, data: Dict[str, Any], others: List[Dict[str, Any]], 
         P(f"The {word} date is missing.")
     if data.get("date_doubt"):
         C(data["date_doubt"])
+    if ctx.edu and data.get("date") and not _edu_day_ok(data["date"]):
+        C(f"Date {data['date'][8:10]}-{data['date'][5:7]}-{data['date'][:4]}: Tally was in Educational mode last time, which accepts only "
+          "the 1st, 2nd and 31st. If it still is, this will be refused (one is tried; the others wait).")
     lines = data.get("lines") or []
     if not lines:
         P(f"The {word} has no lines.")
@@ -374,29 +445,50 @@ def check_doc(ctx: Context, data: Dict[str, Any], others: List[Dict[str, Any]], 
         C(f"The GST of {month} is already paid from TallyFlow. This {word} changes that month's GST: check with your CA.")
     preview: Dict[str, Any] = {**t}
 
+    preview["new"] = []
     if kind == "bill":
-        _check_bill(ctx, data, others, P, C, I, preview)
+        _check_bill(ctx, data, others, P, C, N, I, preview)
     else:
         _check_invoice(ctx, data, others, accept_new, P, C, N, I, preview)
 
     levels = {m["level"] for m in msgs}
-    label = "problem" if "problem" in levels else "new" if ("new" in levels and not accept_new) else "check" if ("check" in levels or "new" in levels) else "ready"
+    label = "problem" if "problem" in levels else "new" if "new" in levels else "check" if "check" in levels else "ready"
     return label, msgs, preview
 
 
-def _check_bill(ctx: Context, data, others, P, C, I, preview) -> None:
+def _new_name(ctx: Context, kind: str, name: str, what: str, N, C, I, preview) -> bool:
+    """A name that is not in Tally: asks once per name (create it, or use an existing one). True when it may be created."""
+    dec = ctx.decision(kind, name)
+    near = ctx.closest(name) if kind == "party" else []
+    look = ctx.lookalike(name) if kind == "party" else ""
+    preview["new"].append({"kind": kind, "name": name, "similar": near, "lookalike": look})
+    if not dec.get("create"):
+        N(f"{what} '{name}' is not in Tally." + (f" Did you mean: {', '.join(near)}?" if near else "")
+          + " Choose: use an existing name, or create it in Tally (New names, above the list).")
+        return False
+    if look and not dec.get("confirm_similar"):
+        N(f"'{name}' looks like '{look}', which is already in Tally. Confirm that it is a different {what.lower()} to create it.")
+        return False
+    I(f"{what} '{name}' will be created in Tally (group {dec.get('group') or ctx.party_groups[0]}).")
+    return True
+
+
+def _check_bill(ctx: Context, data, others, P, C, N, I, preview) -> None:
     name, how = ctx.resolve(data.get("party"))
+    new_ok = False
     if not data.get("party"):
         P("The supplier name is missing.")
     elif not name:
-        near = ctx.closest(data["party"])
-        P(f"Supplier '{data['party']}' is not in Tally." + (f" Did you mean: {', '.join(near)}? Pick the right one with Edit." if near
-                                                               else " Create the supplier in Tally (or Add Bill) first, or fix the name."))
+        new_ok = _new_name(ctx, "party", data["party"], "Supplier", N, C, I, preview)
+        if new_ok and ctx.tds_on and not (ctx.decision("party", data["party"]).get("pan")):
+            C(f"No PAN for the new supplier '{data['party']}': TDS is worked out at the higher no-PAN rate. Add the PAN under New names.")
     elif how == "memory":
         I(f"'{data['party']}' is read as '{name}' (chosen in an earlier import).")
     elif name != data["party"]:
         I(f"Supplier written as '{data['party']}'; Tally's name '{name}' is used.")
-    preview["party"] = name
+    preview["party"] = name or (data.get("party") if new_ok else "")
+    if not name and new_ok:
+        name = data["party"]                     # a new supplier: the checks below (bill number, TDS) use its name
     ref = data.get("ref") or ""
     if not ref:
         P("The bill number is missing.")
@@ -467,9 +559,10 @@ def _check_invoice(ctx: Context, data, others, accept_new, P, C, N, I, preview) 
     if not data.get("party"):
         P("The customer name is missing.")
     elif not name:
-        near = ctx.closest(data["party"])
-        N(f"New customer '{data['party']}' will be created in Tally (group {data.get('customer_group') or 'Sundry Debtors'})."
-          + (f" Similar names already in Tally: {', '.join(near)}. If you meant one of them, use Edit." if near else ""))
+        if accept_new:
+            I(f"New customer '{data['party']}' will be created in Tally (group {data.get('customer_group') or 'Sundry Debtors'}).")
+        else:
+            _new_name(ctx, "party", data["party"], "Customer", N, C, I, preview)
     elif how == "memory":
         I(f"'{data['party']}' is read as '{name}' (chosen in an earlier import).")
     preview["party"] = name or data.get("party")
@@ -477,8 +570,10 @@ def _check_invoice(ctx: Context, data, others, accept_new, P, C, N, I, preview) 
     for led in new_ledgers:
         if led.strip().lower() in ctx.all_ledgers:
             P(f"'{led}' is a ledger in Tally, but not a sales / income ledger. Use a ledger under Sales Accounts or Income.")
+        elif accept_new:
+            I(f"New sales ledger '{led}' will be created in Tally under Sales Accounts.")
         else:
-            N(f"New sales ledger '{led}' will be created in Tally under Sales Accounts.")
+            _new_name(ctx, "ledger", led, "Sales ledger", N, C, I, preview)
     ref = data.get("ref") or ""
     if ref:
         if _ref_key(ref) in ctx.invoice_refs:
@@ -489,15 +584,13 @@ def _check_invoice(ctx: Context, data, others, accept_new, P, C, N, I, preview) 
                 P(f"Invoice {ref} is already saved in Pending, waiting for Tally.")
     else:
         I("No invoice number: the next number is given when it is posted.")
-    if accept_new and (new_ledgers or (not name and data.get("party"))):
-        I("You allowed the new names to be created in Tally.")
 
 
 def check_batch(db: Session, batch: ImportBatch, only: Optional[int] = None) -> None:
     """Check every waiting bill / invoice of the import again (or just one) and save the labels."""
     docs = db.query(ImportDoc).filter(ImportDoc.batch_id == batch.id).order_by(ImportDoc.seq).all()
     datas = {d.id: json.loads(d.data) for d in docs}
-    ctx = Context(db, batch.company, batch.kind, list(datas.values()))
+    ctx = Context(db, batch.company, batch.kind, list(datas.values()), batch.id)
     for d in docs:
         if d.status not in ("waiting", "failed") or (only is not None and d.id != only):
             continue
@@ -563,22 +656,112 @@ def to_dict(db: Session, b: ImportBatch) -> Dict[str, Any]:
                       "postable": _postable(d)})
     count = lambda pred: sum(1 for x in items if pred(x))  # noqa: E731
     money = lambda pred, k: round(sum(float((x["result"].get("preview") or {}).get(k) or 0) for x in items if pred(x)), 2)  # noqa: E731
-    postable = lambda x: x["postable"]  # noqa: E731
     return {
         "id": b.id, "company": b.company, "kind": b.kind, "file_name": b.file_name, "status": b.status, "created_by": b.created_by,
         "created_at": b.created_at.isoformat(timespec="seconds") if b.created_at else None, "docs": items,
         "counts": {"total": len(items), "lines": sum(len(x["data"].get("lines") or []) for x in items),
                    **{k: count(lambda x, k=k: x["label"] == k and x["status"] in ("waiting", "failed")) for k in ("ready", "check", "new", "problem")},
                    **{k: count(lambda x, k=k: x["status"] == k) for k in ("waiting", "posted", "pending", "failed", "skipped", "undone")},
-                   "to_post": count(postable)},
-        "totals": {"to_post": {k: money(postable, k) for k in ("base", "gst", "total", "tds")},
+                   "to_post": count(lambda x: x["postable"] and x["status"] == "waiting"),
+                   "to_retry": count(lambda x: x["postable"] and x["status"] == "failed")},
+        "tally_edu": tally_is_edu(db, b.company),
+        "totals": {"to_post": {k: money(lambda x: x["postable"] and x["status"] == "waiting", k) for k in ("base", "gst", "total", "tds")},
                    "all": {k: money(lambda x: True, k) for k in ("base", "gst", "total", "tds")}},
+        "new_names": new_names(db, b, items),
+        "party_groups": _party_groups(b),
     }
 
 
+def _party_groups(b: ImportBatch) -> List[str]:
+    """The groups a new supplier / customer can be created in: those that exist in Tally (read cached; a default when offline)."""
+    default = ["Sundry Creditors" if b.kind == "bill" else "Sundry Debtors"]
+    try:
+        return list(tally_gateway.fetch_masters(b.company).get("creditor_groups" if b.kind == "bill" else "debtor_groups") or default)
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def new_names(db: Session, b: ImportBatch, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every name of the import that is not in Tally, once, with how many bills / invoices use it and what was decided."""
+    dec = get_decisions(db, b.id)
+    out: Dict[str, Dict[str, Any]] = {}
+    for x in items:
+        if x["status"] not in ("waiting", "failed"):
+            continue
+        for n in (x["result"].get("preview") or {}).get("new") or []:
+            key = f"{n['kind']}|{_key(n['name'])}"
+            row = out.setdefault(key, {"key": key, "kind": n["kind"], "name": n["name"], "similar": n.get("similar") or [],
+                                       "lookalike": n.get("lookalike") or "", "docs": 0, **{k: v for k, v in (dec.get(key) or {}).items()}})
+            row["docs"] += 1
+    return sorted(out.values(), key=lambda r: (r["kind"] != "party", r["name"].lower()))
+
+
+def decide_name(db: Session, user: User, b: ImportBatch, kind: str, name: str, action: str, group: Optional[str] = None,
+                pan: Optional[str] = None, confirm_similar: bool = False, use: Optional[str] = None) -> None:
+    """The user's choice for one new name: create it in Tally (with group / PAN), use an existing Tally name instead, or undo the choice."""
+    if kind not in ("party", "ledger"):
+        raise _err(422, "Unknown kind of name.")
+    key = f"{kind}|{_key(name)}"
+    dec = get_decisions(db, b.id)
+    word = ("Supplier" if b.kind == "bill" else "Customer") if kind == "party" else "Sales ledger"
+    if action == "use":
+        ctx = Context(db, b.company, b.kind, [], b.id)
+        pool = ctx.by_lower if kind == "party" else ctx.ledgers
+        target = pool.get(_key(use))
+        if not target:
+            raise _err(422, f"'{use}' is not a {word.lower()} in Tally.")
+        for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id).all():
+            if d.status not in ("waiting", "failed"):
+                continue
+            data = json.loads(d.data)
+            changed = False
+            if kind == "party" and _key(data.get("party")) == _key(name):
+                data["party"], changed = target, True
+            if kind == "ledger":
+                for ln in data.get("lines") or []:
+                    if _key(ln.get("ledger")) == _key(name):
+                        ln["ledger"], changed = target, True
+            if changed:
+                d.data = json.dumps(data)
+        if kind == "party":
+            remember(db, b.company, b.kind, name, target)
+        dec.pop(key, None)
+        summary = f"Import {b.id}: '{name}' changed to the existing {word.lower()} '{target}'"
+    elif action == "create":
+        ctx = Context(db, b.company, b.kind, [], b.id)
+        groups = ctx.party_groups if kind == "party" else ["Sales Accounts"]
+        grp = (group or groups[0]).strip()
+        if kind == "party" and grp.lower() not in {g.lower() for g in groups}:
+            raise _err(422, f"Choose a group that exists in Tally under {'Sundry Creditors' if b.kind == 'bill' else 'Sundry Debtors'}: {', '.join(groups)}.")
+        entry = {"create": True, "name": name.strip(), "group": next((g for g in groups if g.lower() == grp.lower()), grp), "confirm_similar": bool(confirm_similar),
+                 "by": user.username, "at": datetime.now().isoformat(timespec="seconds")}
+        if pan:
+            if b.kind != "bill" or kind != "party":
+                raise _err(422, "A PAN is only asked for a new supplier.")
+            from backend.app.services import tds_master
+            saved = tds_master.save_profile(db, b.company, name.strip(), {"pan": pan.strip().upper()}, user)   # 422 when the PAN is not valid
+            entry["pan"] = saved.get("pan")
+        elif (dec.get(key) or {}).get("pan"):
+            entry["pan"] = dec[key]["pan"]
+        dec[key] = entry
+        summary = f"Import {b.id}: new {word.lower()} '{name}' allowed (group {entry['group']}" + (f", PAN {entry['pan']}" if entry.get("pan") else "") + ")"
+    elif action == "undo":
+        dec.pop(key, None)
+        summary = f"Import {b.id}: choice for '{name}' removed"
+    else:
+        raise _err(422, "Action must be create, use or undo.")
+    _save_decisions(db, b.id, dec)
+    for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id, ImportDoc.status == "failed").all():
+        if any(_key(n.get("name")) == _key(name) for n in (json.loads(d.result or "{}").get("preview") or {}).get("new") or []) \
+                or _key(json.loads(d.data).get("party")) == _key(name):
+            d.status, d.result = "waiting", json.dumps({k: v for k, v in json.loads(d.result or "{}").items() if k == "preview"})
+    db.commit()
+    check_batch(db, b)
+    _audit(user, "IMPORT_NEW_NAME", b.company, b.id, summary)
+
+
 def _postable(d: ImportDoc) -> bool:
-    return d.status in ("waiting", "failed") and bool(d.include) and d.label in ("ready", "check") or \
-        (d.status in ("waiting", "failed") and bool(d.include) and d.label == "new" and bool(d.accept_new))
+    return d.status in ("waiting", "failed") and bool(d.include) and d.label in ("ready", "check")
 
 
 def edit_doc(db: Session, user: User, b: ImportBatch, doc_id: int, changes: Dict[str, Any]) -> None:
@@ -597,6 +780,11 @@ def edit_doc(db: Session, user: User, b: ImportBatch, doc_id: int, changes: Dict
     unknown = set(new) - EDITABLE[b.kind]
     if unknown:
         raise _err(422, f"These cannot be changed: {', '.join(sorted(unknown))}.")
+    if d.status == "failed" and (new or changes.get("include") or changes.get("accept_new")):
+        res = json.loads(d.result or "{}")
+        d.status = "waiting"                                          # fixed: posted again with the next Post
+        res = {k: v for k, v in res.items() if k == "preview"}       # the old Tally answer no longer applies
+        d.result = json.dumps(res)
     if new:
         typed_party = data.get("party")
         data.update(new)
@@ -626,6 +814,8 @@ def _bill_request(b: ImportBatch, data: Dict[str, Any], ctx_tds_on: bool, db: Se
     }
     if data.get("credit_days") is not None:
         body["credit_days"] = data["credit_days"]
+    if data.get("_new_group"):
+        body["vendor_group"] = data["_new_group"]
     t = data.get("tds") or {}
     if tds_master.is_enabled(db, b.company) and t.get("mode"):
         choice: Dict[str, Any] = {"mode": t["mode"]}
@@ -643,7 +833,8 @@ def _bill_request(b: ImportBatch, data: Dict[str, Any], ctx_tds_on: bool, db: Se
 def _invoice_request(b: ImportBatch, data: Dict[str, Any]) -> Any:
     from backend.app.services.customer_posting import InvoiceRequest
     return InvoiceRequest.model_validate({
-        "company": b.company, "customer": data.get("_tally_party") or data["party"], "customer_group": data.get("customer_group") or "Sundry Debtors",
+        "company": b.company, "customer": data.get("_tally_party") or data["party"],
+        "customer_group": data.get("_new_group") or data.get("customer_group") or "Sundry Debtors",
         "invoice_no": data.get("ref") or "", "invoice_date": data["date"], "gst_kind": data.get("gst_kind") or "intra",
         "credit_days": data.get("credit_days"),
         "lines": [{"ledger": ln["ledger"], "description": ln.get("description") or "", "amount": ln["amount"], "gst_rate": ln.get("gst_rate") or 0}
@@ -673,15 +864,25 @@ def post_some(db: Session, user: User, b: ImportBatch, limit: int = 5, retry_fai
     b.status = "posting"
     db.commit()
     ctx: Optional[Context] = None
+    probed = False                                   # Educational mode remembered: one such date is still tried per Post
     for d in docs[:max(1, min(limit, 25))]:
         data = json.loads(d.data)
         res = json.loads(d.result or "{}")
+        if tally_is_edu(db, b.company) and not _edu_day_ok(data.get("date")):
+            if probed:
+                d.status, res["message"] = "failed", f"Not sent to Tally. {EDU_TEXT}"   # it would be refused: do not wait for Tally
+                d.result = json.dumps(res)
+                db.commit()
+                continue
+            probed = True
         try:
             if ctx is None:
-                ctx = Context(db, b.company, b.kind, [data])
+                ctx = Context(db, b.company, b.kind, [data], b.id)
             name, _how = ctx.resolve(data.get("party"))
             if name:
                 data["_tally_party"] = name
+            else:                                  # a new name the user allowed: its group
+                data["_new_group"] = ctx.decision("party", data.get("party")).get("group")
             if b.kind == "bill":
                 from backend.app.routers.bills import post_bill
                 out = post_bill(db, user, _bill_request(b, data, ctx.tds_on, db))
@@ -693,10 +894,16 @@ def post_some(db: Session, user: User, b: ImportBatch, limit: int = 5, retry_fai
             res.update(voucher_no=out.get("voucher_no"), tally_id=out.get("tally_id"), pending_id=out.get("pending_id"),
                        message=out.get("message") or "", tds=(out.get("tds") or {}).get("tds_amount"))
             d.status = "pending" if out.get("queued") else "posted"
+            if d.status == "posted" and not _edu_day_ok(data.get("date")) and tally_is_edu(db, b.company):
+                _set_edu(db, b.company, False)                # a licensed Tally now: any date works
         except HTTPException as exc:
             db.rollback()
             d = db.get(ImportDoc, d.id)
             d.status, res["message"] = "failed", _detail(exc)
+            if _edu_refusal(res["message"]) and not _edu_day_ok(data.get("date")):
+                _set_edu(db, b.company, True)                 # remembered: the next dates are checked before posting
+                probed = True
+                res["message"] = f"{EDU_TEXT} (Tally said: {_detail(exc)[:160]})"
         except Exception as exc:  # noqa: BLE001 - one bad document never stops the others
             db.rollback()
             d = db.get(ImportDoc, d.id)
@@ -704,7 +911,11 @@ def post_some(db: Session, user: User, b: ImportBatch, limit: int = 5, retry_fai
         d.result = json.dumps(res)
         db.commit()
     left = [d for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id).all() if _postable(d) and d.status == "waiting"]
-    if not left and b.status != "done":
+    if not left and not docs:                       # nothing was waiting: no new posting, nothing to log
+        b.status = "done"
+        db.commit()
+        return to_dict(db, b)
+    if not left:
         b.status = "done"
         b.updated_at = datetime.now()
         db.commit()
@@ -754,7 +965,12 @@ def undo(db: Session, user: User, b: ImportBatch, reason: str) -> Dict[str, Any]
     _audit(user, "IMPORT_UNDONE", b.company, b.id, f"Undo of import {b.id} ({b.file_name}): {done} deleted from Tally / Pending"
                                                    + (f", {len(kept)} kept: {'; '.join(kept)}" if kept else "") + f". Reason: {reason}")
     out = to_dict(db, b)
-    out["undo"] = {"deleted": done, "kept": kept}
+    created = [v for k, v in get_decisions(db, b.id).items() if v.get("create")]
+    out["undo"] = {"deleted": done, "kept": kept,
+                   "names_left": [v.get("name") or k.split("|", 1)[1] for k, v in get_decisions(db, b.id).items() if v.get("create")]}
+    if created:
+        out["undo"]["note"] = ("New suppliers / customers / ledgers created by this import stay in Tally as empty ledgers "
+                               "(Tally keeps ledgers); delete them in Tally if they are not needed.")
     return out
 
 

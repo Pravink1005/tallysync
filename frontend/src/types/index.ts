@@ -67,6 +67,8 @@ export interface MastersData {
   vendors: string[];
   items: string[];
   banks: string[];
+  /** Bank ledgers that really exist in Tally (Bank Accounts, Bank OD, Bank OCC): use these for "pay from" lists. */
+  bank_ledgers?: string[];
   cash_ledgers: string[];
   groups?: string[];
   fixed_assets?: string[];

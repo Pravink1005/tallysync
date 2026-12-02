@@ -50,7 +50,7 @@ def tally(env, monkeypatch, TestingSessionLocal):  # noqa: F811
     with TestingSessionLocal() as db:
         for m in (ImportBatch, ImportDoc, TdsDeposit, GstPayment):
             db.query(m).delete()
-        db.query(AppSetting).filter(AppSetting.key.like("import_names|%")).delete(synchronize_session=False)
+        db.query(AppSetting).filter(AppSetting.key.like("import_names|%") | AppSetting.key.like("tally_edu|%")).delete(synchronize_session=False)
         db.commit()
     state = {"bills": {"Blue Star": [{"ref": "OLD-1", "bill_amount": 100.0, "allocations": []}]},
              "invoice_refs": ["INV/2026-27/005"], "posted_invoices": [], "unpaid": [], "deleted": [], "fail": set()}
@@ -154,9 +154,9 @@ def test_rows_of_one_bill_become_one_bill_with_lines_and_each_bill_is_checked(cl
     d = docs_by_ref(rep)
     assert rep["counts"]["total"] == 5 and rep["counts"]["lines"] == 7
     rst = d["RST/889"]
-    assert rst["rows"] == [2, 3, 4] and rst["label"] == "ready" and rst["result"]["preview"] == {"base": 82000.0, "gst": 16500.0, "total": 98500.0, "party": "Ravi Steel Traders"}
+    assert rst["rows"] == [2, 3, 4] and rst["label"] == "ready" and rst["result"]["preview"] == {"base": 82000.0, "gst": 16500.0, "total": 98500.0, "party": "Ravi Steel Traders", "new": []}
     assert rst["data"]["gst_kind"] == "inter"
-    assert d["SS/1"]["label"] == "problem" and "Did you mean: Sharma Stationers" in d["SS/1"]["messages"][0]["text"]
+    assert d["SS/1"]["label"] == "new" and "Did you mean: Sharma Stationers" in d["SS/1"]["messages"][0]["text"]     # not in Tally: asked, not refused
     assert d["OLD-1"]["label"] == "problem" and "already in Tally" in d["OLD-1"]["messages"][0]["text"]
     texts = [m["text"] for m in d["B-7"]["messages"]]
     assert d["B-7"]["label"] == "check" and any("day first" in t for t in texts) and any("CGST + SGST" in t for t in texts)
@@ -194,7 +194,7 @@ def test_post_in_date_order_through_add_bill_and_never_twice(client, superadmin_
     rows = [bill(date(2026, 12, 5), "Blue Star", "B-2", "Rent", 1000),
             bill(date(2026, 12, 3), "Ravi Steel Traders", "RST/9", "Steel rods", 60000, group="Purchase Accounts"),
             bill(None, "Ravi Steel Traders", "RST/9", "Freight", 2000, 5),
-            bill(date(2026, 12, 4), "Nobody", "X-1", "Rent", 10),                       # Problem: never posted
+            bill(date(2026, 12, 4), "Nobody", "X-1", "Rent", 10),                       # New supplier, not allowed: never posted
             bill(date(2026, 12, 6), "Blue Star", "B-3", "Rent", 10)]                     # unticked: skipped
     rep = upload(client, superadmin_headers, "bill", rows).json()
     skip = docs_by_ref(rep)["B-3"]["id"]
@@ -213,7 +213,7 @@ def test_post_in_date_order_through_add_bill_and_never_twice(client, superadmin_
     assert len(tally["bill_calls"]) == 2                                                   # nothing posted twice
     wb = load_workbook(io.BytesIO(client.get(f"/api/imports/{rep['id']}/result", headers=superadmin_headers).content))
     vals = [r for r in wb["Result"].iter_rows(values_only=True) if r and isinstance(r[0], int)]
-    assert {r[3]: r[8] for r in vals if r[3]} == {"RST/9": "Posted", "X-1": "Not posted: problem", "B-2": "Posted", "B-3": "Skipped (unticked)"}
+    assert {r[3]: r[8] for r in vals if r[3]} == {"RST/9": "Posted", "X-1": "Not posted: new", "B-2": "Posted", "B-3": "Skipped (unticked)"}
 
 
 def test_a_failed_bill_does_not_stop_the_others_and_can_be_tried_again(client, superadmin_headers, tally):
@@ -304,3 +304,131 @@ def test_with_tds_on_each_bill_needs_a_tds_choice_and_shows_the_tds(client, supe
     out = client.post(f"/api/imports/{only_t1}/post", headers=superadmin_headers).json()
     assert out["docs"][0]["status"] == "posted" and out["docs"][0]["result"]["tds"] == 2000.0
     assert tds.calls[-1]["tds_amount"] == 2000.0 and tds.calls[-1]["ref"] == "T-1"
+
+
+# ----------------------------------------------------------------------------- names that are not in Tally: ask once per name
+
+def names(client, headers, bid, **body):
+    return client.put(f"/api/imports/{bid}/names", json=body, headers=headers)
+
+
+def test_a_new_supplier_is_asked_once_and_then_created_for_all_its_bills(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 1), "Ravi Steels", "RS-1", "Steel", 1000), bill(date(2026, 12, 2), "Ravi Steels", "RS-2", "Steel", 2000),
+            bill(date(2026, 12, 3), "Blue Star", "B-1", "Rent", 10)]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    d = docs_by_ref(rep)
+    assert (d["RS-1"]["label"], d["RS-2"]["label"], d["B-1"]["label"]) == ("new", "new", "ready")
+    (nn,) = rep["new_names"]
+    assert (nn["kind"], nn["name"], nn["docs"], nn["similar"]) == ("party", "Ravi Steels", 2, ["Ravi Steel Traders"])
+    r = names(client, superadmin_headers, rep["id"], name="Ravi Steels", action="create", group="Made Up Group")
+    assert r.status_code == 422 and "Sundry Creditors" in r.json()["detail"]                   # only groups that exist in Tally
+    out = names(client, superadmin_headers, rep["id"], name="Ravi Steels", action="create").json()
+    d = docs_by_ref(out)
+    assert d["RS-1"]["label"] == d["RS-2"]["label"] == "ready" and out["counts"]["to_post"] == 3
+    assert any("will be created in Tally (group Sundry Creditors)" in m["text"] for m in d["RS-1"]["messages"])
+    client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers)
+    calls = {c["ref"]: c for c in tally["bill_calls"]}
+    assert calls["RS-1"]["vendor"] == "Ravi Steels" and calls["RS-1"]["vendor_group"] == "Sundry Creditors" and "vendor_group" not in calls["B-1"]
+    assert "Ravi Steels" in get_audit_logs(company=CO, action="IMPORT_NEW_NAME", limit=5)[0]["diff_summary"]
+
+
+def test_a_look_alike_name_needs_a_second_confirmation(client, superadmin_headers, tally):
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Sharma Stationer", "S-1", "Paper", 100)]).json()
+    assert rep["new_names"][0]["lookalike"] == "Sharma Stationers"
+    out = names(client, superadmin_headers, rep["id"], name="Sharma Stationer", action="create").json()
+    doc = out["docs"][0]
+    assert doc["label"] == "new" and "looks like 'Sharma Stationers'" in doc["messages"][-1]["text"]
+    out = names(client, superadmin_headers, rep["id"], name="Sharma Stationer", action="create", confirm_similar=True).json()
+    assert out["docs"][0]["label"] == "ready"
+    out = names(client, superadmin_headers, rep["id"], name="Sharma Stationer", action="undo").json()
+    assert out["docs"][0]["label"] == "new"                                                    # the choice can be taken back
+
+
+def test_use_an_existing_name_for_every_bill_and_remember_it(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 1), "Sharma Stationer", "S-1", "Paper", 100), bill(date(2026, 12, 2), "Sharma Stationer", "S-2", "Ink", 50)]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    assert names(client, superadmin_headers, rep["id"], name="Sharma Stationer", action="use", use="Nobody").status_code == 422
+    out = names(client, superadmin_headers, rep["id"], name="Sharma Stationer", action="use", use="sharma stationers").json()
+    assert {x["data"]["party"] for x in out["docs"]} == {"Sharma Stationers"} and out["new_names"] == []
+    assert {x["label"] for x in out["docs"]} == {"ready"}
+    again = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 3), "Sharma Stationer", "S-3", "Paper", 1)]).json()
+    assert again["docs"][0]["label"] == "ready"                                                 # remembered for the next file
+
+
+def test_a_new_supplier_without_pan_gets_the_no_pan_rate_and_the_pan_fixes_it(client, superadmin_headers, tds, tally):  # noqa: F811
+    rows = [bill(date(2026, 12, 1), "New Builder", "NB-1", "Repairs", 100000, tds="Deduct", section="393(1) Sl. 6(i)(b)")]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    out = names(client, superadmin_headers, rep["id"], name="New Builder", action="create").json()
+    doc = out["docs"][0]
+    assert doc["label"] == "check" and any("No PAN" in m["text"] for m in doc["messages"]) and doc["result"]["preview"]["tds"] == 20000.0
+    assert names(client, superadmin_headers, rep["id"], name="New Builder", action="create", pan="BAD").status_code == 422
+    out = names(client, superadmin_headers, rep["id"], name="New Builder", action="create", pan="aaacn1234c").json()
+    doc = out["docs"][0]
+    assert doc["label"] == "ready" and doc["result"]["preview"]["tds"] == 2000.0                 # 2% with a PAN instead of 20%
+    assert out["new_names"][0]["pan"] == "AAACN1234C"
+
+
+def test_new_customers_and_sales_ledgers_are_asked_once_per_name(client, superadmin_headers, tally):
+    rows = [inv(date(2026, 12, 1), "Delhi Tech", None, "Software Sales", 100), inv(date(2026, 12, 2), "Delhi Tech", None, "Sales", 200)]
+    rep = upload(client, superadmin_headers, "invoice", rows).json()
+    assert [(n["kind"], n["name"], n["docs"]) for n in rep["new_names"]] == [("party", "Delhi Tech", 2), ("ledger", "Software Sales", 1)]
+    names(client, superadmin_headers, rep["id"], name="Delhi Tech", action="create")
+    out = names(client, superadmin_headers, rep["id"], kind="ledger", name="Software Sales", action="create").json()
+    assert {x["label"] for x in out["docs"]} == {"ready"}
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    assert out["counts"]["posted"] == 2 and tally["posted_invoices"][0].customer_group == "Sundry Debtors"
+    out = client.request("DELETE", f"/api/imports/{rep['id']}", json={"reason": "test"}, headers=superadmin_headers).json()
+    assert set(out["undo"]["names_left"]) == {"Delhi Tech", "Software Sales"} and "stay in Tally" in out["undo"]["note"]
+
+
+# ----------------------------------------------------------------------------- fixing a failed row; Tally in Educational mode
+
+def test_a_fixed_failed_row_is_posted_by_the_normal_post_and_the_old_error_goes(client, superadmin_headers, tally):
+    tally["fail"].add("B-1")
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 10)]).json()
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    doc = out["docs"][0]
+    assert doc["status"] == "failed" and out["counts"]["to_post"] == 0 and out["counts"]["to_retry"] == 1
+    tally["fail"].clear()
+    out = client.patch(f"/api/imports/{rep['id']}/docs/{doc['id']}", json={"data": {"date": "2026-12-02"}}, headers=superadmin_headers).json()
+    doc = out["docs"][0]
+    assert doc["status"] == "waiting" and "message" not in doc["result"] and out["counts"]["to_post"] == 1   # fixed: ready again
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()   # the normal Post, no "try again"
+    assert out["docs"][0]["status"] == "posted" and tally["bill_calls"][-1]["date"] == "2026-12-02"
+
+
+def test_pressing_post_with_nothing_to_post_writes_no_audit_entry(client, superadmin_headers, tally):
+    rep = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 1), "Blue Star", "B-1", "Rent", 10)]).json()
+    client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers)
+    mine = lambda: [x for x in get_audit_logs(company=CO, action="IMPORT_POSTED", limit=50) if rep["id"] in x["diff_summary"]]  # noqa: E731
+    assert len(mine()) == 1
+    for _ in range(3):
+        client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers)
+    assert len(mine()) == 1
+
+
+def test_tally_in_educational_mode_is_found_once_and_remembered(client, superadmin_headers, tally, TestingSessionLocal, monkeypatch):
+    def edu_create(**kw):
+        tally.setdefault("tried", []).append(kw["ref"])
+        if kw["date"][8:10] not in ("01", "02", "31"):
+            return False, ("Bill date was rejected by Tally Prime. If running Tally in Educational Mode (TallyPrime EDU), vouchers are "
+                           "restricted to the 1st, 2nd, or 31st of the month.")
+        return True, "posted"
+    from backend.app.routers import bills as br
+    monkeypatch.setattr(br, "create_bill_transaction", edu_create)
+    rows = [bill(date(2026, 12, 14), "Blue Star", "E-1", "Rent", 10), bill(date(2026, 12, 15), "Blue Star", "E-2", "Rent", 10),
+            bill(date(2026, 12, 31), "Blue Star", "E-3", "Rent", 10)]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    d = docs_by_ref(out)
+    assert out["tally_edu"] is True and tally["tried"] == ["E-1", "E-3"]                     # E-2 not sent: it would be refused too
+    assert "Educational mode" in d["E-1"]["result"]["message"] and "Not sent to Tally" in d["E-2"]["result"]["message"]
+    assert d["E-3"]["status"] == "posted"
+    again = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 20), "Blue Star", "E-4", "Rent", 10)]).json()
+    assert again["docs"][0]["label"] == "check" and "Educational mode last time" in again["docs"][0]["messages"][0]["text"]
+    monkeypatch.setattr(br, "create_bill_transaction", lambda **kw: (True, "posted"))      # a licensed Tally now
+    out = client.post(f"/api/imports/{again['id']}/post", headers=superadmin_headers).json()
+    assert out["docs"][0]["status"] == "posted" and out["tally_edu"] is False               # the mark is cleared by itself
+    with TestingSessionLocal() as db:
+        db.query(AppSetting).filter(AppSetting.key.like("tally_edu|%")).delete(synchronize_session=False)
+        db.commit()

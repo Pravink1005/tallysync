@@ -22,7 +22,9 @@ def post(**kw):
 
 def test_the_two_halves_always_add_up_to_the_gst():
     assert bill_gst.lines(6000, "intra") == [("CGST", 3000.0), ("SGST", 3000.0)]
-    assert bill_gst.lines(571.43, "intra") == [("CGST", 285.71), ("SGST", 285.72)]
+    assert bill_gst.lines(571.43, "intra") == [("CGST", 285.72), ("SGST", 285.71)]          # the odd paisa goes to CGST (as on the screens)
+    assert bill_gst.lines(5714.29, "intra") == [("CGST", 2857.15), ("SGST", 2857.14)]
+    assert bill_gst.lines(0.05, "intra") == [("CGST", 0.03), ("SGST", 0.02)]
     assert bill_gst.lines(6000, "inter") == [("IGST", 6000.0)]
     assert bill_gst.lines(0, "intra") == []
 

@@ -242,6 +242,47 @@ class GstPayBody(BaseModel):
     challan_no: str = Field("", max_length=60)
 
 
+class GstFixBody(BaseModel):
+    company: str
+    supplier: str
+    ref: str
+    gst_kind: str = "intra"
+    gst: float = 0
+    date: Optional[str] = None
+
+
+class GstFixUndo(BaseModel):
+    company: str
+    supplier: str
+    ref: str
+    reason: str = ""
+
+
+@router.get("/gst-correction")
+def gst_correction_preview(company: str = Query(...), supplier: str = Query(...), ref: str = Query(...),
+                           current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """A bill with its GST inside the item amount: what the correction Journal would be (read fresh from Tally; nothing posted)."""
+    from backend.app.services import gst_correction
+    verify_company_scope(company, current_user)
+    return gst_correction.preview(db, company, supplier, ref)
+
+
+@router.post("/gst-correction")
+def gst_correction_post(body: GstFixBody, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Move the GST of that bill to the Input GST ledgers with one Journal (the bill and its payment are not changed)."""
+    from backend.app.services import gst_correction
+    verify_company_scope(body.company, current_user)
+    return gst_correction.post(db, current_user, body.company, body.supplier, body.ref, body.gst_kind, body.gst, body.date)
+
+
+@router.delete("/gst-correction")
+def gst_correction_undo(body: GstFixUndo, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
+    """Delete a GST correction made from TallyFlow (by its MasterID)."""
+    from backend.app.services import gst_correction
+    verify_company_scope(body.company, current_user)
+    return gst_correction.undo(db, current_user, body.company, body.supplier, body.ref, body.reason)
+
+
 @router.post("/gst-pay")
 def gst_pay(body: GstPayBody, current_user: User = Depends(require_permission("reports")), db: Session = Depends(get_db)):
     """Pay a month's GST: a set-off Journal (Dr Output, Cr Input) and a Payment for the cash part (Dr Output, Cr bank) in Tally."""

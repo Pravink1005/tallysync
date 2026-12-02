@@ -3,7 +3,16 @@
 The bill amount already includes the GST. With GST lines the voucher reads:
     Dr item (amount before GST), Dr Input CGST + Input SGST (or Input IGST), Cr supplier (less TDS), Cr TDS Payable.
 """
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Tuple
+
+
+def split_paise(gst: float) -> Tuple[float, float]:
+    """CGST and SGST of a GST amount, worked out in whole paise: an odd paisa goes to CGST (571.43 -> 285.72 + 285.71).
+    The screens use the same rule (frontend utils/gst.ts splitGst), so a preview always shows what Tally gets."""
+    p = int((Decimal(str(gst or 0)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    c = (p + 1) // 2
+    return c / 100, (p - c) / 100
 
 
 def lines(gst: float, kind: Optional[str]) -> List[Tuple[str, float]]:
@@ -13,8 +22,8 @@ def lines(gst: float, kind: Optional[str]) -> List[Tuple[str, float]]:
         return []
     if kind == "inter":
         return [("IGST", gst)]
-    half = round(gst / 2, 2)
-    return [("CGST", half), ("SGST", round(gst - half, 2))]
+    c, s = split_paise(gst)
+    return [("CGST", c), ("SGST", s)]
 
 
 def kind_of(choice: Any, explicit: Optional[str] = None) -> Optional[str]:

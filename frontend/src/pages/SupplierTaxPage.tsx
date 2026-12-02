@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import api from '../services/api';
 import type { SupplierTaxResponse, SupplierTaxRow, TdsSectionsResponse } from '../types';
 import { checkPan, normalizePan } from '../utils/pan';
+import { Pager, pageOf } from '../components/Common/Pager';
 
 const input =
   'w-full bg-background border border-border text-text text-xs rounded px-2.5 py-1.5 focus:outline-none focus:border-primary';
@@ -55,6 +56,8 @@ export const SupplierTaxPage: React.FC = () => {
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const [editing, setEditing] = useState<SupplierTaxRow | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const allowed = hasPermission('all_suppliers');
@@ -74,6 +77,7 @@ export const SupplierTaxPage: React.FC = () => {
       return !needle || `${r.supplier} ${r.pan}`.toLowerCase().includes(needle);
     });
   }, [data, q, filter]);
+  const view = pageOf(rows, page, size);   // one page of suppliers at a time
 
   const live = useMemo(() => (draft ? checkPan(draft.pan) : null), [draft]);
 
@@ -155,10 +159,10 @@ export const SupplierTaxPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-2 top-2 text-text-muted" />
-          <input aria-label="Search suppliers" className={`${input} pl-7 w-64`} placeholder="Search supplier or PAN..." value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Search suppliers" className={`${input} pl-7 w-64`} placeholder="Search supplier or PAN..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
         {([['all', 'All'], ['missing', `Missing or invalid PAN${data ? ` (${data.missing_pan})` : ''}`], ['ok', 'PAN OK']] as [Filter, string][]).map(([k, text]) => (
-          <button key={k} type="button" onClick={() => setFilter(k)}
+          <button key={k} type="button" onClick={() => { setFilter(k); setPage(1); }}
             className={`px-3 py-1.5 rounded-md border font-bold ${filter === k ? 'bg-primary/10 text-primary border-primary/30' : 'border-border text-text-muted hover:text-text'}`}>
             {text}
           </button>
@@ -177,9 +181,9 @@ export const SupplierTaxPage: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {view.rows.map((r) => {
               return (
-                <tr key={r.supplier} className="border-t border-border align-top">
+                <tr key={r.supplier} className="border-t border-border align-top" data-testid="supplier-pan-row">
                   <td className="px-3 py-2 font-semibold text-text">
                     {r.supplier}
                     {!r.in_tally && <span className="ml-1.5 text-2xs text-text-muted font-normal">(not in Tally)</span>}
@@ -205,6 +209,7 @@ export const SupplierTaxPage: React.FC = () => {
             )}
           </tbody>
         </table>
+        <Pager total={rows.length} page={view.page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} noun="suppliers" />
       </div>
 
       {editing && draft && live && (

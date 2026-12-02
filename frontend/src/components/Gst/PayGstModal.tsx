@@ -32,7 +32,7 @@ export const PayGstModal: React.FC<{ company: string; month: string; onClose: ()
     queryFn: async () => (await api.get('/reports/gst-pay', { params: { company, month, ...opening } })).data, retry: false,
   });
   const masters = useQuery<MastersData>({ queryKey: ['masters', company], queryFn: async () => (await api.get(`/masters?company=${encodeURIComponent(company)}`)).data, staleTime: 15000 });
-  const banks = masters.data?.banks || [];
+  const banks = masters.data?.bank_ledgers ?? masters.data?.banks ?? [];   // only banks that exist in Tally
   const [bank, setBank] = useState('');
   const [paidOn, setPaidOn] = useState(today());
   const [challan, setChallan] = useState('');

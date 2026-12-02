@@ -305,6 +305,7 @@ def create_bill_transaction(
     tds_gross_up: bool = False,
     gst_lines: Optional[list] = None,
     item_lines: Optional[list] = None,
+    vendor_group: Optional[str] = None,
 ) -> Tuple[bool, str]:
     def _call():
         open_comps = fetch_open_companies()
@@ -323,7 +324,7 @@ def create_bill_transaction(
             company=target_company,
             date_str=date,
             vendor_name=vendor,
-            vendor_group="Sundry Creditors",
+            vendor_group=vendor_group or "Sundry Creditors",
             item_name=item,
             item_group=item_group or "Fixed Assets",
             amount=amount,

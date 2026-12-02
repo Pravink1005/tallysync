@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Download, Edit2, FileSpreadsheet, RotateCcw, Upload, X } from 'lucide-react';
@@ -28,7 +28,13 @@ export interface ImportDocRow {
 }
 export interface ImportBatch {
   id: string; company: string; kind: Kind; file_name: string; status: 'checked' | 'posting' | 'done' | 'undone'; docs: ImportDocRow[];
-  counts: Record<string, number>; totals: { to_post: Record<string, number>; all: Record<string, number> }; undo?: { deleted: number; kept: string[] };
+  counts: Record<string, number>; totals: { to_post: Record<string, number>; all: Record<string, number> };
+  undo?: { deleted: number; kept: string[]; names_left?: string[]; note?: string };
+  new_names?: NewName[]; party_groups?: string[]; tally_edu?: boolean;
+}
+export interface NewName {
+  key: string; kind: 'party' | 'ledger'; name: string; similar: string[]; lookalike: string; docs: number;
+  create?: boolean; group?: string; pan?: string | null; confirm_similar?: boolean;
 }
 
 const WORD = { bill: 'bill', invoice: 'invoice' } as const;
@@ -39,6 +45,13 @@ const LABEL: Record<Label, { text: string; cls: string }> = {
   problem: { text: 'Problem', cls: 'bg-error/10 text-error border-error/40' },
 };
 const STATUS: Record<string, string> = { posted: 'Posted', pending: 'In Pending', failed: 'Not posted', undone: 'Undone', skipped: 'Skipped' };
+/** The import left open on each tab is remembered for this browser session (page refresh, other pages and back). */
+const openKey = (company: string, kind: Kind) => `tf_import_open|${company}|${kind}`;
+const remember = (company: string, kind: Kind, id: string | null) => {
+  try { if (id) sessionStorage.setItem(openKey(company, kind), id); else sessionStorage.removeItem(openKey(company, kind)); } catch { /* private mode: not remembered */ }
+};
+const remembered = (company: string, kind: Kind) => { try { return sessionStorage.getItem(openKey(company, kind)); } catch { return null; } };
+
 const dmy = (s?: string | null) => (s && s.length === 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '');
 
 /** Import bills or invoices from TallyFlow's Excel template: check, fix, post in date order, result, undo. */
@@ -50,8 +63,14 @@ export const ImportPage: React.FC = () => {
   const [sp, setSp] = useSearchParams();
   const canBill = hasPermission('add_bill'), canInvoice = hasPermission('add_invoice');
   const kind: Kind = sp.get('kind') === 'invoice' && canInvoice ? 'invoice' : canBill ? 'bill' : 'invoice';
-  const [batch, setBatch] = useState<ImportBatch | null>(null);
-  const [file, setFile] = useState<File | null>(null);
+  // Each tab keeps its own open import and chosen file: switching Bills <-> Invoices loses nothing
+  const [batches, setBatches] = useState<Record<Kind, ImportBatch | null>>({ bill: null, invoice: null });
+  const [files, setFiles] = useState<Record<Kind, File | null>>({ bill: null, invoice: null });
+  const batch = batches[kind];
+  const file = files[kind];
+  const setBatchOf = (b: ImportBatch) => { setBatches((x) => ({ ...x, [b.kind]: b })); remember(b.company, b.kind, b.id); };
+  const closeBatch = () => { setBatches((x) => ({ ...x, [kind]: null })); setFiles((x) => ({ ...x, [kind]: null })); remember(company, kind, null); };
+  const setFile = (f: File | null) => setFiles((x) => ({ ...x, [kind]: f }));
   const [busy, setBusy] = useState<'' | 'check' | 'post' | 'undo' | 'template'>('');
   const [filter, setFilter] = useState<'all' | Label | 'done'>('all');
   const [editing, setEditing] = useState<ImportDocRow | null>(null);
@@ -66,7 +85,16 @@ export const ImportPage: React.FC = () => {
     enabled: !!company,
   });
 
-  const pickKind = (k: Kind) => { setBatch(null); setFile(null); setProblem(''); setSp(k === 'bill' ? {} : { kind: k }); };
+  const pickKind = (k: Kind) => { setProblem(''); setFilter('all'); setSp(k === 'bill' ? {} : { kind: k }); };
+  // reopen the import that was open on this tab (after a refresh or coming back to the page)
+  useEffect(() => {
+    if (!company || batches[kind]) return;
+    const id = remembered(company, kind);
+    if (!id) return;
+    api.get<ImportBatch>(`/imports/${id}`)
+      .then((r) => { if (r.data.company === company && r.data.kind === kind) setBatches((x) => (x[kind] ? x : { ...x, [kind]: r.data })); })
+      .catch(() => remember(company, kind, null));
+  }, [company, kind, batches]);
   const template = async () => {
     setBusy('template');
     try { await downloadFile('/imports/template', { kind, company: company || undefined }, `TallyFlow_${kind === 'bill' ? 'Bill' : 'Invoice'}_Import_Template.xlsx`); }
@@ -80,15 +108,20 @@ export const ImportPage: React.FC = () => {
       const form = new FormData();
       form.append('kind', kind); form.append('company', company); form.append('file', file);
       const res = await api.post<ImportBatch>('/imports', form, { timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } });
-      setBatch(res.data); setFilter('all');
+      setBatchOf(res.data); setFilter('all');
       qc.invalidateQueries({ queryKey: ['imports'] });
     } catch (e) { setProblem(apiError(e, 'The file could not be checked.')); }
     finally { setBusy(''); }
   };
-  const open = async (id: string) => { setProblem(''); setBatch((await api.get<ImportBatch>(`/imports/${id}`)).data); };
+  const open = async (id: string) => { setProblem(''); setBatchOf((await api.get<ImportBatch>(`/imports/${id}`)).data); };
+  const decide = async (body: Record<string, unknown>) => {
+    if (!batch) return;
+    try { setBatchOf((await api.put<ImportBatch>(`/imports/${batch.id}/names`, body)).data); }
+    catch (e) { error('Not saved', apiError(e, 'Try again.')); }
+  };
   const change = async (doc: ImportDocRow, body: Record<string, unknown>) => {
     if (!batch) return;
-    try { setBatch((await api.patch<ImportBatch>(`/imports/${batch.id}/docs/${doc.id}`, body)).data); setEditing(null); }
+    try { setBatchOf((await api.patch<ImportBatch>(`/imports/${batch.id}/docs/${doc.id}`, body)).data); setEditing(null); }
     catch (e) { error('Not saved', apiError(e, 'Try again.')); }
   };
   const post = async (retry = false) => {
@@ -100,9 +133,12 @@ export const ImportPage: React.FC = () => {
       do {
         b = (await api.post<ImportBatch>(`/imports/${b.id}/post`, null, { params: { limit: 3, retry_failed: retry && first }, timeout: 600000 })).data;
         first = false;
-        setBatch(b);
+        setBatchOf(b);
       } while (b.status === 'posting' && !stop.current);
-      if (b.status === 'done') success('Import finished', `${b.counts.posted} ${word}(s) posted to Tally${b.counts.pending ? `, ${b.counts.pending} saved in Pending` : ''}${b.counts.failed ? `, ${b.counts.failed} not posted` : ''}.`);
+      if (b.status === 'done') {
+        const msg = `${b.counts.posted} ${WORD[b.kind]}(s) posted to Tally${b.counts.pending ? `, ${b.counts.pending} saved in Pending` : ''}${b.counts.failed ? `, ${b.counts.failed} not posted` : ''}.`;
+        if (b.counts.failed) error('Import finished: some not posted', msg); else success('Import finished', msg);
+      }
     } catch (e) { error('Posting stopped', `${apiError(e, 'Tally did not answer.')} Click Continue to post the rest; nothing is posted twice.`); }
     finally {
       setBusy('');
@@ -116,8 +152,8 @@ export const ImportPage: React.FC = () => {
     setBusy('undo');
     try {
       const b = (await api.delete<ImportBatch>(`/imports/${batch.id}`, { data: { reason } })).data;
-      setBatch(b); setAskUndo(false);
-      success('Import undone', `${b.undo?.deleted ?? 0} deleted from Tally.${b.undo?.kept.length ? ` ${b.undo.kept.length} could not be deleted (see the list).` : ''}`);
+      setBatchOf(b); setAskUndo(false);
+      success('Import undone', `${b.undo?.deleted ?? 0} deleted from Tally.${b.undo?.kept.length ? ` ${b.undo.kept.length} could not be deleted (see the list).` : ''}${b.undo?.note ? ` ${b.undo.note}` : ''}`);
       qc.invalidateQueries({ queryKey: ['imports'] });
       qc.invalidateQueries({ queryKey: ['unpaid_bills'] });
     } catch (e) { error('Undo failed', apiError(e, 'Try again.')); }
@@ -129,6 +165,7 @@ export const ImportPage: React.FC = () => {
   const c = batch?.counts || {};
   const done = (c.posted || 0) + (c.pending || 0) + (c.failed || 0);
   const toPost = c.to_post || 0;
+  const toRetry = c.to_retry || 0;
   const progressOf = (c.posted || 0) + (c.pending || 0) + (c.failed || 0) + toPost;
   const posted = (c.posted || 0) + (c.pending || 0);
   const canUndo = !!batch && batch.status !== 'undone' && posted > 0;
@@ -146,7 +183,7 @@ export const ImportPage: React.FC = () => {
 
       <PageHeader compact icon={FileSpreadsheet} title="Import from Excel"
         subtitle={`Many ${word}s at once from TallyFlow's template. Every ${word} is checked before anything goes to Tally.`}
-        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setBatch(null); }}
+        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setBatches({ bill: null, invoice: null }); setFiles({ bill: null, invoice: null }); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
@@ -170,8 +207,9 @@ export const ImportPage: React.FC = () => {
                   className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border font-semibold hover:bg-surface-raised disabled:opacity-50">
                   <Download className="w-4 h-4" /> {busy === 'template' ? 'Making...' : `${word === 'bill' ? 'Bill' : 'Invoice'} template`}</button></li>
               <li><b>2. Choose the filled file.</b> Nothing goes to Tally yet.
-                <input type="file" accept=".xlsx" aria-label="Excel file" onChange={(e) => setFile(e.target.files?.[0] || null)}
+                <input key={kind} type="file" accept=".xlsx" aria-label="Excel file" onChange={(e) => setFile(e.target.files?.[0] || null)}
                   className="mt-2 block w-full text-sm file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-border file:bg-surface-raised file:font-semibold" /></li>
+              {file && <li className="text-xs text-text-muted" data-testid="chosen-file">Chosen: <b className="text-text">{file.name}</b></li>}
               <li><b>3. Check it.</b> Every {word} is shown as Ready, Check, New or Problem.</li>
             </ol>
             <button type="button" onClick={check} disabled={!file || !company || busy === 'check'}
@@ -199,9 +237,14 @@ export const ImportPage: React.FC = () => {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="text-text-muted"><b className="text-text">{batch.file_name}</b> · {batch.company} · {c.total} {word}s from {c.lines} rows</div>
-            <button type="button" onClick={() => { setBatch(null); setFile(null); }} className="inline-flex items-center gap-1 text-xs font-bold text-text-muted hover:text-text">
+            <button type="button" onClick={closeBatch} className="inline-flex items-center gap-1 text-xs font-bold text-text-muted hover:text-text">
               <X className="w-3.5 h-3.5" /> Close</button>
           </div>
+          {batch.tally_edu && batch.status !== 'undone' && (
+            <div className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm" role="alert" data-testid="tally-edu">
+              <AlertTriangle className="w-4 h-4 text-warn mt-0.5 shrink-0" />
+              <span><b>Tally is in Educational mode.</b> It accepts only the 1st, 2nd and 31st of a month as a date, so {word}s dated on other days are not posted.
+                Use a licensed Tally Prime, or change those dates with Edit. With a licensed Tally, click "Try the failed ones again".</span></div>)}
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             <StatCard label="Ready" value={c.ready || 0} tone="success" sub="Will be posted" />
             <StatCard label="Check" value={c.check || 0} tone="warn" sub="Will be posted; look first" />
@@ -215,6 +258,7 @@ export const ImportPage: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-text" data-testid="to-post">
                     {toPost > 0 ? `${toPost} ${word}(s) to post: ${formatINR(batch.totals.to_post.total)}` + (kind === 'bill' && batch.totals.to_post.tds ? ` (TDS ${formatINR(batch.totals.to_post.tds)})` : '')
+                      : toRetry > 0 ? `${toRetry} ${word}(s) not posted${posted ? ` (${posted} posted)` : ''}: fix them with Edit (a fixed one is posted with the next Post), or try them again.`
                       : posted > 0 ? `${posted} ${word}(s) posted.` : `Nothing ready to post. Fix the problems with Edit.`}</div>
                   {(busy === 'post' || done > 0) && progressOf > 0 && (
                     <div className="mt-2 h-2 rounded-full bg-surface-raised overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={progressOf} aria-valuenow={done}>
@@ -225,8 +269,8 @@ export const ImportPage: React.FC = () => {
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-white font-bold disabled:opacity-50">
                     {busy === 'post' ? `Posting ${done} of ${progressOf}...` : batch.status === 'posting' ? `Continue: post ${toPost} more` : `Post ${toPost} to Tally`}</button>)}
                 {busy === 'post' && <button type="button" onClick={() => { stop.current = true; }} className="px-3 py-2 rounded-lg border border-border font-semibold">Pause</button>}
-                {!busy && (c.failed || 0) > 0 && toPost === (c.failed || 0) && (
-                  <button type="button" onClick={() => post(true)} className="px-4 py-2.5 rounded-lg border border-border font-semibold hover:bg-surface-raised">Try the failed ones again</button>)}
+                {!busy && toRetry > 0 && (
+                  <button type="button" onClick={() => post(true)} className="px-4 py-2.5 rounded-lg border border-border font-semibold hover:bg-surface-raised">Try the {toRetry} not posted again</button>)}
               </>)}
             {posted > 0 && (
               <button type="button" onClick={() => downloadFile(`/imports/${batch.id}/result`, {}, 'Import_result.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')))}
@@ -238,6 +282,9 @@ export const ImportPage: React.FC = () => {
           {batch.undo && batch.undo.kept.length > 0 && (
             <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm" role="status">
               <b>Not deleted:</b><ul className="mt-1 list-disc pl-5">{batch.undo.kept.map((k) => <li key={k}>{k}</li>)}</ul></div>)}
+
+          {(batch.new_names || []).length > 0 && batch.status !== 'undone' && (
+            <NewNamesPanel kind={kind} names={batch.new_names || []} groups={batch.party_groups || []} onDecide={decide} />)}
 
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
             {([['all', 'All'], ['ready', 'Ready'], ['check', 'Check'], ['new', 'New'], ['problem', 'Problem'], ['done', 'Posted / not posted']] as [typeof filter, string][]).map(([k, t]) => (
@@ -271,16 +318,13 @@ export const ImportPage: React.FC = () => {
                         {p?.gst ? <div className="text-2xs text-text-muted">GST {formatINR(p.gst)}</div> : null}
                         {p?.tds_text ? <div className="text-2xs text-text-muted">{p.tds_text}</div> : null}</td>
                       <td className="px-3 py-2 min-w-[260px]">
-                        {open_ ? <span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${LABEL[d.label].cls}`}>{LABEL[d.label].text}</span>
+                        {d.status === 'waiting' ? <span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${LABEL[d.label].cls}`}>{LABEL[d.label].text}</span>
                           : <span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${d.status === 'posted' || d.status === 'pending' ? LABEL.ready.cls : d.status === 'failed' ? LABEL.problem.cls : 'border-border text-text-muted'}`}>
                             {STATUS[d.status] || d.status}{d.result.voucher_no ? ` · Vch ${d.result.voucher_no}` : ''}</span>}
                         {d.status === 'failed' && d.result.message && <div className="text-xs text-error mt-1">{d.result.message}</div>}
                         {d.result.undo_error && <div className="text-xs text-warn mt-1">Not undone: {d.result.undo_error}</div>}
                         {open_ && d.messages.filter((m) => m.level !== 'info' || d.label !== 'ready').map((m, i) => (
                           <div key={i} className={`text-xs mt-1 ${m.level === 'problem' ? 'text-error' : m.level === 'check' ? 'text-warn' : m.level === 'new' ? 'text-info' : 'text-text-muted'}`}>• {m.text}</div>))}
-                        {open_ && d.label === 'new' || (open_ && d.accept_new) ? (
-                          <label className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-text">
-                            <input type="checkbox" checked={d.accept_new} onChange={(e) => change(d, { accept_new: e.target.checked })} /> Create the new names in Tally</label>) : null}
                       </td>
                       <td className="px-3 py-2 text-right">{open_ && (
                         <button type="button" onClick={() => setEditing(d)} aria-label={`Edit ${d.data.ref || 'row ' + d.rows[0]}`}
@@ -372,6 +416,68 @@ export const EditDocModal: React.FC<{ kind: Kind; company: string; doc: ImportDo
           <button type="submit" className="px-4 py-2 text-sm font-bold rounded-lg bg-primary hover:bg-primary-hover text-white">Save and check again</button>
         </div>
       </form>
+    </div>
+  );
+};
+
+/** Names in the file that are not in Tally: one decision per name (use an existing name, or create it) for every bill / invoice that has it. */
+export const NewNamesPanel: React.FC<{ kind: Kind; names: NewName[]; groups: string[]; onDecide: (b: Record<string, unknown>) => void }> = ({ kind, names, groups, onDecide }) => {
+  const open = names.filter((n) => !n.create || (n.lookalike && !n.confirm_similar)).length;
+  return (
+    <section className="rounded-xl border border-info/40 bg-info/5 p-4 text-sm space-y-3" aria-label="New names">
+      <div>
+        <h3 className="font-bold text-text">New names: not in Tally ({names.length}{open ? `, ${open} to decide` : ''})</h3>
+        <p className="text-xs text-text-muted">Decide once for each name; it applies to every {WORD[kind]} that uses it. A spelling mistake would make a second {kind === 'bill' ? 'supplier' : 'customer'}, so pick the existing name when it is the same.</p>
+      </div>
+      {names.map((n) => <NewNameRow key={n.key} kind={kind} n={n} groups={groups} onDecide={onDecide} />)}
+    </section>
+  );
+};
+
+const NewNameRow: React.FC<{ kind: Kind; n: NewName; groups: string[]; onDecide: (b: Record<string, unknown>) => void }> = ({ kind, n, groups, onDecide }) => {
+  const [group, setGroup] = useState(n.group || groups[0] || '');
+  const [pan, setPan] = useState(n.pan || '');
+  const [same, setSame] = useState(!!n.confirm_similar);
+  const what = n.kind === 'ledger' ? 'Sales ledger' : kind === 'bill' ? 'Supplier' : 'Customer';
+  const done = !!n.create && (!n.lookalike || !!n.confirm_similar);
+  const base = { kind: n.kind, name: n.name };
+  return (
+    <div className="rounded-lg border border-border bg-surface p-3" data-testid="new-name">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><span className="text-2xs font-bold uppercase text-text-muted">{what}</span>{' '}
+          <b className="text-text">{n.name}</b> <span className="text-xs text-text-muted">· in {n.docs} {WORD[kind]}{n.docs === 1 ? '' : 's'}</span></div>
+        {done ? (
+          <span className="flex items-center gap-2 text-xs"><span className="font-bold text-success">Will be created in Tally{n.kind === 'party' && n.group ? ` · ${n.group}` : ''}{n.pan ? ` · PAN ${n.pan}` : ''}</span>
+            <button type="button" onClick={() => onDecide({ ...base, action: 'undo' })} className="underline text-text-muted">Change</button></span>
+        ) : <span className="text-xs font-bold text-info">To decide</span>}
+      </div>
+      {!done && (
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          <div>
+            <div className="text-xs font-semibold text-text-muted mb-1">Same as a name in Tally?</div>
+            {n.similar.length === 0 ? <div className="text-xs text-text-muted">No similar name in Tally.</div> : (
+              <div className="flex flex-wrap gap-1.5">{n.similar.map((s) => (
+                <button key={s} type="button" onClick={() => onDecide({ ...base, action: 'use', use: s })}
+                  className="px-2.5 py-1 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10">Use “{s}”</button>))}</div>)}
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-text-muted">Or create it in Tally</div>
+            {n.kind === 'party' && (
+              <div className="flex flex-wrap gap-2">
+                <select aria-label={`Group for ${n.name}`} value={group} onChange={(e) => setGroup(e.target.value)} className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs">
+                  {groups.map((g) => <option key={g} value={g}>{g}</option>)}</select>
+                {kind === 'bill' && <input aria-label={`PAN of ${n.name}`} value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase())}
+                  placeholder="PAN (for TDS)" className="w-32 bg-background border border-border rounded-lg px-2 py-1.5 text-xs font-mono" />}
+              </div>)}
+            {n.lookalike && (
+              <label className="flex items-start gap-1.5 text-xs text-warn font-semibold">
+                <input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} className="mt-0.5" />
+                It looks like “{n.lookalike}” (already in Tally). Yes, this is a different {what.toLowerCase()}.</label>)}
+            <button type="button" disabled={!!n.lookalike && !same}
+              onClick={() => onDecide({ ...base, action: 'create', ...(n.kind === 'party' ? { group } : {}), ...(pan.trim() ? { pan: pan.trim() } : {}), confirm_similar: same })}
+              className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold disabled:opacity-50">Create “{n.name}” in Tally</button>
+          </div>
+        </div>)}
     </div>
   );
 };

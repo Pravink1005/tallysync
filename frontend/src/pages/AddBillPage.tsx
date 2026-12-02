@@ -34,6 +34,7 @@ import { checkPan, normalizePan } from '../utils/pan';
 import { useTdsSettings } from '../components/Tds/useTds';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { splitGst } from '../utils/gst';
 import { BillLines, type BillLineDraft, emptyLine, lineTotals, linesProblem, toPayload } from '../components/Bills/BillLines';
 
 interface SimpleAutocompleteProps {
@@ -528,7 +529,7 @@ export const AddBillPage: React.FC = () => {
   const supplierAmt = parsedAmount - tdsAmt;
   // GST shown as CGST + SGST or IGST; the two halves always add up to the GST
   const gstSplit: [string, number][] = gstAmt <= 0 ? [] : gstKind === 'inter' ? [['IGST', gstAmt]]
-    : [['CGST', Math.round(gstAmt * 100 / 2) / 100], ['SGST', Math.round((gstAmt - Math.round(gstAmt * 100 / 2) / 100) * 100) / 100]];
+    : [['CGST', splitGst(gstAmt)[0]], ['SGST', splitGst(gstAmt)[1]]];
   const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
   return (

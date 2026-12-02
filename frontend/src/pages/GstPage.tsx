@@ -12,6 +12,7 @@ import { ListSearch, Pager, pageOf } from '../components/Common/Pager';
 import { downloadError, downloadFile } from '../utils/download';
 import { formatINR } from '../utils/formatters';
 import { PayGstModal } from '../components/Gst/PayGstModal';
+import { GstFixModal } from '../components/Gst/GstFixModal';
 
 type Heads = { CGST: number; SGST: number; IGST: number };
 interface Month { month: string; output: Heads; input: Heads; output_total: number; input_total: number; net: number }
@@ -20,7 +21,7 @@ interface Vch { date: string; type: string; number: string; ref: string; party: 
 export interface GstReport {
   company: string; date_from: string; date_to: string;
   totals: { output: number; input: number; net: number; vouchers: number; output_heads: Heads; input_heads: Heads };
-  months: Month[]; by_rate: RateRow[]; vouchers: Vch[]; checks: { kind: string; text: string; date?: string; party?: string }[];
+  months: Month[]; by_rate: RateRow[]; vouchers: Vch[]; checks: { kind: string; text: string; date?: string; party?: string; ref?: string; gst?: number }[];
   settlements?: { date: string; type: string; number: string; ref: string; gst: number }[];   // GST payments / set-offs: left out
 }
 
@@ -44,6 +45,7 @@ export const GstPage: React.FC = () => {
   const { error, success } = useToast();
   const qc = useQueryClient();
   const [payMonth, setPayMonth] = useState<string | null>(null);
+  const [fixBill, setFixBill] = useState<{ supplier: string; ref: string } | null>(null);   // GST inside a bill's item amount
   const { companies, company, setCompany } = useCompanies();
   const [preset, setPreset] = useState<'this' | 'last' | 'quarter' | 'year' | 'custom'>('last');
   const [[from, to], setRange] = useState<[string, string]>(() => period('last'));
@@ -84,6 +86,10 @@ export const GstPage: React.FC = () => {
   const th = 'px-4 py-2.5 font-semibold', td = 'px-4 py-2.5';
   return (
     <div className="space-y-5">
+      {fixBill && (
+        <GstFixModal company={company} supplier={fixBill.supplier} billRef={fixBill.ref} onClose={() => setFixBill(null)}
+          onDone={(msg) => { setFixBill(null); success('GST correction', msg); qc.invalidateQueries({ queryKey: ['gst-summary'] }); qc.invalidateQueries({ queryKey: ['gst-correction'] }); }} />
+      )}
       {payMonth && (
         <PayGstModal company={company} month={payMonth} onClose={() => setPayMonth(null)}
           onDone={(msg) => { setPayMonth(null); success('GST', msg); qc.invalidateQueries({ queryKey: ['gst-payments'] }); qc.invalidateQueries({ queryKey: ['gst-summary'] }); qc.invalidateQueries({ queryKey: ['gst-pay'] }); }} />
@@ -130,7 +136,12 @@ export const GstPage: React.FC = () => {
           {d.checks.length > 0 && (
             <section className="rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm" aria-label="To check">
               <div className="flex items-center gap-2 font-bold text-text mb-1.5"><AlertTriangle className="w-4 h-4 text-warn" /> {d.checks.length} thing{d.checks.length === 1 ? '' : 's'} to check</div>
-              <ul className="space-y-1 text-text">{d.checks.map((c, i) => <li key={i}>• {c.text}</li>)}</ul>
+              <ul className="space-y-1.5 text-text">{d.checks.map((c, i) => (
+                <li key={i} className="flex flex-wrap items-start justify-between gap-2"><span className="min-w-0 flex-1">• {c.text}</span>
+                  {c.kind === 'inside' && c.party && c.ref && hasPermission('reports') && (
+                    <button type="button" onClick={() => setFixBill({ supplier: c.party!, ref: c.ref! })}
+                      className="shrink-0 px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">Post GST correction</button>)}
+                </li>))}</ul>
             </section>
           )}
 

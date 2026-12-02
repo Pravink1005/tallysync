@@ -94,6 +94,25 @@ def change(batch_id: str, doc_id: int, body: DocChange, current_user: User = Dep
     return ei.to_dict(db, b)
 
 
+class NameChoice(BaseModel):
+    kind: str = Field("party", pattern="^(party|ledger)$", description="party = supplier / customer; ledger = sales ledger")
+    name: str = Field(..., min_length=1, description="The name as written in the file")
+    action: str = Field(..., pattern="^(create|use|undo)$")
+    use: Optional[str] = Field(None, description="action=use: the existing Tally name to use instead")
+    group: Optional[str] = Field(None, description="action=create: the group in Tally (an existing one)")
+    pan: Optional[str] = Field(None, description="action=create, new supplier: its PAN (saved under Supplier PAN)")
+    confirm_similar: bool = Field(False, description="action=create: yes, it is different from the look-alike name in Tally")
+
+
+@router.put("/{batch_id}/names")
+def name_choice(batch_id: str, body: NameChoice, current_user: User = Depends(get_current_active_user),
+                db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """A name that is not in Tally: create it (once for every bill / invoice that uses it) or use an existing name instead."""
+    b = ei.get_batch(db, current_user, batch_id)
+    ei.decide_name(db, current_user, b, body.kind, body.name, body.action, body.group, body.pan, body.confirm_similar, body.use)
+    return ei.to_dict(db, b)
+
+
 @router.post("/{batch_id}/post")
 def post(batch_id: str, limit: int = Query(5, ge=1, le=25), retry_failed: bool = Query(False),
          current_user: User = Depends(get_current_active_user), db: Session = Depends(get_db)) -> Dict[str, Any]:

@@ -194,18 +194,8 @@ def parse_response_status(response_text: str) -> dict:
     }
 
 
-DEFAULT_BANKS = [
-    "Axis Bank",
-    "Bank of Baroda",
-    "Canara Bank",
-    "HDFC Bank",
-    "ICICI Bank",
-    "IndusInd Bank",
-    "Kotak Mahindra Bank",
-    "Punjab National Bank",
-    "State Bank of India (SBI)",
-    "Union Bank of India",
-]
+# No made-up bank names: only bank ledgers that exist in the company's Tally are offered (a pre-filled list of
+# well-known banks used to be added here, and picking one created that bank ledger in Tally by mistake).
 
 STANDARD_ITEM_GROUPS = [
     "Fixed Assets",
@@ -440,7 +430,7 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         # Fallback to local workbook masters so user has full auto-complete even offline
         fb_vendors = set()
         fb_items = set()
-        fb_banks = set(DEFAULT_BANKS)
+        fb_banks: set = set()  # only banks this PC has really paid from before
 
         # Include custom entries from UI logs
         for log in get_ui_vouchers_log():
@@ -539,10 +529,10 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         root = ET.fromstring(raw_text)
     except Exception:
         return {
-            "all_ledgers": sorted(set(DEFAULT_BANKS) | {"Cash"}),
+            "all_ledgers": ["Cash"],
             "vendors": [],
             "items": [],
-            "banks": sorted(DEFAULT_BANKS),
+            "banks": [],
             "cash": ["Cash"],
             "ledger_details": {},
         }
@@ -682,7 +672,7 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         b for b in banks
         if not any(x in b.lower() for x in ["bank charges", "charges", "fixed asset", "direct expense", "indirect expense"])
     ]
-    merged_banks = sorted(set(clean_banks) | set(DEFAULT_BANKS))
+    merged_banks = sorted(set(clean_banks))
     collected_groups = set(STANDARD_ITEM_GROUPS)
     group_rows = _group_list(company, host, port)
     group_parents = {n.lower(): p.lower() for n, p in group_rows}
@@ -714,6 +704,7 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "income_ledgers": sorted(n for n, d in details.items()
                                  if any(_is_under(d.get("parent"), g, group_parents) for g in ("sales accounts", "direct incomes", "indirect incomes"))),
         "debtor_groups": sorted({"Sundry Debtors"} | {n for n, _p in group_rows if _is_under(n, "sundry debtors", group_parents)}),
+        "creditor_groups": sorted({"Sundry Creditors"} | {n for n, _p in group_rows if _is_under(n, "sundry creditors", group_parents)}),
         "tax_ledgers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "duties & taxes", group_parents)),
         "billwise_off": sorted(n for n, d in details.items() if d.get("billwise") is False and (
             _is_under(d.get("parent"), "sundry debtors", group_parents) or _is_under(d.get("parent"), "sundry creditors", group_parents))),
@@ -788,8 +779,10 @@ def ensure_master_ledger(
     parent_group: str,
     host: str | None = None,
     port: int | None = None,
+    billwise: bool | None = None,
 ) -> dict:
-    """Ensure a master ledger exists in Tally Prime under specified parent group."""
+    """Ensure a master ledger exists in Tally Prime under specified parent group.
+    `billwise=True`: keep bill-by-bill details (a supplier in a sub-group of Sundry Creditors, e.g. "Local Suppliers")."""
     ledger_name = ledger_name.strip()
     parent_group = parent_group.strip()
 
@@ -831,7 +824,7 @@ def ensure_master_ledger(
     l_node = ET.SubElement(msg, "LEDGER", {"NAME": ledger_name, "ACTION": "Create"})
     ET.SubElement(l_node, "NAME").text = ledger_name
     ET.SubElement(l_node, "PARENT").text = parent_group
-    if "sundry creditor" in parent_group.lower():
+    if billwise or "sundry creditor" in parent_group.lower():
         ET.SubElement(l_node, "ISBILLWISEON").text = "Yes"
 
     xml_bytes = ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
@@ -1018,7 +1011,7 @@ def post_single_bill(
         ensure_tally_running(host, port, timeout=20)
 
     # Step 1: Provision master ledgers first
-    ensure_master_ledger(company, vendor_name, vendor_group or "Sundry Creditors", host, port)
+    ensure_master_ledger(company, vendor_name, vendor_group or "Sundry Creditors", host, port, billwise=True)
     for d_name, d_group, _a in {(n, g, 0) for n, g, _x in debits}:
         ensure_master_ledger(company, d_name, d_group, host, port)
     if dec_tds > 0:
@@ -2828,7 +2821,7 @@ def _gst_vouchers_query(company: str, date_from: str, date_to: str) -> bytes:
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">{date_from}</SVFROMDATE><SVTODATE TYPE="Date">{date_to}</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="GstVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,PartyLedgerName,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,PartyLedgerName,Narration,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
@@ -2858,7 +2851,8 @@ def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | Non
                 lines.append((name, amt))
         out.append({"date": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "type": (v.findtext("VOUCHERTYPENAME") or "").strip(),
                     "number": (v.findtext("VOUCHERNUMBER") or "").strip(), "master_id": (v.findtext("MASTERID") or "").strip(),
-                    "ref": (v.findtext("REFERENCE") or "").strip(), "party": (v.findtext("PARTYLEDGERNAME") or "").strip(), "lines": lines})
+                    "ref": (v.findtext("REFERENCE") or "").strip(), "party": (v.findtext("PARTYLEDGERNAME") or "").strip(), "lines": lines,
+                    "narration": (v.findtext("NARRATION") or "").strip()})
     return out
 
 
@@ -2985,6 +2979,65 @@ def _money_lines(lines: list) -> list:
         if str(n).strip() and a > 0:
             out[str(n).strip()] = out.get(str(n).strip(), Decimal(0)) + a
     return list(out.items())
+
+
+def get_voucher_numbers(company: str, vch_type: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None) -> list[str]:
+    """The voucher numbers of one voucher type (e.g. "Payment") dated date_from..date_to (YYYY-MM-DD). Raises ConnectionError / LookupError."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    f, t = date_from.replace("-", ""), date_to.replace("-", "")
+    q = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFVchNos</ID></HEADER>'
+         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+         f'<SVFROMDATE TYPE="Date">{f}</SVFROMDATE><SVTODATE TYPE="Date">{t}</SVTODATE></STATICVARIABLES>'
+         f'<TDL><TDLMESSAGE><COLLECTION NAME="TFVchNos"><TYPE>Voucher</TYPE><FETCH>Date,VoucherTypeName,VoucherNumber</FETCH>'
+         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>').encode("utf-8")
+    root = ET.fromstring(send_tally_xml(q, host, port, timeout=60))
+    out = []
+    for v in root.findall(".//VOUCHER"):
+        d = (v.findtext("DATE") or "").strip()[:8]
+        if (v.findtext("VOUCHERTYPENAME") or "").strip().lower() == vch_type.lower() and f <= d <= t:
+            out.append((v.findtext("VOUCHERNUMBER") or "").strip())
+    return out
+
+
+def next_voucher_number(numbers: list[str]) -> str:
+    """The number Tally's automatic numbering is expected to give next: the highest plain number + 1 ("1" when none)."""
+    nums = [int(n) for n in numbers if n.isdigit()]
+    return str(max(nums) + 1) if nums else "1"
+
+
+GST_FIX_TAG = "TF-GSTFIX"
+
+
+def post_gst_correction(company: str, date_str: str, item_ledger: str, gst_lines: list, bill_ref: str, supplier: str,
+                        taxable: float, host: str | None = None, port: int | None = None) -> dict:
+    """Move GST that a bill booked inside its item ledger to the Input GST ledgers, with one Journal:
+        Dr Input CGST / Input SGST (or Input IGST)     Cr <item ledger>
+    The bill and its payment are not touched. The Reference is the bill number and the narration carries
+    [TF-GSTFIX taxable=...] so TallyFlow's GST summary counts it as input GST on that purchase."""
+    lines = [(str(k).upper(), Decimal(str(v)).quantize(Decimal("0.01"))) for k, v in gst_lines if Decimal(str(v)) > 0]
+    total = sum((a for _k, a in lines), Decimal(0))
+    if total <= 0 or not (item_ledger or "").strip():
+        return {"success": False, "message": "Nothing to correct: no GST amount or no item ledger."}
+    try:
+        existing = list(get_master_ledgers(company, host, port).get("all_ledgers") or [])
+    except Exception:
+        existing = []
+    dr = []
+    for kind, amt in lines:
+        name, is_new = input_gst_ledger(kind, existing)
+        if is_new:
+            ensure_master_ledger(company, name, "Duties & Taxes", host, port)
+        dr.append((name, amt))
+    narration = (f"GST correction for bill {bill_ref} of {supplier}: GST Rs. {total:,.2f} was inside {item_ledger}; "
+                 f"moved to Input GST [{GST_FIX_TAG} taxable={Decimal(str(taxable)).quantize(Decimal('0.01'))}]")
+    res = parse_response_status(send_tally_xml(_plain_voucher_xml(company, "Journal", date_str, dr, [(item_ledger.strip(), total)],
+                                                                  reference=bill_ref, narration=narration), host, port))
+    ok = int(res.get("created") or 0) > 0 and int(res.get("errors") or 0) == 0
+    return {"success": ok, "master_id": res.get("last_vch_id"), "total": float(total), "lines": [(n, float(a)) for n, a in dr],
+            "message": res.get("line_error") or ("" if ok else "Tally did not accept the GST correction.")}
 
 
 def post_gst_payment(company: str, date_str: str, setoff_dr: list, setoff_cr: list, cash_lines: list, bank_ledger: str,

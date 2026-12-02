@@ -28,7 +28,7 @@ vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ com
 vi.mock('../services/api', () => {
   const api = {
     get: vi.fn((url: string) => Promise.resolve({ data: url === '/imports' ? { imports: [] } : { vendors: ['Blue Star'] } })),
-    post: vi.fn(), patch: vi.fn(), delete: vi.fn(),
+    post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(),
   };
   return { api, default: api };
 });
@@ -50,7 +50,7 @@ const checkFile = async () => {
 };
 
 describe('Import from Excel', () => {
-  beforeEach(() => { vi.mocked(api.post).mockReset(); vi.mocked(api.patch).mockReset(); vi.mocked(api.delete).mockReset(); });
+  beforeEach(() => { vi.mocked(api.post).mockReset(); vi.mocked(api.patch).mockReset(); vi.mocked(api.put).mockReset(); vi.mocked(api.delete).mockReset(); });
 
   it('uploads the file, shows each bill with its label, and a Problem cannot be ticked', async () => {
     vi.mocked(api.post).mockResolvedValueOnce({ data: CHECKED });
@@ -92,12 +92,31 @@ describe('Import from Excel', () => {
     expect(await screen.findByText('This import was undone.')).toBeTruthy();
   });
 
-  it('a new customer is posted only after ticking "Create the new names in Tally"', async () => {
-    const NEW = { ...batch('checked', [doc(1, '', 'new')], { new: 1 }), kind: 'invoice' };
+  it('a new supplier is decided once in New names: use a similar name, or create it with group and PAN', async () => {
+    const nn = { key: 'party|ravi steels', kind: 'party', name: 'Ravi Steels', similar: ['Ravi Steel Traders'], lookalike: '', docs: 2 };
+    const NEW = { ...batch('checked', [doc(1, 'RS-1', 'new'), doc(2, 'RS-2', 'new')], { new: 2 }), new_names: [nn], party_groups: ['Sundry Creditors', 'Local Suppliers'] };
     vi.mocked(api.post).mockResolvedValueOnce({ data: NEW });
-    vi.mocked(api.patch).mockResolvedValueOnce({ data: NEW });
+    vi.mocked(api.put).mockResolvedValue({ data: NEW });
     await checkFile();
-    fireEvent.click(screen.getByLabelText('Create the new names in Tally'));
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/imports/b1/docs/1', { accept_new: true }));
+    const row = screen.getByTestId('new-name');
+    expect(row.textContent).toContain('in 2 bills');
+    fireEvent.click(within(row).getByRole('button', { name: 'Use “Ravi Steel Traders”' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/imports/b1/names', { kind: 'party', name: 'Ravi Steels', action: 'use', use: 'Ravi Steel Traders' }));
+    fireEvent.change(within(row).getByLabelText('Group for Ravi Steels'), { target: { value: 'Local Suppliers' } });
+    fireEvent.change(within(row).getByLabelText('PAN of Ravi Steels'), { target: { value: 'aaacr1234c' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Create “Ravi Steels” in Tally' }));
+    await waitFor(() => expect(api.put).toHaveBeenLastCalledWith('/imports/b1/names',
+      { kind: 'party', name: 'Ravi Steels', action: 'create', group: 'Local Suppliers', pan: 'AAACR1234C', confirm_similar: false }));
+  });
+
+  it('a look-alike name can be created only after confirming it is different', async () => {
+    const nn = { key: 'party|sharma stationer', kind: 'party', name: 'Sharma Stationer', similar: ['Sharma Stationers'], lookalike: 'Sharma Stationers', docs: 1 };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...batch('checked', [doc(1, 'S-1', 'new')], { new: 1 }), new_names: [nn], party_groups: ['Sundry Creditors'] } });
+    await checkFile();
+    const row = screen.getByTestId('new-name');
+    const create = within(row).getByRole('button', { name: 'Create “Sharma Stationer” in Tally' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(within(row).getByLabelText(/Yes, this is a different supplier/));
+    expect(create.disabled).toBe(false);
   });
 });

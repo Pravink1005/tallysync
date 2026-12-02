@@ -29,6 +29,33 @@ def cash_status(
     return cash_limit.status_for(db, company, vendor, date)
 
 
+@router.get("/next-number")
+def next_number(company: str = Query(...), date: str = Query(None), current_user: User = Depends(get_current_active_user),
+                db: Session = Depends(get_db)) -> dict:
+    """The Payment voucher number Tally is expected to give next (its automatic numbering; Tally sets the final number when it is saved)."""
+    from datetime import date as _date
+    verify_company_scope(company, current_user)
+    d = _date.fromisoformat(date) if date else _date.today()
+    y = d.year if d.month >= 4 else d.year - 1                    # Tally numbers restart each tax year (April to March)
+    frm, to = f"{y}-04-01", f"{y + 1}-03-31"
+
+    def _read():
+        from src.tally_service import get_voucher_numbers
+        return get_voucher_numbers(company, "Payment", frm, to, tally_gateway._tally_host(), tally_gateway._tally_port())
+    try:
+        nums = list(tally_gateway.execute_cached_read(f"next_vch|{company}|Payment|{frm}", _read, ttl=10.0))
+    except Exception:  # noqa: BLE001 - offline / not open: no number to show
+        return {"company": company, "vch_type": "Payment", "next": None, "expected": True}
+    # Tally's "Auto Retain" numbering never gives a deleted voucher's number again, and Tally does not tell its counter:
+    # the numbers of payments TallyFlow posted (also those deleted since) are counted too.
+    from backend.app.models import VoucherRecord
+    seen = [r.vch_no for r in db.query(VoucherRecord).filter(VoucherRecord.vch_type == "Payment").all()
+            if (r.company or "").strip().lower() == company.strip().lower() and frm.replace("-", "") <= (r.vch_date or "") <= to.replace("-", "")]
+    from src.tally_service import next_voucher_number
+    return {"company": company, "vch_type": "Payment", "next": next_voucher_number(nums + [str(n or "") for n in seen]),
+            "count": len(nums), "expected": True}
+
+
 def validate_instrument(req: PaymentRequest) -> str:
     """Check UTR / cheque / bank fields for the payment mode. Returns the cleaned reference."""
     pmode = req.payment_mode

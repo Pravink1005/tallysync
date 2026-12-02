@@ -25,7 +25,7 @@ GST_BILL = {**BILL, "ref": "T-1", "amount": 118000, "gst_amount": 18000, "item":
 def xml(monkeypatch):
     sent, ledgers = [], []
     monkeypatch.setattr(tally_service, "check_tally_online", lambda h=None, p=None: True)
-    monkeypatch.setattr(tally_service, "ensure_master_ledger", lambda c, n, g, h=None, p=None: ledgers.append((n, g)))
+    monkeypatch.setattr(tally_service, "ensure_master_ledger", lambda c, n, g, h=None, p=None, billwise=None: ledgers.append((n, g)))
     monkeypatch.setattr(tally_service, "send_tally_xml", lambda x, h=None, p=None, **k: sent.append(x) or
                         "<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>1</CREATED><ERRORS>0</ERRORS></IMPORTRESULT></DATA></BODY></ENVELOPE>")
     monkeypatch.setattr(tally_service, "append_bill_to_excel", lambda **k: None, raising=False)

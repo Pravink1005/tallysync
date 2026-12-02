@@ -19,7 +19,7 @@ export const PayTdsModal: React.FC<{ company: string; month: string; label: stri
   const m = useQuery<Month>({ queryKey: ['tds-month', company, month, supplier || ''], queryFn: async () => (await api.get('/reports/to-pay/tds-month', { params: { company, month, supplier: supplier || undefined } })).data });
   const title = `Pay TDS of ${label}${supplier ? ` · ${supplier}` : ''}`;
   const masters = useQuery<MastersData>({ queryKey: ['masters', company], queryFn: async () => (await api.get(`/masters?company=${encodeURIComponent(company)}`)).data, staleTime: 15000 });
-  const banks = masters.data?.banks || [];
+  const banks = masters.data?.bank_ledgers ?? masters.data?.banks ?? [];   // only banks that exist in Tally
   const [bank, setBank] = useState('');
   const [paidOn, setPaidOn] = useState(today());
   const [challan, setChallan] = useState('');
