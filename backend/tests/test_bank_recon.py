@@ -75,7 +75,7 @@ def test_upload_matches_with_tally_and_the_difference_is_explained(client, super
     r = upload(client, superadmin_headers)
     assert r.status_code == 200, r.text
     rv = r.json()
-    assert rv["added"]["lines"] == 4 and bank["asked"][0][2:] == ("2026-08-03", "2026-11-30")             # 90 days before the month
+    assert rv["added"]["lines"] == 4 and bank["asked"][0][2:] == ("2026-08-03", "2026-12-10")             # 90 days before the month, 10 after
     d = lines_by_date(rv)
     assert (d["2026-11-02"]["status"], d["2026-11-02"]["match"]["how"], [e["master_id"] for e in d["2026-11-02"]["match"]["entries"]]) == \
         ("matched", "reference", ["R31"])
@@ -89,6 +89,20 @@ def test_upload_matches_with_tally_and_the_difference_is_explained(client, super
     assert b["unexplained"] == 0
     assert rv["counts"] == {"lines": 4, "matched": 2, "suggested": 0, "bank_only": 2, "explained": 0, "books_only": 2, "entries": 7, "stale": 0}
     assert "4 lines" in get_audit_logs(company=CO, action="BANK_STATEMENT_UPLOADED", limit=1)[0]["diff_summary"]
+
+
+def test_money_entered_in_tally_after_the_month_matches_and_stays_in_the_brs(client, superadmin_headers, bank):
+    # the interest of 30 Nov is entered in Tally on 2 Dec: matched, but the books on 30 Nov do not have it
+    bank["entries"].append({"date": "2026-12-02", "type": "Receipt", "number": "45", "master_id": "R45", "direction": "in",
+                            "amount": 1240.0, "refs": [], "party": "Canara Bank"})
+    rv = upload(client, superadmin_headers).json()
+    d = lines_by_date(rv)
+    assert (d["2026-11-30"]["status"], d["2026-11-30"]["late"], d["2026-11-30"]["late_date"]) == ("matched", 1240.0, "2026-12-02")
+    b = rv["bridge"]
+    assert (b["bank_only_in"], b["unexplained"]) == (1240.0, 0)
+    assert "R45" not in [e["master_id"] for e in rv["books_only"]]
+    brs = client.get(f"/api/banking/reconciliations/{rv['id']}/brs", headers=superadmin_headers).json()
+    assert [(x["amount"], x["why"]) for x in brs["bank_only_in"]] == [(1240.0, "entered in Tally on 2026-12-02, after the period")]
 
 
 def test_the_same_statement_again_adds_nothing(client, superadmin_headers, bank):

@@ -72,6 +72,7 @@ export const ReceivePaymentPage: React.FC = () => {
   const [mode, setMode] = useState<Mode>('UPI');
   const [date, setDate] = useState(today());
   const [amount, setAmount] = useState(sp.get('amount') || '');          // amount / utr / bank: from bank reconciliation
+  const bankAmount = useRef(sp.get('amount') || '');   // the amount the bank received: picking an invoice does not replace it
   const [bank, setBank] = useState(sp.get('bank') || '');
   const [instRef, setInstRef] = useState(sp.get('utr') || '');
   const [instDate, setInstDate] = useState('');
@@ -140,7 +141,7 @@ export const ReceivePaymentPage: React.FC = () => {
 
   // choosing an invoice (or its balance changing after a part payment) fills in what is left
   useEffect(() => {
-    if (invoice) setAmount(String(invoice.amount));
+    if (invoice && !bankAmount.current) setAmount(String(invoice.amount));
     setWriteOff(false);
   }, [invoice?.ref, invoice?.amount]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -149,7 +150,7 @@ export const ReceivePaymentPage: React.FC = () => {
     setQuery('');
     setListOpen(false);
     setInvoiceRef('');
-    setAmount('');
+    setAmount(bankAmount.current);
     setDone(null);
   };
 
@@ -193,7 +194,7 @@ export const ReceivePaymentPage: React.FC = () => {
       refreshAttachments();
       // keep the customer (and the invoice if something is left) for the next part payment
       if (!r.invoice_balance_after) setInvoiceRef('');
-      setAmount(''); setInstRef(''); setInstDate(''); setTds(''); setHasTds(false); setWriteOff(false); setFiles([]); setTried(false);
+      bankAmount.current = ''; setAmount(''); setInstRef(''); setInstDate(''); setTds(''); setHasTds(false); setWriteOff(false); setFiles([]); setTried(false);
     },
   });
   const submit = (e: React.FormEvent) => {

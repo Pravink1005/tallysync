@@ -53,6 +53,16 @@ describe('Only the banks that exist in Tally are offered', () => {
     await waitFor(() => expect(optionsOf(none)).toEqual(['No bank ledger in Tally: use Add Bank']));
   });
 
+  it('Pay Bill opened from bank reconciliation picks the bank it was given, among several', async () => {
+    state.bank_ledgers = ['Canara Bank', 'Canara OD'];
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/pay-bill?company=QA+Co&amount=236000&utr=NEFT99887766&bank=Canara+OD']}><PayBillPage /></MemoryRouter>
+    </QueryClientProvider>);
+    const sel = await screen.findByLabelText('Pay from (bank)') as HTMLSelectElement;
+    await waitFor(() => expect(sel.value).toBe('Canara OD'));
+    expect(screen.getByDisplayValue('NEFT99887766')).toBeTruthy();
+  });
+
   it('Pay TDS offers only the company\'s banks', async () => {
     state.bank_ledgers = ['Canara Bank'];
     wrap(<PayTdsModal company="QA Co" month="2026-11" label="Nov 2026" onClose={() => {}} onDone={() => {}} />);

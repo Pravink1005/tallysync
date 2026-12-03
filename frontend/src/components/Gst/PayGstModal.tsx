@@ -39,7 +39,7 @@ export const PayGstModal: React.FC<{ company: string; month: string; onClose: ()
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [sureUndo, setSureUndo] = useState(false);
-  const chosenBank = bank || banks[0] || '';
+  const chosenBank = bank || (banks.length === 1 ? banks[0] : '');   // with two or more banks the user picks one
   const d = q.data;
   const cash = d?.totals.cash ?? 0;
 
@@ -145,6 +145,7 @@ export const PayGstModal: React.FC<{ company: string; month: string; onClose: ()
                     <label className="block"><span className="block text-xs font-bold text-text-muted mb-1">Paid from (bank)</span>
                       <select aria-label="Bank" value={chosenBank} onChange={(e) => setBank(e.target.value)} className={input}>
                         {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
+                        {banks.length > 1 && !chosenBank && <option value="">Choose the bank</option>}
                         {banks.map((b) => <option key={b} value={b}>{b}</option>)}
                       </select></label>)}
                   <label className="block"><span className="block text-xs font-bold text-text-muted mb-1">{cash > 0 ? 'Date on the challan' : 'Date of the set-off'}</span>

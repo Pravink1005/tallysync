@@ -181,3 +181,14 @@ def test_numbers_of_payments_deleted_since_are_not_given_again(client, superadmi
         with TestingSessionLocal() as db:
             db.query(VoucherRecord).filter(VoucherRecord.id == "TF-NUMTEST1").delete()
             db.commit()
+
+
+def test_a_bill_corrected_in_a_later_month_is_no_longer_shown_as_gst_inside(client, superadmin_headers, tally, monkeypatch):
+    monkeypatch.setattr(tally_gateway, "fetch_open_companies", lambda: [CO])
+    monkeypatch.setattr(tally_gateway, "fetch_gst_vouchers", lambda c, f, t: [])          # December has no GST line for bill 4245
+    url = f"/api/reports/gst-summary?company={CO}&date_from=2026-12-01&date_to=2026-12-31"
+    inside = lambda: [c["ref"] for c in client.get(url, headers=superadmin_headers).json()["checks"] if c["kind"] == "inside"]  # noqa: E731
+    assert inside() == ["4245"]
+    body = {"company": CO, "supplier": SUP, "ref": "4245", "gst_kind": "intra", "gst": 5714.29, "date": "2027-01-02"}   # December's GST was paid
+    assert client.post("/api/reports/gst-correction", json=body, headers=superadmin_headers).status_code == 200
+    assert inside() == []

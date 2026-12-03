@@ -168,3 +168,14 @@ def test_a_bounced_cheque_and_its_deposit_cancel_out():
     assert bm.pair_reversals([L(1, "2026-11-10", out=500, nar="NEFT DR X"), L(2, "2026-11-30", inn=500, nar="NEFT REV X")]) == []  # 20 days: too far
     assert bm.is_reversal(L(1, "2026-11-14", out=1, nar="IMPS FAILED REF 1")) and not bm.is_reversal(L(1, "2026-11-14", out=1, nar="RETAIL SHOP"))
     assert bm.kind_of_line(L(2, "2026-11-14", out=8500, nar="CHQ RTN 118822")) == "reversal"
+
+
+def test_several_entries_of_one_party_are_found_on_a_busy_day():
+    # 15 other entries near the date used to push the right ones out before they were grouped by party
+    ents = [{"master_id": f"X{i}", "date": "2026-11-10", "direction": "out", "amount": 100.0 + i, "refs": [], "party": f"Other {i}",
+             "type": "Payment", "number": str(i)} for i in range(15)]
+    ents += [{"master_id": "A1", "date": "2026-11-12", "direction": "out", "amount": 3000.0, "refs": [], "party": "Ravi", "type": "Payment", "number": "a"},
+             {"master_id": "A2", "date": "2026-11-12", "direction": "out", "amount": 2000.0, "refs": [], "party": "Ravi", "type": "Payment", "number": "b"}]
+    line = {"id": 1, "date": "2026-11-12", "out": 5000.0, "in": 0, "ref": "", "narration": "CLG 001"}
+    found = bm.match([line], ents)
+    assert [(sorted(r["master_ids"]), r["how"]) for r in found] == [(["A1", "A2"], "several entries add up")]

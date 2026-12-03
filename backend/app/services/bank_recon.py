@@ -24,6 +24,7 @@ from backend.app.services import bank_reader as br
 from backend.app.services import tally_gateway
 
 LOOK_BACK_DAYS = 90      # entries this long before the period are candidates (a cheque given earlier, cleared now)
+AFTER_DAYS = 10          # and this long after it: money in the bank on the 31st, entered in Tally on the 2nd
 KEEP = ("accepted", "manual")
 
 
@@ -197,16 +198,18 @@ def start_of(db: Session, recon: BankRecon) -> str:
 
 def entries(recon: BankRecon, start: Optional[str] = None) -> List[Dict[str, Any]]:
     """The bank ledger's entries in Tally from LOOK_BACK_DAYS before the period (or from where the bank's reconciliation
-    began, if earlier: cheques still not presented) to its end. Read fresh, cached 15 s."""
+    began, if earlier: cheques still not presented) to AFTER_DAYS after its end (for matching only: the books side of
+    the BRS stops at the period's end). Read fresh, cached 15 s."""
     frm = (date.fromisoformat(recon.period_from) - timedelta(days=LOOK_BACK_DAYS)).isoformat()
     if start and start < frm:
         frm = start
+    to = (date.fromisoformat(recon.period_to) + timedelta(days=AFTER_DAYS)).isoformat()
 
     def _read():
         from src.tally_service import get_bank_entries
-        return get_bank_entries(recon.company, recon.bank_ledger, frm, recon.period_to, tally_gateway._tally_host(), tally_gateway._tally_port())
+        return get_bank_entries(recon.company, recon.bank_ledger, frm, to, tally_gateway._tally_host(), tally_gateway._tally_port())
     try:
-        return list(tally_gateway.execute_cached_read(f"bank_entries|{recon.company}|{recon.bank_ledger}|{frm}|{recon.period_to}", _read, ttl=15.0))
+        return list(tally_gateway.execute_cached_read(f"bank_entries|{recon.company}|{recon.bank_ledger}|{frm}|{to}", _read, ttl=15.0))
     except LookupError:
         raise _err(409, f"Company '{recon.company}' is not open in Tally Prime. Open it in Tally and try again.")
     except ConnectionError:
@@ -357,7 +360,9 @@ def review(db: Session, recon: BankRecon) -> Dict[str, Any]:
     for x in lines:
         mt = line_match.get(x.id)
         status = ("matched" if mt.state != "suggested" else "suggested") if mt else ("explained" if x.explained else "bank_only")
-        rows.append({"id": x.id, "date": x.txn_date, "narration": x.narration, "ref": x.ref, "out": x.out_amt, "in": x.in_amt,
+        # matched with an entry dated after the period: not in the books on its last day, so in the BRS as bank-only
+        late = [by_mid[m] for m in (json.loads(mt.master_ids) if mt and status == "matched" else []) if m in by_mid and by_mid[m]["date"] > recon.period_to]
+        rows.append({"late": round(sum(e["amount"] for e in late), 2), "late_date": max((e["date"] for e in late), default=None),"id": x.id, "date": x.txn_date, "narration": x.narration, "ref": x.ref, "out": x.out_amt, "in": x.in_amt,
                      "balance": x.balance, "row": x.row_no, "statement_id": x.statement_id, "status": status, "explained": x.explained,
                      "kind": bm.kind_of_line(_line_dict(x)) if status in ("bank_only", "explained") else None,
                      "match": None if not mt else {"id": mt.id, "how": mt.how, "state": mt.state, "others": mt.others, "line_ids": json.loads(mt.line_ids),
@@ -380,8 +385,8 @@ def review(db: Session, recon: BankRecon) -> Dict[str, Any]:
         "books": books,
         "issued_not_presented": r2(sum(e["amount"] for e in books_only if e["direction"] == "out")),
         "deposits_not_credited": r2(sum(e["amount"] for e in books_only if e["direction"] == "in")),
-        "bank_only_in": r2(sum(x["in"] for x in bank_only)),
-        "bank_only_out": r2(sum(x["out"] for x in bank_only)),
+        "bank_only_in": r2(sum(x["in"] for x in bank_only) + sum(x["late"] for x in rows if x["late"] and x["in"])),
+        "bank_only_out": r2(sum(x["out"] for x in bank_only) + sum(x["late"] for x in rows if x["late"] and x["out"])),
         "bank_closing": last.closing if last else None,
         "bank_closing_date": last.last_date if last else None,
     }
@@ -525,6 +530,8 @@ def brs(rv: Dict[str, Any]) -> Dict[str, Any]:
     b = rv["bridge"]
     bank_only = [x for x in rv["lines"] if x["status"] in ("bank_only", "explained")]
     ln = lambda x, side: {"date": x["date"], "narration": x["narration"], "ref": x["ref"], "amount": x[side], "why": x.get("explained") or ""}  # noqa: E731
+    late = lambda x, side: {"date": x["date"], "narration": x["narration"], "ref": x["ref"], "amount": x["late"],  # noqa: E731
+                            "why": f"entered in Tally on {x['late_date']}, after the period"}
     en = lambda e: {k: e.get(k) for k in ("date", "type", "number", "party", "refs", "amount", "age_days", "stale", "master_id")}  # noqa: E731
     return {
         "company": rv["company"], "bank_ledger": rv["bank_ledger"], "period_from": rv["period_from"], "period_to": rv["period_to"],
@@ -532,8 +539,8 @@ def brs(rv: Dict[str, Any]) -> Dict[str, Any]:
         "books": b.get("books"), "bank_closing": b.get("bank_closing"), "expected_bank": b.get("expected_bank"), "unexplained": b.get("unexplained"),
         "issued_not_presented": [en(e) for e in rv["books_only"] if e["direction"] == "out"],
         "deposits_not_credited": [en(e) for e in rv["books_only"] if e["direction"] == "in"],
-        "bank_only_in": [ln(x, "in") for x in bank_only if x["in"]],
-        "bank_only_out": [ln(x, "out") for x in bank_only if x["out"]],
+        "bank_only_in": [ln(x, "in") for x in bank_only if x["in"]] + [late(x, "in") for x in rv["lines"] if x.get("late") and x["in"]],
+        "bank_only_out": [ln(x, "out") for x in bank_only if x["out"]] + [late(x, "out") for x in rv["lines"] if x.get("late") and x["out"]],
         "totals": {k: b[k] for k in ("issued_not_presented", "deposits_not_credited", "bank_only_in", "bank_only_out")},
         "counts": rv["counts"],
     }
@@ -640,6 +647,7 @@ def check(db: Session, recon: BankRecon) -> Dict[str, Any]:
     if recon.status != "finished" or not recon.snapshot:
         raise _err(409, "Only a finished reconciliation can be checked.")
     snap = json.loads(recon.snapshot)
+    tally_gateway.forget_company_reads(recon.company)   # what Tally has now, not a read from a few seconds ago
     now = {e["master_id"]: e for e in entries(recon, start_of(db, recon))}
     problems = []
     for mid, was in snap.get("entries", {}).items():

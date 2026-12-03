@@ -25,7 +25,7 @@ export const PayTdsModal: React.FC<{ company: string; month: string; label: stri
   const [challan, setChallan] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const chosenBank = bank || banks[0] || '';
+  const chosenBank = bank || (banks.length === 1 ? banks[0] : '');   // with two or more banks the user picks one
   const d = m.data;
   const blocked = !d || d.paid || d.pending > 0 || d.lines.length === 0;
 
@@ -75,6 +75,7 @@ export const PayTdsModal: React.FC<{ company: string; month: string; label: stri
                 <label className="block"><span className="block text-xs font-bold text-text-muted mb-1">Paid from (bank)</span>
                   <select aria-label="Bank" value={chosenBank} onChange={(e) => setBank(e.target.value)} className={input}>
                     {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
+                  {banks.length > 1 && !chosenBank && <option value="">Choose the bank</option>}
                     {banks.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select></label>
                 <label className="block"><span className="block text-xs font-bold text-text-muted mb-1">Date on the challan</span>

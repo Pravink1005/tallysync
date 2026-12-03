@@ -108,7 +108,8 @@ describe('Pay TDS', () => {
     expect(await screen.findByText('TDS Payable - Contractor')).toBeTruthy();
     expect(screen.getByText('TDS Payable - Rent')).toBeTruthy();
     expect(screen.getByText('Blue Star, Kokila')).toBeTruthy();
-    await waitFor(() => expect((screen.getByLabelText('Bank') as HTMLSelectElement).value).toBe('Canara Bank'));
+    await waitFor(() => expect((screen.getByLabelText('Bank') as HTMLSelectElement).value).toBe(''));   // two banks: none picked for you
+    expect(screen.getByRole('option', { name: 'Choose the bank' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹1,500.00 and post to Tally/ }));
     expect(await screen.findByRole('alert')).toBeTruthy();                                  // no challan number yet
     expect(posted).toHaveLength(0);
@@ -132,11 +133,12 @@ describe('Pay GST', () => {
     expect(screen.getByText('• IGST credit ₹1,800.00 pays CGST')).toBeTruthy();
     expect(screen.getAllByText('Dr Output CGST')).toHaveLength(2);                // set-off journal and the payment
     expect(screen.getByText('Cr Input IGST')).toBeTruthy();
-    await waitFor(() => expect((screen.getByLabelText('Bank') as HTMLSelectElement).value).toBe('Canara Bank'));
+    await waitFor(() => expect((screen.getByLabelText('Bank') as HTMLSelectElement).value).toBe(''));   // two banks: none picked for you
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹3,600.00 and post to Tally/ }));
-    expect(await screen.findByRole('alert')).toBeTruthy();                         // no challan number yet
+    expect(await screen.findByRole('alert')).toBeTruthy();                         // no bank, no challan number yet
     expect(posted).toHaveLength(0);
     fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: '26112600012345' } });
+    fireEvent.change(screen.getByLabelText('Bank'), { target: { value: 'Canara Bank' } });
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹3,600.00 and post to Tally/ }));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(posted[0]).toMatchObject({ url: '/reports/gst-pay', body: { company: 'QA Co', month: '2026-11', bank_account: 'Canara Bank', challan_no: '26112600012345' } });

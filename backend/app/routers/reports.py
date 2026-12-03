@@ -185,9 +185,12 @@ def gst_summary(
     parties = list(m.get("vendors") or []) + list(m.get("customers") or [])
     # bills posted through TallyFlow with GST inside the item amount (no CGST / SGST / IGST line in Tally): input GST not claimed
     with_gst_lines = {(v.get("ref") or "").strip().lower() for v in vouchers if any(gs.gst_head(n) for n, _a in v["lines"])}
+    from backend.app.services import gst_correction
+    fixed = set(gst_correction._registry(db, company))   # already corrected by a GST correction Journal (maybe in a later month)
+    k = gst_correction._key
     missing = []
     for e in db.query(TdsEntry).filter(TdsEntry.company == company, TdsEntry.status == "posted").all():
-        if (e.gst_amount or 0) > 0.004 and d_from <= (e.bill_date or "") <= d_to and (e.invoice_no or "").strip().lower() not in with_gst_lines:
+        if (e.gst_amount or 0) > 0.004 and d_from <= (e.bill_date or "") <= d_to and (e.invoice_no or "").strip().lower() not in with_gst_lines                 and f"{k(e.supplier)}|{k(e.invoice_no)}" not in fixed:
             missing.append({"ref": e.invoice_no, "supplier": e.supplier, "date": e.bill_date, "gst": float(e.gst_amount)})
     rep = gs.compute(company, vouchers, parties, d_from, d_to, missing)
     if format == "xlsx":

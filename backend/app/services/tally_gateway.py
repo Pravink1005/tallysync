@@ -260,7 +260,7 @@ def fetch_unpaid_bills(companies: List[str]) -> List[Dict[str, Any]]:
 
 def _forget_company_reads(company: str) -> None:
     for key in [k for k in _read_cache if k in (f"unpaid_bills_{company}", f"unpaid_invoices_{company}")
-                or k.startswith((f"supplier_tx_{company}_", f"customer_tx_{company}_", f"statement_{company}_"))]:
+                or k.startswith((f"supplier_tx_{company}_", f"customer_tx_{company}_", f"statement_{company}_", f"bank_entries|{company}|"))]:
         _read_cache.pop(key, None)
 
 

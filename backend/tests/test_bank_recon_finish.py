@@ -136,8 +136,7 @@ def test_check_finished_months_finds_entries_changed_or_deleted_in_tally(client,
         if e["master_id"] == "R31":
             e["amount"] = 25000.0
     posting["entries"] = [e for e in posting["entries"] if e["master_id"] != "P58"]
-    posting["books"] = 30500.0
-    tally_gateway.clear_read_cache()
+    posting["books"] = 30500.0          # no clearing of the 15 s read cache: the check reads Tally afresh by itself
     res = client.get(f"/api/banking/check?company={CO}", headers=h).json()
     what = {p["what"]: p["text"] for p in res["problems"][0]["problems"]}
     assert set(what) == {"changed", "deleted", "balance"}

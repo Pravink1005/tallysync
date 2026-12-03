@@ -150,10 +150,12 @@ def match(lines: List[Dict[str, Any]], entries: List[Dict[str, Any]]) -> List[Di
     for i, ln in sorted(free_l.items(), key=lambda kv: kv[1]["date"]):
         if i not in free_l:
             continue
-        near = [e for e in candidates(ln) if abs(_days(ln["date"], e["date"])) <= 5 and paise(e["amount"]) < amount(ln)][:12]
+        near = [e for e in candidates(ln) if abs(_days(ln["date"], e["date"])) <= 5 and paise(e["amount"]) < amount(ln)]
         by_party: Dict[str, List[Dict[str, Any]]] = {}
-        for e in near:
-            by_party.setdefault((e.get("party") or "").lower(), []).append(e)
+        for e in sorted(near, key=lambda e: abs(_days(ln["date"], e["date"]))):   # nearest first; at most 12 per party
+            g = by_party.setdefault((e.get("party") or "").lower(), [])
+            if len(g) < 12:
+                g.append(e)
         found: Optional[Tuple[Dict[str, Any], ...]] = None
         for group in by_party.values():
             for k in (2, 3):

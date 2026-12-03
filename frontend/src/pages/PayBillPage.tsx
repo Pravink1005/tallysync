@@ -80,6 +80,7 @@ export const PayBillPage: React.FC = () => {
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>('UPI');
   const [bankAccount, setBankAccount] = useState('');   // a real bank of the company, chosen below once its banks are read
+  const wantBank = useRef(searchParams.get('bank') || '');   // from bank reconciliation: chosen once the company's banks are read
   const [instrumentRef, setInstrumentRef] = useState(searchParams.get('utr') || '');   // from bank reconciliation
   const [paymentDate, setPaymentDate] = useState(todayStr);
   const [chequeDate, setChequeDate] = useState(todayStr);
@@ -215,7 +216,7 @@ export const PayBillPage: React.FC = () => {
   useEffect(() => { addedBank.current = ''; setBankAccount(''); }, [selectedCompany]);   // another company: its own bank is chosen again
   useEffect(() => {
     if (!masters || (bankAccount && (realBanks.includes(bankAccount) || bankAccount === addedBank.current))) return;
-    setBankAccount(realBanks.length === 1 ? realBanks[0] : '');
+    setBankAccount(wantBank.current && realBanks.includes(wantBank.current) ? wantBank.current : realBanks.length === 1 ? realBanks[0] : '');
   }, [masters, realBanks, bankAccount]);
 
   // Filter bills matching the typed bill search input
