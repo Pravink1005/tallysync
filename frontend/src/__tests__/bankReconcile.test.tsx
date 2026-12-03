@@ -192,4 +192,17 @@ describe('Bank reconciliation', () => {
     const row = await screen.findByTestId('history-row');
     expect(row.textContent).toContain('Finished by asha on 03-11-2026');
   });
+
+  it('"Upload statement" on a bank picks it and opens the file picker; clearing the bank is not undone', async () => {
+    mount();
+    const bank = screen.getByLabelText('Bank') as HTMLSelectElement;
+    await waitFor(() => expect(bank.value).toBe('Canara Bank'));                   // the only bank, picked once
+    fireEvent.change(bank, { target: { value: '' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(bank.value).toBe('');                                                    // stays cleared
+    const picker = vi.spyOn(screen.getByLabelText('Statement file') as HTMLInputElement, 'click');
+    fireEvent.click(within(screen.getByTestId('bank-account')).getByRole('button', { name: /Upload statement/ }));
+    expect(bank.value).toBe('Canara Bank');
+    expect(picker).toHaveBeenCalled();
+  });
 });

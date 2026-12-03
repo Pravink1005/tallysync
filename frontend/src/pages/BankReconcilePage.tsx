@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Lock, RefreshCw, Send, ShieldCheck, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -84,7 +84,11 @@ export const BankReconcilePage: React.FC = () => {
     queryKey: ['bank-accounts', company], queryFn: async () => (await api.get('/banking/accounts', { params: { company } })).data, enabled: !!company, retry: false,
   });
   useEffect(() => { setReview(null); setPreview(null); setFile(null); setBankLedger(''); }, [company]);
-  useEffect(() => { const a = accts.data?.accounts || []; if (!bankLedger && a.length === 1) setBankLedger(a[0].bank_ledger); }, [accts.data, bankLedger]);
+  // the only bank is picked once; after that the user's choice (even "none") stays
+  const autoPicked = useRef('');
+  useEffect(() => { const a = accts.data?.accounts || []; if (a.length === 1 && autoPicked.current !== company) { autoPicked.current = company; setBankLedger(a[0].bank_ledger); } }, [accts.data, company]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploadFor = (name: string) => { setBankLedger(name); setPreview(null); fileInput.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); fileInput.current?.click(); };
 
   const form = (withMapping: boolean) => {
     const f = new FormData();
@@ -160,7 +164,7 @@ export const BankReconcilePage: React.FC = () => {
                 <th className="px-4 py-2.5 text-right font-semibold">Balance in Tally</th><th className="px-4 py-2.5 text-left font-semibold">Reconciled up to</th><th /></tr></thead>
               <tbody>
                 {(accts.data?.accounts || []).map((a) => (
-                  <tr key={a.bank_ledger} className="border-t border-border" data-testid="bank-account">
+                  <tr key={a.bank_ledger} className={`border-t border-border ${bankLedger === a.bank_ledger ? 'bg-primary/5' : ''}`} data-testid="bank-account">
                     <td className="px-4 py-2.5 font-semibold text-text">{a.bank_ledger}</td>
                     <td className="px-4 py-2.5 text-right font-mono">{a.balance == null ? '-' : formatINR(a.balance)}</td>
                     <td className="px-4 py-2.5 text-text-muted">{a.reconciled_to ? dmy(a.reconciled_to) : 'not yet'}</td>
@@ -168,8 +172,8 @@ export const BankReconcilePage: React.FC = () => {
                       <button type="button" onClick={() => setHistoryOf(a.bank_ledger)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised"><History className="w-3.5 h-3.5" /> History</button>
                       {a.open.map((o) => <button key={o.id} type="button" onClick={() => open(o.id)} className="px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10">
                         Open {dmy(o.period_from)} - {dmy(o.period_to)}</button>)}
-                      <button type="button" onClick={() => setBankLedger(a.bank_ledger)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${bankLedger === a.bank_ledger ? 'bg-primary text-white' : 'border border-border hover:bg-surface-raised'}`}>
-                        {bankLedger === a.bank_ledger ? 'Chosen' : 'Choose'}</button></td>
+                      <button type="button" onClick={() => uploadFor(a.bank_ledger)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">
+                        <Upload className="w-3.5 h-3.5" /> Upload statement</button></td>
                   </tr>))}
                 {accts.isError && <tr><td colSpan={4} className="p-4 text-error">{apiError(accts.error, 'Could not read the banks from Tally.')}</td></tr>}
                 {accts.data && accts.data.accounts.length === 0 && <tr><td colSpan={4} className="p-4 text-text-muted">No bank ledger in Tally for {company}.</td></tr>}
@@ -196,7 +200,7 @@ export const BankReconcilePage: React.FC = () => {
               <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">From<input aria-label="From" type="date" value={from} onChange={(e) => setPeriod([e.target.value, to])} className={input} /></label>
               <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">To<input aria-label="To" type="date" value={to} onChange={(e) => setPeriod([from, e.target.value])} className={input} /></label>
               <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Statement (.xlsx, .csv, .xls)
-                <input aria-label="Statement file" type="file" accept=".xlsx,.xls,.csv,.txt,.htm,.html" onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} className="text-sm" /></label>
+                <input ref={fileInput} aria-label="Statement file" type="file" accept=".xlsx,.xls,.csv,.txt,.htm,.html" onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} className="text-sm" /></label>
               <button type="button" onClick={() => read(false)} disabled={!file || !bankLedger || !!busy}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white font-bold disabled:opacity-50">
                 <Upload className="w-4 h-4" /> {busy === 'read' ? 'Reading...' : 'Read the statement'}</button>
