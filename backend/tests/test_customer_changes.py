@@ -83,7 +83,7 @@ def tally(monkeypatch, tmp_path, TestingSessionLocal):
         return {"success": True, "date": d.replace("-", ""), "total": v["bill_amount"]}
 
     def post_rec(company, d, customer, received, account, invoice_ref="", tds_amount=0.0, tds_ledger="", writeoff_amount=0.0,
-                 writeoff_ledger="", narration="", narration_tag="", host=None, port=None, billwise=True):
+                 writeoff_ledger="", narration="", narration_tag="", host=None, port=None, billwise=True, **bank):
         state["calls"].append(("post_receipt", invoice_ref or "On Account", received))
         if state["fail_next_post"]:
             state["fail_next_post"] = False

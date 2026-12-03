@@ -19,6 +19,7 @@ from src.app_paths import get_state_dir
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9000
+LOCAL = "localhost"   # reaches a local Tally on IPv4 (127.0.0.1) and on IPv6 (::1)
 # Ports probed when process inspection is unavailable.
 FALLBACK_SCAN_PORTS = list(range(9000, 9011)) + [9080, 9999]
 
@@ -54,10 +55,14 @@ def _load() -> None:
 
 
 def get_active() -> tuple[str, int]:
-    """(host, port) of the Tally Prime currently in use."""
+    """(host, port) of the Tally Prime currently in use.
+
+    The local default 127.0.0.1 is used as "localhost": Tally Prime sometimes listens only on IPv6 (::1), and then
+    127.0.0.1 is refused although Tally is running. "localhost" tries both (a refused one is skipped at once)."""
     with _lock:
         _load()
-        return _state["host"], _state["port"]
+        host = _state["host"]
+        return (LOCAL if host == DEFAULT_HOST else host), _state["port"]
 
 
 def is_user_chosen() -> bool:
@@ -109,6 +114,16 @@ def exe_for_port(port: int) -> str:
 
 def _is_local(host: str) -> bool:
     return host in ("127.0.0.1", "localhost", "::1")
+
+
+def canonical(host: str) -> str:
+    """One name for this PC's Tally: 127.0.0.1 / localhost / ::1 are the same Tally (reached as "localhost")."""
+    h = (host or "").strip()
+    return LOCAL if (not h or _is_local(h)) else h
+
+
+def same_tally(host_a: str, port_a: int, host_b: str, port_b: int) -> bool:
+    return canonical(host_a) == canonical(host_b) and int(port_a or 0) == int(port_b or 0)
 
 
 def tally_to_launch() -> tuple[Optional[Path], str]:
@@ -204,10 +219,10 @@ def discover_local_instances() -> dict:
 
     def probe(item):
         port, proc = item
-        if not _port_open(DEFAULT_HOST, port):
+        if not _port_open(LOCAL, port):
             return None
         try:
-            companies = get_open_companies(host=DEFAULT_HOST, port=port)
+            companies = get_open_companies(host=LOCAL, port=port)
         except Exception:
             companies = []
         if proc is None and not companies:

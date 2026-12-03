@@ -28,6 +28,7 @@ const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ defa
 const TdsHubPage = lazy(() => import('./pages/TdsHubPage').then((m) => ({ default: m.TdsHubPage })));
 const PendingPage = lazy(() => import('./pages/PendingPage').then((m) => ({ default: m.PendingPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
+const BankReconcilePage = lazy(() => import('./pages/BankReconcilePage').then((m) => ({ default: m.BankReconcilePage })));
 
 const PageLoading: React.FC = () => (
   <div className="min-h-[40vh] flex items-center justify-center text-sm text-text-muted gap-2">
@@ -115,6 +116,7 @@ export default function App() {
                     <Route path="unpaid-invoices" element={<UnpaidInvoicesPage />} />
                     <Route path="customers" element={<CustomerStatementsPage />} />
                     <Route path="import" element={<ImportPage />} />
+                    <Route path="bank-reconcile" element={<BankReconcilePage />} />
                   </Route>
 
                   <Route path="*" element={<Navigate to="/" replace />} />

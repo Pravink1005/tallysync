@@ -269,11 +269,12 @@ def _ensure_not_in_tally(entry: PendingEntry) -> None:
 def _already_in_tally(entry: PendingEntry) -> bool:
     from src.tally_service import voucher_with_tag_exists
     return voucher_with_tag_exists(entry.company, entry_date(entry), tag_of(entry),
-                                   host=entry.tally_host, port=entry.tally_port)
+                                   host=tally_connection.canonical(entry.tally_host), port=entry.tally_port)
 
 
 def _active_tally_matches(entry: PendingEntry) -> bool:
-    return (entry.tally_host, entry.tally_port) == tally_connection.get_active()
+    host, port = tally_connection.get_active()          # saved as 127.0.0.1 by older versions: the same local Tally
+    return tally_connection.same_tally(entry.tally_host, entry.tally_port, host, port)
 
 
 def _credit_days(db: Session, entry: PendingEntry) -> Optional[int]:

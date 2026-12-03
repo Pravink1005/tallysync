@@ -12,7 +12,8 @@ vi.mock('../components/Attachments/attachments', async (orig) => ({ ...(await or
 vi.mock('../services/api', () => {
   const get = (url: string) => Promise.resolve({
     data: url === '/companies' ? ['QA Co']
-      : url.startsWith('/masters') ? { company: 'QA Co', vendors: ['Blue Star'], items: [], banks: ['HDFC Bank', ...state.bank_ledgers], bank_ledgers: state.bank_ledgers, cash_ledgers: ['Cash'] }
+      : url.startsWith('/masters') ? { company: 'QA Co', vendors: ['Blue Star'], items: [], banks: ['HDFC Bank', ...state.bank_ledgers], bank_ledgers: state.bank_ledgers, cash_ledgers: ['Cash'],
+          bank_balances: Object.fromEntries(state.bank_ledgers.map((n) => [n, 5000])) }
         : url.startsWith('/bills/unpaid') ? { items: [], total: 0 }
           : url.startsWith('/reports/to-pay/tds-month') ? { company: 'QA Co', month: '2026-11', total: 500, lines: [], pending: 0, due_date: '2026-12-07', paid: false }
             : {},
@@ -44,6 +45,7 @@ describe('Only the banks that exist in Tally are offered', () => {
     const first = wrap(<PayBillPage />);
     const sel = await screen.findByLabelText('Pay from (bank)') as HTMLSelectElement;
     await waitFor(() => expect(sel.value).toBe('Axis Bank'));
+    expect(screen.getByTestId('bank-balance').textContent).toContain('Balance in Tally: ₹5,000.00');
     first.unmount();
     state.bank_ledgers = [];
     wrap(<PayBillPage />);

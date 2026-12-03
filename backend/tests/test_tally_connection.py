@@ -25,7 +25,7 @@ def _found(*ports):
 
 def test_one_tally_on_other_port_is_used_automatically():
     result = tc.auto_select(_found(9001))
-    assert (result["host"], result["port"]) == ("127.0.0.1", 9001)
+    assert (result["host"], result["port"]) == ("localhost", 9001)          # this PC's Tally, reached on IPv4 or IPv6
     assert result["needs_choice"] is False
     assert tc.is_user_chosen() is False
 
@@ -70,7 +70,7 @@ def test_tally_calls_without_port_use_active_connection(monkeypatch):
 
     monkeypatch.setattr(tally_service.socket, "create_connection", fake_create_connection)
     assert tally_service.check_tally_online() is False
-    assert seen["address"] == ("127.0.0.1", 9003)
+    assert seen["address"] == ("localhost", 9003)
 
 
 def test_api_lists_instances_and_switches(client: TestClient, superadmin_headers: dict, monkeypatch):
@@ -96,7 +96,7 @@ def test_api_refuses_port_with_no_tally(client: TestClient, superadmin_headers: 
     monkeypatch.setattr(tc, "_port_open", lambda host, port, timeout=0.5: False)
     res = client.put("/api/tally/connection", json={"host": "127.0.0.1", "port": 9009}, headers=superadmin_headers)
     assert res.status_code == 400
-    assert tc.get_active() == ("127.0.0.1", 9000)
+    assert tc.get_active() == ("localhost", 9000)
 
 
 def test_api_requires_login(client: TestClient):

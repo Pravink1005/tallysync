@@ -71,9 +71,9 @@ export const ReceivePaymentPage: React.FC = () => {
   const [invoiceRef, setInvoiceRef] = useState(sp.get('invoice') || '');
   const [mode, setMode] = useState<Mode>('UPI');
   const [date, setDate] = useState(today());
-  const [amount, setAmount] = useState('');
-  const [bank, setBank] = useState('');
-  const [instRef, setInstRef] = useState('');
+  const [amount, setAmount] = useState(sp.get('amount') || '');          // amount / utr / bank: from bank reconciliation
+  const [bank, setBank] = useState(sp.get('bank') || '');
+  const [instRef, setInstRef] = useState(sp.get('utr') || '');
   const [instDate, setInstDate] = useState('');
   const [hasTds, setHasTds] = useState(false);
   const [tds, setTds] = useState('');

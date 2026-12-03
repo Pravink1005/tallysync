@@ -1,7 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Coins, FileText, FilePlus2, HandCoins, IndianRupee } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Coins, FileText, FilePlus2, HandCoins, IndianRupee, Landmark } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
@@ -37,6 +37,20 @@ export const TodayPage: React.FC = () => {
     queryFn: async () => (await api.get('/reports/to-pay', { params: { company, kind: hasPermission('reports') ? 'all' : 'suppliers' } })).data,
     enabled: !!company && canPay, retry: false,
   });
+  // Money in each bank and in cash, as per Tally (read with the company's ledgers)
+  const canSeeBank = hasPermission('pay_bill') || hasPermission('reports') || hasPermission('unpaid_bills');
+  const canRecon = hasPermission('bank_reconcile');
+  const recon = useQuery<{ accounts: { bank_ledger: string; reconciled_to: string | null; open: { id: string }[] }[] }>({
+    queryKey: ['bank-accounts', company], queryFn: async () => (await api.get('/banking/accounts', { params: { company } })).data,
+    enabled: !!company && canRecon, retry: false, staleTime: 60000,
+  });
+  const money = useQuery<{ bank_balances?: Record<string, number>; cash_balances?: Record<string, number>; as_of?: string | null }>({
+    queryKey: ['masters', company],
+    queryFn: async () => (await api.get('/masters', { params: { company } })).data,
+    enabled: canSeeBank && !!company,
+    staleTime: 15000,
+    retry: false,
+  });
   const unpaid = useQuery<Unpaid>({
     queryKey: ['unpaid-invoices', company, 'today'],
     queryFn: async () => (await api.get('/customers/unpaid', { params: { company } })).data,
@@ -65,6 +79,16 @@ export const TodayPage: React.FC = () => {
         text: i.status === 'late' ? `It was due on ${dmy(i.due_date)}. Pay the challan, then post it from What to pay.` : 'Pay the challan, then post it from What to pay.',
         to: '/to-pay?view=government', action: 'Pay' });
     });
+  }
+  // bank reconciliation: once a company has started it, a bank not reconciled up to the end of last month is a reminder
+  const accts = recon.data?.accounts || [];
+  if (canRecon && accts.some((a) => a.reconciled_to || a.open.length)) {
+    const d = new Date(); const end = new Date(d.getFullYear(), d.getMonth(), 0);
+    const endIso = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    const behind = accts.filter((a) => !a.reconciled_to || a.reconciled_to < endIso);
+    const month = end.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+    if (behind.length) attention.push({ key: 'bank-recon', tone: 'info', badge: 'BRS', title: `${behind.length === 1 ? behind[0].bank_ledger + ' is' : `${behind.length} banks are`} not reconciled for ${month}`,
+      text: behind.length === 1 ? 'Upload its statement and finish the month.' : behind.map((a) => a.bank_ledger).join(', '), to: '/bank-reconcile', action: 'Reconcile' });
   }
   if (canUsePending && failed > 0) attention.push({ key: 'failed', tone: 'error', badge: '!', title: `${failed} saved ${failed === 1 ? 'entry' : 'entries'} could not be posted`, text: 'Open Pending to edit or delete them.', to: '/pending', action: 'Open' });
   if (missing > 0) attention.push({ key: 'pan', tone: 'warn', badge: 'PAN', title: `${missing} supplier${missing === 1 ? ' has' : 's have'} no valid PAN`, text: 'TDS is deducted at the higher rate until a PAN is added.', to: '/tds?tab=pan', action: 'Add' });
@@ -113,6 +137,20 @@ export const TodayPage: React.FC = () => {
             sub={unpaid.data ? (unpaid.data.late_total > 0.01 ? `${formatINR(unpaid.data.late_total)} of it is late` : `${unpaid.data.count} customer invoice${unpaid.data.count === 1 ? '' : 's'}`) : 'Reading Tally...'}
             tone={unpaid.data && unpaid.data.late_total > 0.01 ? 'success' : 'default'} subTone={unpaid.data && unpaid.data.late_total > 0.01 ? 'error' : 'default'} />}
         </div>
+      )}
+
+      {canSeeBank && money.data && (Object.keys(money.data.bank_balances || {}).length + Object.keys(money.data.cash_balances || {}).length) > 0 && (
+        <section className="rounded-xl border border-border bg-surface px-4 py-3" aria-label="Money in the bank" data-testid="today-bank">
+          <div className="flex items-center gap-2 text-3xs font-bold uppercase tracking-widest text-text-muted mb-2">
+            <Landmark className="w-3.5 h-3.5" /> Money in the bank and cash, as in Tally{money.data.as_of ? ` (copy of ${money.data.as_of}: Tally is offline)` : ''}
+          </div>
+          <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            {[...Object.entries(money.data.bank_balances || {}), ...Object.entries(money.data.cash_balances || {})].map(([name, bal]) => (
+              <div key={name} data-testid="today-bank-row"><span className="text-text-muted">{name}</span>{' '}
+                <b className={`font-mono ${bal < -0.004 ? 'text-error' : 'text-text'}`}>{formatINR(bal)}</b>
+                {bal < -0.004 && <span className="text-2xs text-error"> overdrawn</span>}</div>))}
+          </div>
+        </section>
       )}
 
       {enter.length > 0 && (

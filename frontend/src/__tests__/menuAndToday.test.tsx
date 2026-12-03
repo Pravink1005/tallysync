@@ -23,6 +23,8 @@ vi.mock('../services/api', () => {
               { id: 'tds|2026-11', kind: 'tds', party: 'Government', what: 'TDS deducted in Nov 2026', due_date: '2026-12-07', days_to_due: 5, status: 'week', amount: 3486 }] } });
     if (url === '/customers/unpaid') return Promise.resolve({ data: { total: 171250, count: 5, late_total: 165000, late_count: 2 } });
     if (url === '/tds/suppliers') return Promise.resolve({ data: { missing_pan: 2 } });
+    if (url === '/banking/accounts') return Promise.resolve({ data: { accounts: [{ bank_ledger: 'Canara Bank', reconciled_to: '2020-10-31', open: [] }, { bank_ledger: 'Axis Bank', reconciled_to: '2999-12-31', open: [] }] } });
+    if (url === '/masters') return Promise.resolve({ data: { bank_balances: { 'Canara Bank': 58410, 'Canara OD': -12000 }, cash_balances: { Cash: 1500 }, as_of: null } });
     return Promise.resolve({ data: {} });
   };
   return { api: { get }, default: { get } };
@@ -42,7 +44,7 @@ describe('the grouped menu', () => {
   it('an administrator sees every group', () => {
     auth.admin = true; auth.tdsOn = true;
     wrap(<Sidebar rail={false} onToggle={() => {}} />);
-    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'Import from Excel', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'TDS', 'GST', 'Bills & payments', 'Pending', 'Audit log']);
+    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'Import from Excel', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'Bank reconciliation', 'TDS', 'GST', 'Bills & payments', 'Pending', 'Audit log']);
     ['Enter', 'Money', 'Tax', 'Reports', 'Admin'].forEach((g) => expect(screen.getByText(g)).toBeTruthy());
   });
 
@@ -91,6 +93,35 @@ describe('the Today page', () => {
     expect(alert.textContent).toContain('no valid PAN');
     const attention = within(screen.getByLabelText('Needs attention'));
     expect(attention.getByText(/2 entries are waiting for Tally/)).toBeTruthy();
+  });
+
+  it('shows the money in each bank and in cash as in Tally, an overdraft in red', async () => {
+    wrap(<TodayPage />);
+    const box = await screen.findByTestId('today-bank');
+    const rows = within(box).getAllByTestId('today-bank-row').map((r) => r.textContent);
+    expect(rows).toEqual(['Canara Bank ₹58,410.00', expect.stringContaining('Canara OD'), 'Cash ₹1,500.00']);
+    expect(rows[1]).toContain('overdrawn');
+  });
+
+  it('reminds that a bank is not reconciled for last month, only to those who reconcile', async () => {
+    wrap(<TodayPage />);
+    const attention = within(await screen.findByLabelText('Needs attention'));
+    expect(await attention.findByText(/Canara Bank is not reconciled for/)).toBeTruthy();       // Axis is reconciled: no reminder
+    expect(attention.queryByText(/Axis Bank/)).toBeNull();
+  });
+
+  it('no reconciliation reminder without the permission', async () => {
+    auth.admin = false; auth.perms = new Set(['reports']);
+    wrap(<TodayPage />);
+    await screen.findByTestId('today-bank');
+    expect(screen.queryByText(/not reconciled for/)).toBeNull();
+  });
+
+  it('shows no bank line to someone who does not handle money', async () => {
+    auth.admin = false; auth.perms = new Set(['customers']);
+    wrap(<TodayPage />);
+    await screen.findByText('₹1,71,250.00');                                          // the page has loaded
+    expect(screen.queryByTestId('today-bank')).toBeNull();
   });
 
   it('says which figures are creditors (suppliers) and which are debtors (customers)', async () => {

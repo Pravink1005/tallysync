@@ -701,6 +701,11 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "customers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "sundry debtors", group_parents)),
         "bank_ledgers": sorted(n for n, d in details.items()
                                if any(_is_under(d.get("parent"), g, group_parents) for g in ("bank accounts", "bank od a/c", "bank occ a/c"))),
+        # Tally gives a debit balance (money in the account) as a negative number: shown here as money you have
+        "bank_balances": {n: round(-float(d.get("balance") or 0), 2) for n, d in details.items()
+                          if any(_is_under(d.get("parent"), g, group_parents) for g in ("bank accounts", "bank od a/c", "bank occ a/c"))},
+        "cash_balances": {n: round(-float(d.get("balance") or 0), 2) for n, d in details.items()
+                          if _is_under(d.get("parent"), "cash-in-hand", group_parents) or n.strip().lower() == "cash"},
         "income_ledgers": sorted(n for n, d in details.items()
                                  if any(_is_under(d.get("parent"), g, group_parents) for g in ("sales accounts", "direct incomes", "indirect incomes"))),
         "debtor_groups": sorted({"Sundry Debtors"} | {n for n, _p in group_rows if _is_under(n, "sundry debtors", group_parents)}),
@@ -1519,6 +1524,31 @@ def post_sales_invoice(
     return res
 
 
+def _tally_ymd(d: str, fallback: str) -> str:
+    c = (d or "").replace("-", "").replace("/", "")
+    if len(c) == 8 and c[:4].isdigit():
+        return c
+    if len(c) == 8 and c[-4:].isdigit():
+        return f"{c[4:]}{c[2:4]}{c[:2]}"
+    return fallback
+
+
+def add_bank_details(entry: ET.Element, vch_date: str, amount: Decimal, instrument_no: str, mode: str = "", instrument_date: str = "") -> None:
+    """Tally's bank details on a bank ledger line (Bank Allocations): the UTR / cheque / challan number, its date and type.
+    Tally's own bank reconciliation and TallyFlow's statement matching read the number from here. `amount` is signed like
+    the ledger line (a receipt into the bank is negative). Types are the ones Pay Bill already posts: Cheque,
+    Electronic Cheque (UPI) or Inter Bank Transfer (NEFT / RTGS / IMPS / challan)."""
+    m = (mode or "").lower()
+    t_type = "Cheque" if "cheque" in m else ("Electronic Cheque" if ("upi" in m or "gpay" in m) else "Inter Bank Transfer")
+    b = ET.SubElement(entry, "BANKALLOCATIONS.LIST")
+    ET.SubElement(b, "DATE").text = vch_date
+    ET.SubElement(b, "INSTRUMENTDATE").text = _tally_ymd(instrument_date, vch_date)
+    ET.SubElement(b, "INSTRUMENTNUMBER").text = str(instrument_no).strip()
+    ET.SubElement(b, "TRANSACTIONTYPE").text = t_type
+    ET.SubElement(b, "PAYMENTMODE").text = "Transacted"
+    ET.SubElement(b, "AMOUNT").text = format(amount, ".2f")
+
+
 def post_single_receipt(
     company: str,
     date_str: str,
@@ -1535,6 +1565,9 @@ def post_single_receipt(
     host: str | None = None,
     port: int | None = None,
     billwise: bool = True,
+    instrument_no: str = "",
+    instrument_date: str = "",
+    payment_mode: str = "",
 ) -> dict:
     """Post a Receipt: the customer is credited with received + TDS + write-off against the
     invoice (Agst Ref) or On Account; the bank / cash, TDS and write-off ledgers are debited.
@@ -1578,6 +1611,8 @@ def post_single_receipt(
             ET.SubElement(e, "LEDGERNAME").text = ledger
             ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "Yes"
             ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
+            if ledger == account_ledger and (instrument_no or "").strip():   # into a bank: the UTR / cheque number in Tally's bank details
+                add_bank_details(e, tally_date, -amt, instrument_no, payment_mode, instrument_date)
     res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
     res["date"] = tally_date
     res["total_settled"] = float(total)
@@ -2898,6 +2933,8 @@ def post_tds_challan(company: str, date_str: str, bank_ledger: str, lines: list,
     ET.SubElement(cr, "LEDGERNAME").text = bank_ledger.strip()
     ET.SubElement(cr, "ISDEEMEDPOSITIVE").text = "No"
     ET.SubElement(cr, "AMOUNT").text = format(total, ".2f")
+    if (challan_no or "").strip():                     # the challan number in Tally's bank details (bank reconciliation)
+        add_bank_details(cr, voucher.findtext("DATE") or "", total, challan_no, "challan")
 
     res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
     res["amount"] = float(total)
@@ -2938,7 +2975,8 @@ def append_entry_to_excel(company: str, file_type: str, date_val, lines: list) -
     return {"success": True, "file": str(f_path), "sheet": sheet_name}
 
 
-def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr: list, reference: str = "", narration: str = "") -> bytes:
+def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr: list, reference: str = "", narration: str = "",
+                       bank: dict | None = None) -> bytes:
     """An accounting voucher with debit lines `dr` and credit lines `cr`, each [(ledger, amount)] (amounts positive)."""
     envelope = ET.Element("ENVELOPE")
     header = ET.SubElement(envelope, "HEADER")
@@ -2964,11 +3002,15 @@ def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr:
         ET.SubElement(e, "LEDGERNAME").text = name
         ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "Yes"
         ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
+        if bank and name == bank.get("ledger") and (bank.get("number") or "").strip():   # money into a bank: its reference too
+            add_bank_details(e, date_str.replace("-", "")[:8], -Decimal(str(amt)), bank["number"], bank.get("mode", ""), bank.get("date", ""))
     for name, amt in cr:
         e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
         ET.SubElement(e, "LEDGERNAME").text = name
         ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"
         ET.SubElement(e, "AMOUNT").text = format(amt, ".2f")
+        if bank and name == bank.get("ledger") and (bank.get("number") or "").strip():   # paid from a bank: challan / UTR in its bank details
+            add_bank_details(e, date_str.replace("-", "")[:8], Decimal(str(amt)), bank["number"], bank.get("mode", ""), bank.get("date", ""))
     return ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
 
 
@@ -3002,10 +3044,131 @@ def get_voucher_numbers(company: str, vch_type: str, date_from: str, date_to: st
     return out
 
 
+def get_bank_entries(company: str, bank_ledger: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None) -> list[dict]:
+    """Every voucher dated date_from..date_to (YYYY-MM-DD) with a line on `bank_ledger`, for bank reconciliation:
+    {date, type, number, master_id, ref, narration, party, direction ('in' | 'out'), amount, refs: [UTR / cheque / challan numbers]}.
+    Money into the bank is a debit on the bank line (negative in Tally). Raises ConnectionError / LookupError."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    f, t = date_from.replace("-", ""), date_to.replace("-", "")
+    q = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFBankVch</ID></HEADER>'
+         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+         f'<SVFROMDATE TYPE="Date">{f}</SVFROMDATE><SVTODATE TYPE="Date">{t}</SVTODATE></STATICVARIABLES>'
+         f'<TDL><TDLMESSAGE><COLLECTION NAME="TFBankVch"><TYPE>Voucher</TYPE>'
+         f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,Narration,PartyLedgerName,AllLedgerEntries.LedgerName,'
+         f'AllLedgerEntries.Amount,AllLedgerEntries.BankAllocations.InstrumentNumber,AllLedgerEntries.BankAllocations.InstrumentDate,'
+         f'AllLedgerEntries.BankAllocations.TransactionType</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>').encode("utf-8")
+    root = ET.fromstring(send_tally_xml(q, host, port, timeout=90))
+    bank = bank_ledger.strip().lower()
+    out: list[dict] = []
+    for v in root.findall(".//VOUCHER"):
+        d = (v.findtext("DATE") or "").strip()[:8]
+        if not d or not (f <= d <= t):
+            continue
+        total, refs, others = Decimal(0), [], []
+        for e in v.findall(".//ALLLEDGERENTRIES.LIST"):
+            name = (e.findtext("LEDGERNAME") or "").strip()
+            try:
+                amt = Decimal(e.findtext("AMOUNT") or "0")
+            except Exception:
+                amt = Decimal(0)
+            if name.lower() == bank:
+                total += amt
+                for b in e.findall("BANKALLOCATIONS.LIST"):
+                    n = (b.findtext("INSTRUMENTNUMBER") or "").strip()
+                    if n:
+                        refs.append(n)
+            elif name:
+                others.append((name, amt))
+        if total == 0 and not any((e.findtext("LEDGERNAME") or "").strip().lower() == bank for e in v.findall(".//ALLLEDGERENTRIES.LIST")):
+            continue                                                   # this bank is not in the voucher
+        narr = (v.findtext("NARRATION") or "").strip()
+        ref = (v.findtext("REFERENCE") or "").strip()
+        m = re.search(r"Ref/Inst No:\s*(\S+)", narr)
+        for extra in (ref, m.group(1) if m else ""):
+            if extra and extra not in refs:
+                refs.append(extra)
+        party = (v.findtext("PARTYLEDGERNAME") or "").strip()
+        if not party or party.lower() == bank:
+            party = max(others, key=lambda x: abs(x[1]))[0] if others else ""
+        out.append({"date": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "type": (v.findtext("VOUCHERTYPENAME") or "").strip(),
+                    "number": (v.findtext("VOUCHERNUMBER") or "").strip(), "master_id": (v.findtext("MASTERID") or "").strip(),
+                    "ref": ref, "narration": narr, "party": party,
+                    "direction": "in" if total < 0 else "out", "amount": float(abs(total)), "refs": refs})
+    return out
+
+
+def ledger_balance_on(company: str, ledger: str, on: str, host: str | None = None, port: int | None = None) -> float | None:
+    """The closing balance of one ledger at the end of `on` (YYYY-MM-DD), as money you have (a bank's debit balance is positive)."""
+    t = on.replace("-", "")
+    q = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFBal</ID></HEADER>'
+         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
+         f'<SVFROMDATE TYPE="Date">20000101</SVFROMDATE><SVTODATE TYPE="Date">{t}</SVTODATE></STATICVARIABLES>'
+         f'<TDL><TDLMESSAGE><COLLECTION NAME="TFBal"><TYPE>Ledger</TYPE><FETCH>Name,ClosingBalance</FETCH></COLLECTION></TDLMESSAGE></TDL>'
+         f'</DESC></BODY></ENVELOPE>').encode("utf-8")
+    root = ET.fromstring(send_tally_xml(q, host, port, timeout=60))
+    for l in root.findall(".//LEDGER"):
+        name = (l.get("NAME") or l.findtext("NAME") or "").strip()
+        if name.lower() == ledger.strip().lower():
+            try:
+                return round(-float(l.findtext("CLOSINGBALANCE") or 0), 2)
+            except ValueError:
+                return None
+    return None
+
+
 def next_voucher_number(numbers: list[str]) -> str:
     """The number Tally's automatic numbering is expected to give next: the highest plain number + 1 ("1" when none)."""
     nums = [int(n) for n in numbers if n.isdigit()]
     return str(max(nums) + 1) if nums else "1"
+
+
+BANK_TAG = "TF-BANK"
+
+
+def post_bank_entry(company: str, date_str: str, bank_ledger: str, direction: str, amount: float, ledger: str,
+                    gst_lines: list | None = None, reference: str = "", narration: str = "", contra: bool = False,
+                    new_ledger_group: str = "", host: str | None = None, port: int | None = None) -> dict:
+    """A bank-statement line that is not in Tally, posted from bank reconciliation:
+        money out:  Payment  Dr <ledger> (+ Dr Input GST of bank charges)   Cr <bank>
+        money in:   Receipt  Dr <bank>                                       Cr <ledger>
+        own bank / cash on the other side: a Contra instead.
+    The bank line carries the bank's reference in its bank details, so the statement line matches it at once."""
+    amt = Decimal(str(amount)).quantize(Decimal("0.01"))
+    if amt <= 0 or not (ledger or "").strip() or not (bank_ledger or "").strip():
+        return {"success": False, "message": "Choose the ledger; the amount must be more than 0."}
+    gst = [(str(k).upper(), Decimal(str(v)).quantize(Decimal("0.01"))) for k, v in (gst_lines or []) if Decimal(str(v)) > 0]
+    gst_total = sum((v for _k, v in gst), Decimal(0))
+    if gst and (direction != "out" or gst_total >= amt):
+        return {"success": False, "message": "GST can only be split from bank charges (money out), and must be less than the amount."}
+    if new_ledger_group:
+        ensure_master_ledger(company, ledger.strip(), new_ledger_group, host, port)
+    gst_dr = []
+    if gst:
+        try:
+            existing = list(get_master_ledgers(company, host, port).get("all_ledgers") or [])
+        except Exception:
+            existing = []
+        for kind, v in gst:
+            name, is_new = input_gst_ledger(kind, existing)
+            if is_new:
+                ensure_master_ledger(company, name, "Duties & Taxes", host, port)
+            gst_dr.append((name, v))
+    bank = bank_ledger.strip()
+    if direction == "out":
+        vtype = "Contra" if contra else "Payment"
+        dr, cr = [(ledger.strip(), amt - gst_total)] + gst_dr, [(bank, amt)]
+    else:
+        vtype = "Contra" if contra else "Receipt"
+        dr, cr = [(bank, amt)], [(ledger.strip(), amt)]
+    text = (narration or f"As per bank statement of {bank}").strip() + f" [{BANK_TAG}]"
+    res = parse_response_status(send_tally_xml(_plain_voucher_xml(company, vtype, date_str, dr, cr, reference=reference[:60], narration=text,
+                                                                  bank={"ledger": bank, "number": reference, "mode": ""}), host, port))
+    ok = int(res.get("created") or 0) > 0 and int(res.get("errors") or 0) == 0
+    return {"success": ok, "master_id": res.get("last_vch_id"), "vch_type": vtype, "dr": [(n, float(a)) for n, a in dr],
+            "cr": [(n, float(a)) for n, a in cr], "message": res.get("line_error") or ("" if ok else f"Tally did not accept the {vtype.lower()}.")}
 
 
 GST_FIX_TAG = "TF-GSTFIX"
@@ -3065,6 +3228,7 @@ def post_gst_payment(company: str, date_str: str, setoff_dr: list, setoff_cr: li
         total = sum(a for _n, a in cash)
         res = parse_response_status(send_tally_xml(_plain_voucher_xml(
             company, "Payment", date_str, cash, [(bank_ledger.strip(), total)], reference=challan_no,
+            bank={"ledger": bank_ledger.strip(), "number": challan_no, "mode": "challan"},
             narration=f"{tag} paid to the government" + (f" (challan {challan_no})" if challan_no else "") + " (TallyFlow)"), host, port))
         if not res.get("success"):
             if out["journal_id"]:

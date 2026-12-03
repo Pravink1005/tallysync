@@ -35,6 +35,7 @@ from backend.app.routers import (
     customers,
     tds,
     imports,
+    banking,
 )
 
 # Configure logging
@@ -124,6 +125,7 @@ app.include_router(vouchers.router)
 app.include_router(customers.router)
 app.include_router(tds.router)
 app.include_router(imports.router)
+app.include_router(banking.router)
 
 
 def _grant_permission_once(db, perm: str, if_any: set) -> None:
@@ -149,6 +151,11 @@ def _grant_pending_permission_once(db) -> None:
 def _grant_invoice_permission_once(db) -> None:
     """v2.0.15: Add Invoice, for users who could already receive payments from customers."""
     _grant_permission_once(db, "add_invoice", {"receive_payment"})
+
+
+def _grant_bank_permission_once(db) -> None:
+    """v2.1.11: Bank reconciliation, for users who could already see the reports (GST, TDS, bills and payments)."""
+    _grant_permission_once(db, "bank_reconcile", {"reports"})
 
 
 def _grant_reports_permission_once(db) -> None:
@@ -182,6 +189,13 @@ def init_system_database() -> None:
                         conn.execute(text(f"ALTER TABLE tds_deposits ADD COLUMN {col} {typ}"))
         except Exception as e:
             logger.warning(f"tds_deposits column check skipped: {e}")
+        try:  # bank reconciliation: the finished month's snapshot (databases made before it was added)
+            from sqlalchemy import inspect, text
+            if "snapshot" not in {c["name"] for c in inspect(engine).get_columns("bank_recons")}:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE bank_recons ADD COLUMN snapshot TEXT"))
+        except Exception as e:
+            logger.warning(f"bank_recons.snapshot column check skipped: {e}")
         try:  # v2.1.8: the readable `entries` view over voucher_records (open the database in any SQLite tool)
             from backend.app.services import entries as _entries
             _entries.ensure_view(engine)
@@ -199,6 +213,7 @@ def init_system_database() -> None:
             _grant_pending_permission_once(db)
             _grant_reports_permission_once(db)
             _grant_invoice_permission_once(db)
+            _grant_bank_permission_once(db)
             admin_user = db.query(User).filter(User.username == "admin").first()
             if not admin_user:
                 admin_user = User(

@@ -338,7 +338,9 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
             tds_amount=req.tds_amount, tds_ledger=tds_ledger, writeoff_amount=req.writeoff_amount,
             writeoff_ledger=wo_ledger, narration=narration, narration_tag=tag,
             billwise=customer not in set(masters.get("billwise_off") or []),
-            host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
+            host=tally_gateway._tally_host(), port=tally_gateway._tally_port(),
+            **({"instrument_no": inst_ref, "instrument_date": req.instrument_date or "", "payment_mode": req.receipt_mode}
+               if inst_ref and req.receipt_mode != "Cash" else {}))
         if replace and not out.get("success"):
             back = replace["restore"]()
             out["line_error"] = (out.get("line_error") or out.get("message") or "Tally rejected the receipt.") + (

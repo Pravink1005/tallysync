@@ -206,8 +206,18 @@ def test_entry_is_only_posted_to_the_tally_it_was_saved_for(client, superadmin_h
     tally.online = True
     body = client.post("/api/pending/post", json={}, headers=superadmin_headers).json()
     assert body["posted"] == 0
-    assert "127.0.0.1:9000" in body["results"][0]["error"]
+    assert "localhost:9000" in body["results"][0]["error"] and "localhost:9001" in body["results"][0]["error"]
     assert tally.posted == []
+
+
+def test_an_entry_saved_by_an_older_version_for_127_0_0_1_is_posted_to_the_same_local_tally(client, superadmin_headers, tally, TestingSessionLocal):
+    client.post("/api/bills", json=BILL, headers=superadmin_headers)
+    with TestingSessionLocal() as db:
+        db.query(PendingEntry).update({"tally_host": "127.0.0.1"})           # how older versions saved this PC's Tally
+        db.commit()
+    tally.online = True
+    body = client.post("/api/pending/post", json={}, headers=superadmin_headers).json()
+    assert body["posted"] == 1, body
 
 
 def test_delete_waiting_entry(client, superadmin_headers, tally):

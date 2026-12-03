@@ -119,6 +119,8 @@ class MastersResponse(BaseModel):
     vendors: List[str]
     customers: List[str] = []
     bank_ledgers: List[str] = []  # bank ledgers that really exist in Tally
+    bank_balances: Dict[str, float] = {}  # money in each bank as per Tally (negative = overdrawn)
+    cash_balances: Dict[str, float] = {}  # cash in hand as per Tally
     billwise_off: List[str] = []  # suppliers / customers with bill-wise off in Tally
     items: List[str]
     banks: List[str]

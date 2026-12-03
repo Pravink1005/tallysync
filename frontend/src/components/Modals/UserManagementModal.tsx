@@ -33,6 +33,7 @@ const AVAILABLE_PERMISSIONS = [
   { id: 'add_invoice', label: '🧾 Add Invoice (customers)' },
   { id: 'receive_payment', label: '💰 Receive Payment (customers)' },
   { id: 'customers', label: '👥 Customers (unpaid invoices, statements)' },
+  { id: 'bank_reconcile', label: '🏦 Bank reconciliation (bank statements)' },
 ];
 
 export const UserManagementModal: React.FC<UserManagementModalProps> = ({ isOpen, onClose }) => {

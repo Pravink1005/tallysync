@@ -80,7 +80,7 @@ export const PayBillPage: React.FC = () => {
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>('UPI');
   const [bankAccount, setBankAccount] = useState('');   // a real bank of the company, chosen below once its banks are read
-  const [instrumentRef, setInstrumentRef] = useState('');
+  const [instrumentRef, setInstrumentRef] = useState(searchParams.get('utr') || '');   // from bank reconciliation
   const [paymentDate, setPaymentDate] = useState(todayStr);
   const [chequeDate, setChequeDate] = useState(todayStr);
 
@@ -882,6 +882,12 @@ export const PayBillPage: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                    {bankAccount && masters?.bank_balances && bankAccount in masters.bank_balances && (
+                      <span className={`text-2xs mt-1 block ${(parseFloat(amount) || 0) > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? 'text-warn font-semibold' : 'text-text-muted'}`} data-testid="bank-balance">
+                        Balance in Tally: {formatINR(masters.bank_balances[bankAccount])}{masters.as_of ? ` (copy of ${masters.as_of})` : ''}
+                        {(parseFloat(amount) || 0) > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? ': this payment is more than that' : ''}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <div className="md:col-span-12">

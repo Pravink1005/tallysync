@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home,
+  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home, Scale,
   IndianRupee, Landmark, Receipt, ShieldCheck, Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -36,6 +36,7 @@ export function useMenuGroups(): Group[] {
       { to: '/unpaid-invoices', label: 'What to collect', hintText: 'Debtors: money your customers owe you', icon: Coins, visible: hasPermission('customers') },
       { to: '/suppliers', label: 'Supplier statements', icon: BookOpen, visible: hasPermission('all_suppliers') },
       { to: '/customers', label: 'Customer statements', icon: Users, visible: hasPermission('customers') },
+      { to: '/bank-reconcile', label: 'Bank reconciliation', hintText: 'Match the bank statement with Tally', icon: Scale, visible: hasPermission('bank_reconcile') },
     ] },
     { title: 'Tax', items: [
       // TDS is off until an administrator switches it on for the company (Settings > Rules > TDS)

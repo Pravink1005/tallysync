@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'customer';
 
-export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers' | 'add_invoice';
+export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers' | 'add_invoice' | 'bank_reconcile';
 
 export interface User {
   id?: number;
@@ -69,6 +69,9 @@ export interface MastersData {
   banks: string[];
   /** Bank ledgers that really exist in Tally (Bank Accounts, Bank OD, Bank OCC): use these for "pay from" lists. */
   bank_ledgers?: string[];
+  /** Money in each bank / cash ledger as per Tally (negative = overdrawn) */
+  bank_balances?: Record<string, number>;
+  cash_balances?: Record<string, number>;
   cash_ledgers: string[];
   groups?: string[];
   fixed_assets?: string[];

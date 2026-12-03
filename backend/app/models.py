@@ -330,3 +330,82 @@ class ImportDoc(Base):
     accept_new = Column(Integer, nullable=False, default=0)     # the user allowed new names to be created in Tally
     status = Column(String, nullable=False, default="waiting")  # waiting / posted / pending / failed / skipped / undone
     result = Column(Text, nullable=False, default="{}")         # voucher_no, ref, tally_id, pending_id, tds, message (JSON)
+
+
+class BankRecon(Base):
+    """One bank ledger + one period being reconciled with the bank's statement(s)."""
+
+    __tablename__ = "bank_recons"
+
+    id = Column(String, primary_key=True)
+    company = Column(String, nullable=False, index=True)
+    bank_ledger = Column(String, nullable=False)
+    period_from = Column(String, nullable=False)     # YYYY-MM-DD
+    period_to = Column(String, nullable=False)
+    status = Column(String, nullable=False, default="open")   # open / finished / undone
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    finished_by = Column(String, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    note = Column(Text, nullable=False, default="")
+    snapshot = Column(Text, nullable=True)           # finished: the BRS and the matched entries as they were (JSON)
+
+
+class BankStatement(Base):
+    """One uploaded bank statement file of a reconciliation."""
+
+    __tablename__ = "bank_statements"
+
+    id = Column(String, primary_key=True)
+    recon_id = Column(String, nullable=False, index=True)
+    file_name = Column(String, nullable=False, default="")
+    uploaded_by = Column(String, nullable=False)
+    uploaded_at = Column(DateTime, nullable=False, default=datetime.now)
+    lines = Column(Integer, nullable=False, default=0)
+    skipped = Column(Integer, nullable=False, default=0)       # rows without a date / amount (titles, totals)
+    duplicates = Column(Integer, nullable=False, default=0)    # lines already uploaded before
+    outside = Column(Integer, nullable=False, default=0)       # lines outside the period (left out)
+    opening = Column(Float, nullable=True)
+    closing = Column(Float, nullable=True)
+    first_date = Column(String, nullable=True)
+    last_date = Column(String, nullable=True)
+    balance_ok = Column(Integer, nullable=True)
+    mapping = Column(Text, nullable=False, default="{}")
+
+
+class BankLine(Base):
+    """One line of a bank statement."""
+
+    __tablename__ = "bank_lines"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    recon_id = Column(String, nullable=False, index=True)
+    statement_id = Column(String, nullable=False, index=True)
+    company = Column(String, nullable=False)
+    bank_ledger = Column(String, nullable=False)
+    dup_key = Column(String, nullable=False, index=True)       # the same line uploaded again has the same key
+    row_no = Column(Integer, nullable=False, default=0)
+    txn_date = Column(String, nullable=False)
+    value_date = Column(String, nullable=True)
+    narration = Column(Text, nullable=False, default="")
+    ref = Column(String, nullable=False, default="")
+    out_amt = Column(Float, nullable=False, default=0)
+    in_amt = Column(Float, nullable=False, default=0)
+    balance = Column(Float, nullable=True)
+    explained = Column(Text, nullable=True)                    # the user's reason for a bank-only line that is not posted
+
+
+class BankMatch(Base):
+    """Bank line(s) <-> Tally voucher(s) (by MasterID) that are the same money."""
+
+    __tablename__ = "bank_matches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    recon_id = Column(String, nullable=False, index=True)
+    line_ids = Column(Text, nullable=False, default="[]")
+    master_ids = Column(Text, nullable=False, default="[]")
+    how = Column(String, nullable=False, default="")
+    state = Column(String, nullable=False, default="auto")     # auto / suggested / accepted / manual
+    others = Column(Integer, nullable=False, default=0)        # other entries that could also be it (suggestions)
+    created_by = Column(String, nullable=False, default="")
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
