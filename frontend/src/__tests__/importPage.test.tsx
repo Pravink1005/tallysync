@@ -119,4 +119,28 @@ describe('Import from Excel', () => {
     fireEvent.click(within(row).getByLabelText(/Yes, this is a different supplier/));
     expect(create.disabled).toBe(false);
   });
+  it('Create all makes every name with nothing like it in one click, after a confirm; two spellings are joined first', async () => {
+    const p = (name: string, over: Record<string, unknown> = {}) => ({ key: `party|${name.toLowerCase()}`, kind: 'party', name, similar: [], lookalike: '', docs: 1, twins: [], ...over });
+    const nn = [p('Kaveri Agencies'), p('Zenith Plastics'), p('AADHITH.M', { twins: ['Aadhith M'] }), p('Aadhith M', { twins: ['AADHITH.M'] }),
+      p('Ravi Steels', { similar: ['Ravi Steel Traders'] })];
+    const NEW = { ...batch('checked', [doc(1, 'K-1', 'new')], { new: 5 }), new_names: nn, party_groups: ['Sundry Creditors', 'Local Suppliers'] };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: NEW });
+    vi.mocked(api.put).mockResolvedValue({ data: { ...NEW, created_names: 2 } });
+    await checkFile();
+    const bar = screen.getByTestId('create-all');
+    expect(bar.textContent).toContain('2 new suppliers have no similar name');
+    expect(bar.textContent).toContain('3 other names look like a name in Tally or in this file');
+    fireEvent.change(within(bar).getByLabelText('Group for all'), { target: { value: 'Local Suppliers' } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Create all 2 in Tally' }));
+    const ask = within(bar).getByRole('dialog');
+    expect(ask.textContent).toContain('Create 2 suppliers under Local Suppliers?');
+    expect(ask.textContent).toContain('Kaveri Agencies, Zenith Plastics');
+    expect(api.put).not.toHaveBeenCalled();                                       // nothing before the confirm
+    fireEvent.click(within(ask).getByRole('button', { name: 'Yes, create 2' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/imports/b1/names/all', { group: 'Local Suppliers' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('2 new names will be created in Tally', expect.any(String)));
+    const twin = screen.getAllByTestId('twins')[0];
+    fireEvent.click(within(twin).getByRole('button', { name: 'Write it as “Aadhith M”' }));
+    await waitFor(() => expect(api.put).toHaveBeenLastCalledWith('/imports/b1/names', { kind: 'party', name: 'AADHITH.M', action: 'merge', use: 'Aadhith M' }));
+  });
 });

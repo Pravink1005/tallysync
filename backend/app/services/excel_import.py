@@ -693,7 +693,63 @@ def new_names(db: Session, b: ImportBatch, items: List[Dict[str, Any]]) -> List[
             row = out.setdefault(key, {"key": key, "kind": n["kind"], "name": n["name"], "similar": n.get("similar") or [],
                                        "lookalike": n.get("lookalike") or "", "docs": 0, **{k: v for k, v in (dec.get(key) or {}).items()}})
             row["docs"] += 1
-    return sorted(out.values(), key=lambda r: (r["kind"] != "party", r["name"].lower()))
+    rows = sorted(out.values(), key=lambda r: (r["kind"] != "party", r["name"].lower()))
+    for r in rows:   # two spellings of one name in the file ('AADHITH.M' / 'Aadhith M'): one of them is to be used for both
+        r["twins"] = [o["name"] for o in rows if o is not r and o["kind"] == r["kind"] and _twins(r["name"], o["name"])]
+    return rows
+
+
+def _squash(s: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", _key(s))
+
+
+def _twins(a: str, b: str) -> bool:
+    x, y = _squash(a), _squash(b)
+    return bool(x) and (x == y or difflib.SequenceMatcher(None, x, y).ratio() >= 0.88)
+
+
+def _doc_items(db: Session, b: ImportBatch) -> List[Dict[str, Any]]:
+    return [{"status": d.status, "result": json.loads(d.result or "{}")} for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id).all()]
+
+
+def _retry_failed_with(db: Session, b: ImportBatch, names: List[str]) -> None:
+    """Bills / invoices that failed because of one of these names are checked again."""
+    keys = {_key(n) for n in names}
+    for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id, ImportDoc.status == "failed").all():
+        if any(_key(n.get("name")) in keys for n in (json.loads(d.result or "{}").get("preview") or {}).get("new") or []) \
+                or _key(json.loads(d.data).get("party")) in keys:
+            d.status, d.result = "waiting", json.dumps({k: v for k, v in json.loads(d.result or "{}").items() if k == "preview"})
+
+
+def safe_to_create(n: Dict[str, Any]) -> bool:
+    """A new customer / supplier that can be created with one click for all: nothing like it in Tally or elsewhere in the file."""
+    return n["kind"] == "party" and not n.get("create") and not n.get("similar") and not n.get("lookalike") and not n.get("twins")
+
+
+def create_all(db: Session, user: User, b: ImportBatch, group: Optional[str] = None) -> int:
+    """'Create all new names': every new customer / supplier that is safe_to_create is allowed, under one group. Names that
+    look like a name in Tally or another name of the file are left for the user to decide one by one."""
+    todo = [n for n in new_names(db, b, _doc_items(db, b)) if safe_to_create(n)]
+    if not todo:
+        return 0
+    ctx = Context(db, b.company, b.kind, [], b.id)
+    groups = ctx.party_groups
+    grp = (group or groups[0]).strip()
+    if grp.lower() not in {g.lower() for g in groups}:
+        raise _err(422, f"Choose a group that exists in Tally under {'Sundry Creditors' if b.kind == 'bill' else 'Sundry Debtors'}: {', '.join(groups)}.")
+    grp = next(g for g in groups if g.lower() == grp.lower())
+    dec = get_decisions(db, b.id)
+    now = datetime.now().isoformat(timespec="seconds")
+    for n in todo:
+        dec[n["key"]] = {"create": True, "name": n["name"].strip(), "group": grp, "confirm_similar": False, "by": user.username, "at": now}
+    _save_decisions(db, b.id, dec)
+    _retry_failed_with(db, b, [n["name"] for n in todo])
+    db.commit()
+    check_batch(db, b)
+    word = "supplier" if b.kind == "bill" else "customer"
+    _audit(user, "IMPORT_NEW_NAME", b.company, b.id, f"Import {b.id}: {len(todo)} new {word}s allowed at once (group {grp}): "
+           + ", ".join(n["name"] for n in todo)[:900])
+    return len(todo)
 
 
 def decide_name(db: Session, user: User, b: ImportBatch, kind: str, name: str, action: str, group: Optional[str] = None,
@@ -704,12 +760,18 @@ def decide_name(db: Session, user: User, b: ImportBatch, kind: str, name: str, a
     key = f"{kind}|{_key(name)}"
     dec = get_decisions(db, b.id)
     word = ("Supplier" if b.kind == "bill" else "Customer") if kind == "party" else "Sales ledger"
-    if action == "use":
-        ctx = Context(db, b.company, b.kind, [], b.id)
-        pool = ctx.by_lower if kind == "party" else ctx.ledgers
-        target = pool.get(_key(use))
-        if not target:
-            raise _err(422, f"'{use}' is not a {word.lower()} in Tally.")
+    if action in ("use", "merge"):
+        if action == "use":
+            ctx = Context(db, b.company, b.kind, [], b.id)
+            pool = ctx.by_lower if kind == "party" else ctx.ledgers
+            target = pool.get(_key(use))
+            if not target:
+                raise _err(422, f"'{use}' is not a {word.lower()} in Tally.")
+        else:   # the same name spelt another way in this file: that spelling is used for both
+            target = next((n["name"] for n in new_names(db, b, _doc_items(db, b)) if n["kind"] == kind and _key(n["name"]) == _key(use)
+                           and _key(use) != _key(name)), "")
+            if not target:
+                raise _err(422, f"'{use}' is not another new name in this file.")
         for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id).all():
             if d.status not in ("waiting", "failed"):
                 continue
@@ -723,10 +785,11 @@ def decide_name(db: Session, user: User, b: ImportBatch, kind: str, name: str, a
                         ln["ledger"], changed = target, True
             if changed:
                 d.data = json.dumps(data)
-        if kind == "party":
+        if kind == "party" and action == "use":
             remember(db, b.company, b.kind, name, target)
         dec.pop(key, None)
-        summary = f"Import {b.id}: '{name}' changed to the existing {word.lower()} '{target}'"
+        summary = f"Import {b.id}: '{name}' changed to the existing {word.lower()} '{target}'" if action == "use" else \
+            f"Import {b.id}: '{name}' written as '{target}' (one {word.lower()} spelt two ways in the file)"
     elif action == "create":
         ctx = Context(db, b.company, b.kind, [], b.id)
         groups = ctx.party_groups if kind == "party" else ["Sales Accounts"]
@@ -749,12 +812,9 @@ def decide_name(db: Session, user: User, b: ImportBatch, kind: str, name: str, a
         dec.pop(key, None)
         summary = f"Import {b.id}: choice for '{name}' removed"
     else:
-        raise _err(422, "Action must be create, use or undo.")
+        raise _err(422, "Action must be create, use, merge or undo.")
     _save_decisions(db, b.id, dec)
-    for d in db.query(ImportDoc).filter(ImportDoc.batch_id == b.id, ImportDoc.status == "failed").all():
-        if any(_key(n.get("name")) == _key(name) for n in (json.loads(d.result or "{}").get("preview") or {}).get("new") or []) \
-                or _key(json.loads(d.data).get("party")) == _key(name):
-            d.status, d.result = "waiting", json.dumps({k: v for k, v in json.loads(d.result or "{}").items() if k == "preview"})
+    _retry_failed_with(db, b, [name])
     db.commit()
     check_batch(db, b)
     _audit(user, "IMPORT_NEW_NAME", b.company, b.id, summary)

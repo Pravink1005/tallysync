@@ -97,8 +97,8 @@ def change(batch_id: str, doc_id: int, body: DocChange, current_user: User = Dep
 class NameChoice(BaseModel):
     kind: str = Field("party", pattern="^(party|ledger)$", description="party = supplier / customer; ledger = sales ledger")
     name: str = Field(..., min_length=1, description="The name as written in the file")
-    action: str = Field(..., pattern="^(create|use|undo)$")
-    use: Optional[str] = Field(None, description="action=use: the existing Tally name to use instead")
+    action: str = Field(..., pattern="^(create|use|merge|undo)$")
+    use: Optional[str] = Field(None, description="action=use: the existing Tally name to use instead; action=merge: the other spelling in this file")
     group: Optional[str] = Field(None, description="action=create: the group in Tally (an existing one)")
     pan: Optional[str] = Field(None, description="action=create, new supplier: its PAN (saved under Supplier PAN)")
     confirm_similar: bool = Field(False, description="action=create: yes, it is different from the look-alike name in Tally")
@@ -111,6 +111,19 @@ def name_choice(batch_id: str, body: NameChoice, current_user: User = Depends(ge
     b = ei.get_batch(db, current_user, batch_id)
     ei.decide_name(db, current_user, b, body.kind, body.name, body.action, body.group, body.pan, body.confirm_similar, body.use)
     return ei.to_dict(db, b)
+
+
+class CreateAll(BaseModel):
+    group: Optional[str] = Field(None, description="the group in Tally for all of them (an existing one)")
+
+
+@router.put("/{batch_id}/names/all")
+def create_all_names(batch_id: str, body: CreateAll, current_user: User = Depends(get_current_active_user),
+                     db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Allow every new customer / supplier that has nothing like it in Tally or in the file, in one go."""
+    b = ei.get_batch(db, current_user, batch_id)
+    n = ei.create_all(db, current_user, b, body.group)
+    return {**ei.to_dict(db, b), "created_names": n}
 
 
 @router.post("/{batch_id}/post")

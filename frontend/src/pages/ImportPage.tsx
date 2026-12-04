@@ -34,7 +34,7 @@ export interface ImportBatch {
 }
 export interface NewName {
   key: string; kind: 'party' | 'ledger'; name: string; similar: string[]; lookalike: string; docs: number;
-  create?: boolean; group?: string; pan?: string | null; confirm_similar?: boolean;
+  create?: boolean; group?: string; pan?: string | null; confirm_similar?: boolean; twins?: string[];
 }
 
 const WORD = { bill: 'bill', invoice: 'invoice' } as const;
@@ -118,6 +118,14 @@ export const ImportPage: React.FC = () => {
     if (!batch) return;
     try { setBatchOf((await api.put<ImportBatch>(`/imports/${batch.id}/names`, body)).data); }
     catch (e) { error('Not saved', apiError(e, 'Try again.')); }
+  };
+  const createAll = async (group: string) => {
+    if (!batch) return;
+    try {
+      const r = (await api.put<ImportBatch & { created_names: number }>(`/imports/${batch.id}/names/all`, { group })).data;
+      setBatchOf(r);
+      success(`${r.created_names} new name${r.created_names === 1 ? '' : 's'} will be created in Tally`, `They are created when the ${WORD[batch.kind]}s are posted.`);
+    } catch (e) { error('Not saved', apiError(e, 'Try again.')); }
   };
   const change = async (doc: ImportDocRow, body: Record<string, unknown>) => {
     if (!batch) return;
@@ -284,7 +292,7 @@ export const ImportPage: React.FC = () => {
               <b>Not deleted:</b><ul className="mt-1 list-disc pl-5">{batch.undo.kept.map((k) => <li key={k}>{k}</li>)}</ul></div>)}
 
           {(batch.new_names || []).length > 0 && batch.status !== 'undone' && (
-            <NewNamesPanel kind={kind} names={batch.new_names || []} groups={batch.party_groups || []} onDecide={decide} />)}
+            <NewNamesPanel kind={kind} names={batch.new_names || []} groups={batch.party_groups || []} onDecide={decide} onCreateAll={createAll} />)}
 
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
             {([['all', 'All'], ['ready', 'Ready'], ['check', 'Check'], ['new', 'New'], ['problem', 'Problem'], ['done', 'Posted / not posted']] as [typeof filter, string][]).map(([k, t]) => (
@@ -421,14 +429,45 @@ export const EditDocModal: React.FC<{ kind: Kind; company: string; doc: ImportDo
 };
 
 /** Names in the file that are not in Tally: one decision per name (use an existing name, or create it) for every bill / invoice that has it. */
-export const NewNamesPanel: React.FC<{ kind: Kind; names: NewName[]; groups: string[]; onDecide: (b: Record<string, unknown>) => void }> = ({ kind, names, groups, onDecide }) => {
+/** A new customer / supplier that can be created with the others in one click: nothing like it in Tally or elsewhere in the file. */
+const safeToCreate = (n: NewName) => n.kind === 'party' && !n.create && !n.similar.length && !n.lookalike && !(n.twins || []).length;
+
+export const NewNamesPanel: React.FC<{ kind: Kind; names: NewName[]; groups: string[]; onDecide: (b: Record<string, unknown>) => void;
+  onCreateAll?: (group: string) => void }> = ({ kind, names, groups, onDecide, onCreateAll }) => {
   const open = names.filter((n) => !n.create || (n.lookalike && !n.confirm_similar)).length;
+  const safe = names.filter(safeToCreate);
+  const [group, setGroup] = useState(groups[0] || '');
+  const [asking, setAsking] = useState(false);
+  const who = kind === 'bill' ? 'supplier' : 'customer';
+  const rest = names.filter((n) => !n.create && !safeToCreate(n)).length;
   return (
     <section className="rounded-xl border border-info/40 bg-info/5 p-4 text-sm space-y-3" aria-label="New names">
       <div>
         <h3 className="font-bold text-text">New names: not in Tally ({names.length}{open ? `, ${open} to decide` : ''})</h3>
         <p className="text-xs text-text-muted">Decide once for each name; it applies to every {WORD[kind]} that uses it. A spelling mistake would make a second {kind === 'bill' ? 'supplier' : 'customer'}, so pick the existing name when it is the same.</p>
       </div>
+      {onCreateAll && safe.length > 0 && (
+        <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-2" data-testid="create-all">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-text">{safe.length} new {who}{safe.length === 1 ? '' : 's'} have no similar name in Tally or in this file.</span>
+            <select aria-label="Group for all" value={group} onChange={(e) => setGroup(e.target.value)} className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs">
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}</select>
+            <button type="button" onClick={() => setAsking(true)}
+              className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">Create all {safe.length} in Tally</button>
+          </div>
+          {rest > 0 && <p className="text-xs text-text-muted">{rest} other name{rest === 1 ? '' : 's'} look like a name in Tally or in this file: decide {rest === 1 ? 'it' : 'those'} one by one below.</p>}
+          {asking && (
+            <div role="dialog" aria-label="Create all new names" className="rounded-lg border border-border bg-surface p-3 space-y-2">
+              <p className="text-sm font-semibold text-text">Create {safe.length} {who}{safe.length === 1 ? '' : 's'} under {group}?</p>
+              <p className="max-h-32 overflow-y-auto text-xs text-text-muted">{safe.map((n) => n.name).join(', ')}</p>
+              <p className="text-xs text-text-muted">They are created in Tally when the {WORD[kind]}s are posted. Until then you can still change any of them.</p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { setAsking(false); onCreateAll(group); }}
+                  className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold">Yes, create {safe.length}</button>
+                <button type="button" onClick={() => setAsking(false)} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Cancel</button>
+              </div>
+            </div>)}
+        </div>)}
       {names.map((n) => <NewNameRow key={n.key} kind={kind} n={n} groups={groups} onDecide={onDecide} />)}
     </section>
   );
@@ -451,6 +490,13 @@ const NewNameRow: React.FC<{ kind: Kind; n: NewName; groups: string[]; onDecide:
             <button type="button" onClick={() => onDecide({ ...base, action: 'undo' })} className="underline text-text-muted">Change</button></span>
         ) : <span className="text-xs font-bold text-info">To decide</span>}
       </div>
+      {!done && (n.twins || []).length > 0 && (
+        <div className="mt-2 rounded-lg border border-warn/40 bg-warn/5 p-2 text-xs space-y-1.5" data-testid="twins">
+          <div className="font-semibold text-warn">Also in this file, spelt differently: {(n.twins || []).map((t) => `“${t}”`).join(', ')}. If it is the same {what.toLowerCase()}, use one spelling.</div>
+          <div className="flex flex-wrap gap-1.5">{(n.twins || []).map((t) => (
+            <button key={t} type="button" onClick={() => onDecide({ ...base, action: 'merge', use: t })}
+              className="px-2.5 py-1 rounded-lg border border-primary/40 text-primary font-bold hover:bg-primary/10">Write it as “{t}”</button>))}</div>
+        </div>)}
       {!done && (
         <div className="mt-2 grid gap-3 md:grid-cols-2">
           <div>

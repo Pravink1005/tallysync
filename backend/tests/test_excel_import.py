@@ -432,3 +432,33 @@ def test_tally_in_educational_mode_is_found_once_and_remembered(client, superadm
     with TestingSessionLocal() as db:
         db.query(AppSetting).filter(AppSetting.key.like("tally_edu|%")).delete(synchronize_session=False)
         db.commit()
+
+
+def test_create_all_allows_only_names_with_nothing_like_them_and_two_spellings_are_joined(client, superadmin_headers, tally):
+    rows = [bill(date(2026, 12, 1), "Kaveri Agencies", "K-1", "Paper", 100), bill(date(2026, 12, 1), "Kaveri Agencies", "K-2", "Ink", 50),
+            bill(date(2026, 12, 2), "Zenith Plastics", "Z-1", "Paper", 10),
+            bill(date(2026, 12, 2), "AADHITH.M", "A-1", "Paper", 10), bill(date(2026, 12, 2), "Aadhith M", "A-2", "Paper", 20),
+            bill(date(2026, 12, 3), "Ravi Steels", "RS-1", "Steel", 1000),          # like 'Ravi Steel Traders' in Tally
+            bill(date(2026, 12, 3), "Sharma Stationer", "S-1", "Paper", 100)]       # looks like 'Sharma Stationers'
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    nn = {n["name"]: n for n in rep["new_names"]}
+    assert nn["AADHITH.M"]["twins"] == ["Aadhith M"] and nn["Kaveri Agencies"]["twins"] == []
+    r = client.put(f"/api/imports/{rep['id']}/names/all", json={"group": "Made Up Group"}, headers=superadmin_headers)
+    assert r.status_code == 422
+    out = client.put(f"/api/imports/{rep['id']}/names/all", json={}, headers=superadmin_headers).json()
+    assert out["created_names"] == 2
+    nn = {n["name"]: n for n in out["new_names"]}
+    assert {k for k, n in nn.items() if n.get("create")} == {"Kaveri Agencies", "Zenith Plastics"}
+    assert nn["Kaveri Agencies"]["group"] == "Sundry Creditors"
+    d = docs_by_ref(out)
+    assert (d["K-1"]["label"], d["K-2"]["label"], d["Z-1"]["label"]) == ("ready", "ready", "ready")
+    assert {d[r]["label"] for r in ("A-1", "A-2", "RS-1", "S-1")} == {"new"}                   # left to decide one by one
+    assert "2 new suppliers allowed at once" in get_audit_logs(company=CO, action="IMPORT_NEW_NAME", limit=1)[0]["diff_summary"]
+    # one spelling for both: then it is safe and is created by the next 'create all'
+    assert names(client, superadmin_headers, rep["id"], name="AADHITH.M", action="merge", use="Nobody").status_code == 422
+    out = names(client, superadmin_headers, rep["id"], name="AADHITH.M", action="merge", use="Aadhith M").json()
+    assert {x["data"]["party"] for x in out["docs"] if x["data"]["ref"] in ("A-1", "A-2")} == {"Aadhith M"}
+    nn = {n["name"]: n for n in out["new_names"]}
+    assert "AADHITH.M" not in nn and nn["Aadhith M"]["docs"] == 2 and nn["Aadhith M"]["twins"] == []
+    out = client.put(f"/api/imports/{rep['id']}/names/all", json={}, headers=superadmin_headers).json()
+    assert out["created_names"] == 1 and {docs_by_ref(out)[r]["label"] for r in ("A-1", "A-2")} == {"ready"}
