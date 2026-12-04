@@ -113,7 +113,7 @@ export function calculateDaysElapsed(dateStr?: any): number | null {
 export function formatINR(amount: number | string | null | undefined): string {
   const num = typeof amount === 'number' ? amount : parseFloat(String(amount || 0));
   if (isNaN(num)) return '₹0.00';
-  return '₹' + num.toLocaleString('en-IN', {
+  return '₹' + (Math.abs(num) < 0.005 ? 0 : num).toLocaleString('en-IN', {   // never '₹-0.00'
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });

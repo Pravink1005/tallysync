@@ -61,6 +61,7 @@ describe('calculateDaysElapsed', () => {
 describe('formatINR', () => {
   it('formats numeric values into Indian Rupee strings with commas', () => {
     expect(formatINR(0)).toBe('₹0.00');
+    expect(formatINR(-0.001)).toBe('₹0.00');   // a zero balance read back as -0.00
     expect(formatINR(1500)).toBe('₹1,500.00');
     expect(formatINR(243700)).toBe('₹2,43,700.00');
     expect(formatINR('271454')).toBe('₹2,71,454.00');

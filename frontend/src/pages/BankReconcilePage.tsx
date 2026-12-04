@@ -130,7 +130,11 @@ export const BankReconcilePage: React.FC = () => {
   const done = review?.status === 'finished';
   const checkAll = () => run('check', async () => { setChecked((await api.get<CheckResult>('/banking/check', { params: { company } })).data); });
   const remove = () => { if (review && window.confirm(`Delete this reconciliation of ${review.bank_ledger} (${dmy(review.period_from)} to ${dmy(review.period_to)})? Its statements and matches go; Tally is not changed.`))
-    run('act', async () => { await api.delete(`/banking/reconciliations/${review.id}`); setReview(null); success('Reconciliation deleted', ''); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }); };
+    run('act', async () => {
+      await api.delete(`/banking/reconciliations/${review.id}`);
+      await qc.refetchQueries({ queryKey: ['bank-accounts'] });   // the list without it first, so its Open button never shows again
+      setReview(null); success('Reconciliation deleted', '');
+    }); };
   const undo = () => { if (review && window.confirm('Open this finished month again? It can then be changed and must be finished again.'))
     act(() => api.delete(`/banking/reconciliations/${review.id}/finish`), 'The month is open again').then(() => qc.invalidateQueries({ queryKey: ['bank-accounts'] })); };
   // a customer receipt / supplier payment not in Tally: entered on its own screen (it settles bills), with the bank line's amount and UTR
@@ -497,7 +501,8 @@ const FinishModal: React.FC<{ review: Review; onClose: () => void; onDone: (r: R
 /** The bank reconciliation statement, with its PDF. */
 const BrsModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
   const { error } = useToast();
-  const q = useQuery<Brs>({ queryKey: ['brs', id], queryFn: async () => (await api.get(`/banking/reconciliations/${id}/brs`)).data, retry: false });
+  // read afresh each time it opens: entries posted, linked or a month finished since the last look change it
+  const q = useQuery<Brs>({ queryKey: ['brs', id], queryFn: async () => (await api.get(`/banking/reconciliations/${id}/brs`)).data, retry: false, gcTime: 0, refetchOnMount: 'always' });
   const r = q.data;
   const row = (t: string, v: number | null | undefined, bold = false) => <tr className={bold ? 'font-bold border-t border-border' : ''}><td className="py-1">{t}</td><td className="py-1 text-right font-mono">{v == null ? '?' : formatINR(v)}</td></tr>;
   const ents = (t: string, l: Entry[]) => l.length > 0 && (<div><div className="font-bold text-xs mt-2">{t}</div><table className="w-full text-xs"><tbody>

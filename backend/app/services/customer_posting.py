@@ -96,7 +96,9 @@ def invoice_figures(req: InvoiceRequest) -> Dict[str, Any]:
 def _tally_err(res: Dict[str, Any], what: str) -> HTTPException:
     err = res.get("line_error") or res.get("message") or f"Tally rejected the {what}."
     if any(w in err.lower() for w in ["date", "period", "financial year"]):
-        err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally. TallyPrime EDU (Educational mode) also accepts only the 1st, 2nd and 31st of a month.)"
+        err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally."
+        # 'Out of Range' is a licensed Tally's answer for a date outside the books: no Educational-mode tip then
+        err += ")" if "out of range" in err.lower() else " TallyPrime EDU (Educational mode) also accepts only the 1st, 2nd and 31st of a month.)"
     return HTTPException(status.HTTP_400_BAD_REQUEST, f"Tally did not accept the {what}: {err}")
 
 

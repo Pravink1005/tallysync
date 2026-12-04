@@ -1539,11 +1539,14 @@ def add_bank_details(entry: ET.Element, vch_date: str, amount: Decimal, instrume
     the ledger line (a receipt into the bank is negative). Types are the ones Pay Bill already posts: Cheque,
     Electronic Cheque (UPI) or Inter Bank Transfer (NEFT / RTGS / IMPS / challan)."""
     m = (mode or "").lower()
-    t_type = "Cheque" if "cheque" in m else ("Electronic Cheque" if ("upi" in m or "gpay" in m) else "Inter Bank Transfer")
+    number = str(instrument_no or "").strip()
+    t_type = "Cheque" if "cheque" in m else ("Electronic Cheque" if ("upi" in m or "gpay" in m) else
+                                             "Inter Bank Transfer" if number else "Others")   # no number: bank charges, interest
     b = ET.SubElement(entry, "BANKALLOCATIONS.LIST")
     ET.SubElement(b, "DATE").text = vch_date
     ET.SubElement(b, "INSTRUMENTDATE").text = _tally_ymd(instrument_date, vch_date)
-    ET.SubElement(b, "INSTRUMENTNUMBER").text = str(instrument_no).strip()
+    if number:
+        ET.SubElement(b, "INSTRUMENTNUMBER").text = number
     ET.SubElement(b, "TRANSACTIONTYPE").text = t_type
     ET.SubElement(b, "PAYMENTMODE").text = "Transacted"
     ET.SubElement(b, "AMOUNT").text = format(amount, ".2f")
@@ -3002,14 +3005,14 @@ def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr:
         ET.SubElement(e, "LEDGERNAME").text = name
         ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "Yes"
         ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
-        if bank and name == bank.get("ledger") and (bank.get("number") or "").strip():   # money into a bank: its reference too
+        if bank and name == bank.get("ledger") and ((bank.get("number") or "").strip() or bank.get("always")):   # money into a bank: its reference too
             add_bank_details(e, date_str.replace("-", "")[:8], -Decimal(str(amt)), bank["number"], bank.get("mode", ""), bank.get("date", ""))
     for name, amt in cr:
         e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
         ET.SubElement(e, "LEDGERNAME").text = name
         ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"
         ET.SubElement(e, "AMOUNT").text = format(amt, ".2f")
-        if bank and name == bank.get("ledger") and (bank.get("number") or "").strip():   # paid from a bank: challan / UTR in its bank details
+        if bank and name == bank.get("ledger") and ((bank.get("number") or "").strip() or bank.get("always")):   # paid from a bank: challan / UTR in its bank details
             add_bank_details(e, date_str.replace("-", "")[:8], Decimal(str(amt)), bank["number"], bank.get("mode", ""), bank.get("date", ""))
     return ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
 
@@ -3135,7 +3138,8 @@ def post_bank_entry(company: str, date_str: str, bank_ledger: str, direction: st
         money out:  Payment  Dr <ledger> (+ Dr Input GST of bank charges)   Cr <bank>
         money in:   Receipt  Dr <bank>                                       Cr <ledger>
         own bank / cash on the other side: a Contra instead.
-    The bank line carries the bank's reference in its bank details, so the statement line matches it at once."""
+    The bank line carries the bank's reference in its bank details, so the statement line matches it at once; with no
+    reference (charges, interest) it still gets bank details (type Others, the statement date), as Tally's own entry would."""
     amt = Decimal(str(amount)).quantize(Decimal("0.01"))
     if amt <= 0 or not (ledger or "").strip() or not (bank_ledger or "").strip():
         return {"success": False, "message": "Choose the ledger; the amount must be more than 0."}
@@ -3165,7 +3169,7 @@ def post_bank_entry(company: str, date_str: str, bank_ledger: str, direction: st
         dr, cr = [(bank, amt)], [(ledger.strip(), amt)]
     text = (narration or f"As per bank statement of {bank}").strip() + f" [{BANK_TAG}]"
     res = parse_response_status(send_tally_xml(_plain_voucher_xml(company, vtype, date_str, dr, cr, reference=reference[:60], narration=text,
-                                                                  bank={"ledger": bank, "number": reference, "mode": ""}), host, port))
+                                                                  bank={"ledger": bank, "number": reference, "mode": "", "always": True}), host, port))
     ok = int(res.get("created") or 0) > 0 and int(res.get("errors") or 0) == 0
     return {"success": ok, "master_id": res.get("last_vch_id"), "vch_type": vtype, "dr": [(n, float(a)) for n, a in dr],
             "cr": [(n, float(a)) for n, a in cr], "message": res.get("line_error") or ("" if ok else f"Tally did not accept the {vtype.lower()}.")}

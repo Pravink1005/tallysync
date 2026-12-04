@@ -303,7 +303,7 @@ def link(db: Session, user: User, recon: BankRecon, line_ids: List[int], master_
     a_bank = sum(bm.paise(x.out_amt or x.in_amt) for x in lines)
     a_tally = sum(bm.paise(e["amount"]) for e in chosen)
     if a_bank != a_tally:
-        raise _err(422, f"The amounts do not agree: bank Rs. {a_bank / 100:,.2f}, Tally Rs. {a_tally / 100:,.2f}.")
+        raise _err(422, f"The amounts do not agree: bank {_rs(a_bank / 100)}, Tally {_rs(a_tally / 100)}.")
     for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all():   # whatever these were matched with goes
         if set(json.loads(mt.line_ids)) & set(line_ids) or set(json.loads(mt.master_ids)) & set(master_ids):
             db.delete(mt)
@@ -313,7 +313,7 @@ def link(db: Session, user: User, recon: BankRecon, line_ids: List[int], master_
                      how="by hand", state="manual", created_by=user.username, created_at=datetime.now()))
     db.commit()
     _audit(user, "BANK_MATCH_ACCEPTED", recon, f"Bank line(s) {sorted(set(line_ids))} linked by hand with Tally "
-           + ", ".join(f"{e['type']} {e['number']}" for e in chosen) + f" (Rs. {a_bank / 100:,.2f})")
+           + ", ".join(f"{e['type']} {e['number']}" for e in chosen) + f" ({_rs(a_bank / 100)})")
 
 
 def explain(db: Session, user: User, recon: BankRecon, line_id: int, reason: str) -> None:
@@ -329,7 +329,7 @@ def explain(db: Session, user: User, recon: BankRecon, line_id: int, reason: str
                 raise _err(409, "This line is matched. Unlink it first.")
     x.explained = reason or None
     db.commit()
-    _audit(user, "BANK_LINE_EXPLAINED", recon, f"Bank line {x.txn_date} Rs. {(x.out_amt or x.in_amt):,.2f}: "
+    _audit(user, "BANK_LINE_EXPLAINED", recon, f"Bank line {x.txn_date} {_rs((x.out_amt or x.in_amt))}: "
            + (f"explained: {reason}" if reason else "explanation removed"))
 
 
@@ -517,7 +517,7 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     db.commit()
     tally_gateway.forget_company_reads(recon.company)
     gst_txt = f" incl. GST {sum(a for _k, a in gst_lines):,.2f}" if gst_lines else ""
-    _audit(user, "BANK_ENTRY_POSTED", recon, f"{res['vch_type']} posted from bank line {x.txn_date} Rs. {amt:,.2f}{gst_txt}: "
+    _audit(user, "BANK_ENTRY_POSTED", recon, f"{res['vch_type']} posted from bank line {x.txn_date} {_rs(amt)}{gst_txt}: "
            f"{ledger} / {recon.bank_ledger} (Tally MasterID {res['master_id']})")
     return {"master_id": str(res["master_id"]), "vch_type": res["vch_type"], "ledger": ledger, "amount": amt, "gst": gst_lines,
             "new_ledger": bool(new_group)}
@@ -580,7 +580,7 @@ def finish(db: Session, user: User, recon: BankRecon, note: str = "", bank_closi
             b["expected_bank"] = round(exp, 2)
             b["unexplained"] = round(b["bank_closing"] - exp, 2)
     if abs(b.get("unexplained") or 0) >= 0.01 and not note:
-        raise _err(422, f"Rs. {b['unexplained']:,.2f} is not explained. Find it, or write a note on why you finish anyway.")
+        raise _err(422, f"{_rs(b['unexplained'])} is not explained. Find it, or write a note on why you finish anyway.")
     if any(s["balance_ok"] is False for s in rv["statements"]) and not note:
         raise _err(422, "A statement's running balance does not add up (a line may be missing). Check it, or write a note.")
     ents = {}
@@ -595,7 +595,7 @@ def finish(db: Session, user: User, recon: BankRecon, note: str = "", bank_closi
     recon.snapshot = json.dumps({"brs": brs(rv), "entries": ents, "books": b["books"]})
     db.commit()
     _audit(user, "BANK_RECON_FINISHED", recon, f"{recon.bank_ledger} reconciled {recon.period_from} to {recon.period_to}: books "
-           f"Rs. {b['books']:,.2f}, bank Rs. {b['bank_closing']:,.2f}, not explained Rs. {(b.get('unexplained') or 0):,.2f}" + (f". Note: {note}" if note else ""))
+           f"{_rs(b['books'])}, bank {_rs(b['bank_closing'])}, not explained {_rs((b.get('unexplained') or 0))}" + (f". Note: {note}" if note else ""))
     return report(db, recon)
 
 
@@ -641,6 +641,13 @@ def history(db: Session, company: str, ledger: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _rs(v: Any) -> str:
+    """'Rs. 4,96,650.00': Indian digit grouping, as on every TallyFlow screen."""
+    from backend.app.services.tds_engine import money
+    t = money(str(round(float(v or 0), 2)))
+    return t if "." in t.split("Rs. ")[-1] else t + ".00"
+
+
 def check(db: Session, recon: BankRecon) -> Dict[str, Any]:
     """A finished month against Tally now: entries it relied on that were deleted or changed, and a books balance that
     moved (an entry added, changed or deleted on or before the month's end after it was finished)."""
@@ -654,18 +661,18 @@ def check(db: Session, recon: BankRecon) -> Dict[str, Any]:
         e = now.get(mid)
         label = f"{was.get('type', '')} {was.get('number', '')}".strip()
         if e is None:
-            problems.append({"master_id": mid, "what": "deleted", "text": f"{label} of {was.get('date')} (Rs. {float(was.get('amount') or 0):,.2f}) is no longer in Tally."})
+            problems.append({"master_id": mid, "what": "deleted", "text": f"{label} of {was.get('date')} ({_rs(float(was.get('amount') or 0))}) is no longer in Tally."})
         elif bm.paise(e["amount"]) != bm.paise(was.get("amount")) or e["date"] != was.get("date") or e["direction"] != was.get("direction"):
-            problems.append({"master_id": mid, "what": "changed", "text": f"{label} was changed in Tally: Rs. {float(was.get('amount') or 0):,.2f} on "
-                             f"{was.get('date')} is now Rs. {e['amount']:,.2f} on {e['date']}."})
+            problems.append({"master_id": mid, "what": "changed", "text": f"{label} was changed in Tally: {_rs(float(was.get('amount') or 0))} on "
+                             f"{was.get('date')} is now {_rs(e['amount'])} on {e['date']}."})
     try:
         from src.tally_service import ledger_balance_on
         books = ledger_balance_on(recon.company, recon.bank_ledger, recon.period_to, tally_gateway._tally_host(), tally_gateway._tally_port())
     except Exception:  # noqa: BLE001
         books = None
     if books is not None and snap.get("books") is not None and bm.paise(books) != bm.paise(snap["books"]):
-        problems.append({"master_id": None, "what": "balance", "text": f"The balance in Tally on {recon.period_to} is now Rs. {books:,.2f}; it was "
-                         f"Rs. {snap['books']:,.2f} when the month was finished. An entry on or before that date was added, changed or deleted."})
+        problems.append({"master_id": None, "what": "balance", "text": f"The balance in Tally on {recon.period_to} is now {_rs(books)}; it was "
+                         f"{_rs(snap['books'])} when the month was finished. An entry on or before that date was added, changed or deleted."})
     return {"id": recon.id, "bank_ledger": recon.bank_ledger, "period_from": recon.period_from, "period_to": recon.period_to,
             "ok": not problems, "problems": problems}
 
@@ -690,7 +697,7 @@ def to_pdf(rep: Dict[str, Any]) -> bytes:
         return f"{d[8:10]}-{d[5:7]}-{d[:4]}" if isinstance(d, str) and len(d) >= 10 else (d or "")
 
     def rs(v: Any) -> str:
-        return "" if v is None else f"{float(v):,.2f}"
+        return "" if v is None else _rs(v).replace("Rs. ", "")
 
     st = getSampleStyleSheet()
     small = st["BodyText"].clone("small", fontSize=8, leading=10)

@@ -380,8 +380,8 @@ def create_bill_transaction(
                 msg = (
                     f"Voucher date '{date}' was rejected by Tally Prime for '{target_company}'. "
                     f"Check that the date is not before the company's 'Books beginning from' date and is inside its financial year "
-                    f"(press Alt+F2 in Tally Prime to view Current Period). In Educational Mode (TallyPrime EDU) only the 1st, 2nd or 31st "
-                    f"of a month is accepted."
+                    f"(press Alt+F2 in Tally Prime to view Current Period)."
+                    + ("" if "out of range" in raw_err.lower() else " In Educational Mode (TallyPrime EDU) only the 1st, 2nd or 31st of a month is accepted.")
                 )
             else:
                 msg = f"Failed to post bill to {target_company}: {raw_err}"
@@ -547,7 +547,8 @@ def create_payment_transaction(
                 msg = (
                     f"Payment date '{payment_date}' was rejected by Tally Prime for '{company}'. "
                     f"Check that the date is not before the company's 'Books beginning from' date and is inside its financial year "
-                    f"(press Alt+F2 in Tally Prime). In Educational Mode (TallyPrime EDU) only the 1st, 2nd or 31st of a month is accepted."
+                    f"(press Alt+F2 in Tally Prime)."
+                    + ("" if "out of range" in str(raw_err).lower() else " In Educational Mode (TallyPrime EDU) only the 1st, 2nd or 31st of a month is accepted.")
                 )
             else:
                 msg = f"Failed to record payment: {raw_err}"
