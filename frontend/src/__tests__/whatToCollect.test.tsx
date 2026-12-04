@@ -36,8 +36,20 @@ describe('What to Collect', () => {
     expect(card('Late').textContent).toContain('₹6,000.00');
     expect(card('Due this week').textContent).toContain('₹2,000.00');
 
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-30' } });          // November invoices only
+    // one calendar: open it, go to November 2026, click the 1st and then the 30th
+    fireEvent.click(screen.getByRole('button', { name: /^Dates:/ }));
+    const cal = screen.getByRole('dialog', { name: 'Choose the dates' });
+    const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    for (let i = 0; i < 60 && !within(cal).queryByText('November 2026'); i++) {
+      const [mn, yr] = within(cal).getByText(/^[A-Z][a-z]+ \d{4}$/).textContent!.split(' ');
+      const later = +yr * 12 + names.indexOf(mn) > 2026 * 12 + 10;
+      fireEvent.click(within(cal).getByRole('button', { name: later ? 'Previous month' : 'Next month' }));
+    }
+    fireEvent.click(within(cal).getByRole('button', { name: '01-11-2026' }));
+    expect(within(cal).getByText(/now click the last day/)).toBeTruthy();
+    fireEvent.click(within(cal).getByRole('button', { name: '30-11-2026' }));          // November invoices only
+    expect(screen.queryByRole('dialog', { name: 'Choose the dates' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Dates:/ }).textContent).toContain('01-11-2026 to 30-11-2026');
     await waitFor(() => expect(card('Total invoiced').textContent).toContain('₹7,000.00'));
     expect(card('To collect').textContent).toContain('2 invoices still open');
     expect(screen.queryByText('A-1')).toBeNull();
@@ -46,7 +58,12 @@ describe('What to Collect', () => {
     await waitFor(() => expect(card('To collect').textContent).toContain('₹6,000.00'));
     expect(screen.getByText('A-1')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /All dates/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the dates' }));
     await waitFor(() => expect(card('To collect').textContent).toContain('₹13,000.00'));
+
+    // a quick period inside the same calendar
+    fireEvent.click(screen.getByRole('button', { name: /^Dates:/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'This tax year' }));
+    expect(screen.getByRole('button', { name: /^Dates:/ }).textContent).toMatch(/01-04-\d{4} to 31-03-\d{4}/);
   });
 });

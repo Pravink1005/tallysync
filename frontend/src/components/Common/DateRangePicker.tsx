@@ -1,284 +1,106 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, X, RotateCcw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
+/** One calendar for a date range: click the first day, then the last day. Quick periods sit beside the month. */
 interface DateRangePickerProps {
-  startDate: string; // Format: "YYYY-MM-DD"
-  endDate: string;   // Format: "YYYY-MM-DD"
+  startDate: string; // YYYY-MM-DD or ''
+  endDate: string;   // YYYY-MM-DD or ''
   onChange: (start: string, end: string) => void;
+  presets?: [string, string, string][];   // [label, from, to]
+  label?: string;                          // the button's text when no dates are chosen
   className?: string;
 }
 
-export const DateRangePicker: React.FC<DateRangePickerProps> = ({
-  startDate,
-  endDate,
-  onChange,
-  className = '',
-}) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const dmy = (s: string) => (s ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : '');
+const monthOf = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, 1) : null);
 
-  // Parse initial view month from startDate, endDate, or current date
-  const getInitialMonth = () => {
-    const target = startDate || endDate;
-    if (target && /^\d{4}-\d{2}-\d{2}$/.test(target)) {
-      const [y, m] = target.split('-').map(Number);
-      return new Date(y, m - 1, 1);
-    }
-    return new Date();
-  };
+export const DateRangePicker: React.FC<DateRangePickerProps> = ({ startDate, endDate, onChange, presets = [], label = 'All dates', className = '' }) => {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<Date>(() => monthOf(startDate) || monthOf(endDate) || new Date());
+  const [first, setFirst] = useState<string | null>(null);   // the first day clicked, waiting for the last
+  const [hover, setHover] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
 
-  const [currentMonth, setCurrentMonth] = useState<Date>(getInitialMonth());
-  const [tempStart, setTempStart] = useState<string | null>(startDate || null);
-  const [tempEnd, setTempEnd] = useState<string | null>(endDate || null);
-  const [hoverDate, setHoverDate] = useState<string | null>(null);
-
-  // Sync with incoming props
   useEffect(() => {
-    setTempStart(startDate || null);
-    setTempEnd(endDate || null);
-  }, [startDate, endDate]);
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [open]);
 
-  // Close popover when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setHoverDate(null);
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen]);
-
-  const year = currentMonth.getFullYear();
-  const month = currentMonth.getMonth(); // 0-indexed
-
-  const monthNames = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayOfWeek = new Date(year, month, 1).getDay(); // 0 = Sunday
-
-  const prevMonth = () => {
-    setCurrentMonth(new Date(year, month - 1, 1));
+  const close = () => { setOpen(false); setFirst(null); setHover(null); };
+  const toggle = () => {
+    if (open) { close(); return; }
+    setView(monthOf(startDate) || monthOf(endDate) || new Date());
+    setOpen(true);
   };
-
-  const nextMonth = () => {
-    setCurrentMonth(new Date(year, month + 1, 1));
+  const pick = (day: string) => {
+    if (!first) { setFirst(day); return; }
+    onChange(day < first ? day : first, day < first ? first : day);
+    close();
   };
+  const choose = (f: string, t: string) => { onChange(f, t); close(); };
 
-  const formatDateStr = (d: number): string => {
-    const mm = String(month + 1).padStart(2, '0');
-    const dd = String(d).padStart(2, '0');
-    return `${year}-${mm}-${dd}`;
-  };
-
-  const handleDateClick = (dateStr: string) => {
-    if (!tempStart || (tempStart && tempEnd)) {
-      // First click: Pick Start Date (e.g. Day 1)
-      setTempStart(dateStr);
-      setTempEnd(null);
-    } else {
-      // Second click: Pick End Date (e.g. Day 14)
-      if (dateStr < tempStart) {
-        setTempStart(dateStr);
-        setTempEnd(tempStart);
-        onChange(dateStr, tempStart);
-      } else {
-        setTempEnd(dateStr);
-        onChange(tempStart, dateStr);
-      }
-      setIsOpen(false);
-      setHoverDate(null);
-    }
-  };
-
-  const handleClear = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setTempStart(null);
-    setTempEnd(null);
-    setHoverDate(null);
-    onChange('', '');
-    setIsOpen(false);
-  };
-
-  // Display label on the single button
-  const formatDisplayDate = (dStr: string) => {
-    const parts = dStr.split('-');
-    if (parts.length !== 3) return dStr;
-    const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const mIdx = parseInt(parts[1], 10) - 1;
-    return `${parts[2]} ${monthsShort[mIdx] || ''}`;
-  };
-
-  const getButtonLabel = () => {
-    if (startDate && endDate) {
-      if (startDate === endDate) {
-        return `${formatDisplayDate(startDate)} ${startDate.slice(0, 4)}`;
-      }
-      return `${formatDisplayDate(startDate)} – ${formatDisplayDate(endDate)} ${endDate.slice(0, 4)}`;
-    }
-    if (startDate) {
-      return `From ${formatDisplayDate(startDate)}`;
-    }
-    return 'Select Date Range';
-  };
-
-  // Check if a date falls in the range
-  const isSelectedStart = (dateStr: string) => tempStart === dateStr;
-  const isSelectedEnd = (dateStr: string) => tempEnd === dateStr;
-
-  const isInRange = (dateStr: string) => {
-    const end = tempEnd || hoverDate;
-    if (!tempStart || !end) return false;
-    const start = tempStart;
-    const minD = start < end ? start : end;
-    const maxD = start < end ? end : start;
-    return dateStr > minD && dateStr < maxD;
-  };
+  const y = view.getFullYear(), m = view.getMonth();
+  const lead = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  // what shows as chosen: the range being picked (first day + hover), else the current one
+  const h = hover || first;
+  const [lo, hi] = first && h ? (h < first ? [h, first] : [first, h]) : [startDate, endDate];
+  const text = startDate && endDate ? (startDate === endDate ? dmy(startDate) : `${dmy(startDate)} to ${dmy(endDate)}`)
+    : startDate ? `From ${dmy(startDate)}` : endDate ? `Up to ${dmy(endDate)}` : label;
 
   return (
-    <div ref={containerRef} className={`relative inline-block ${className}`}>
-      {/* Single Pill Button */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => setIsOpen(!isOpen)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setIsOpen(!isOpen);
-          }
-        }}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all shadow-2xs cursor-pointer select-none ${
-          startDate || endDate
-            ? 'bg-primary/10 border-primary/40 text-primary hover:bg-primary/15'
-            : 'bg-surface-raised border-border text-text hover:bg-border/20'
-        }`}
-        title="Filter bills by date range"
-      >
-        <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-        <span className="font-mono text-2xs sm:text-xs tracking-tight">
-          {getButtonLabel()}
-        </span>
-        {(startDate || endDate) ? (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="p-0.5 hover:bg-primary/20 rounded-full text-primary hover:text-error transition-colors ml-0.5 cursor-pointer"
-            title="Clear date filter"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <span className="text-3xs text-text-muted font-normal ml-0.5">▾</span>
-        )}
-      </div>
+    <div ref={box} className={`relative inline-flex items-center ${className}`}>
+      <button type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} aria-label={`Dates: ${text}`}
+        className={`inline-flex items-center gap-2 pl-3 ${startDate || endDate ? 'pr-8' : 'pr-3'} py-2 rounded-lg border text-sm font-semibold ${
+          startDate || endDate ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-surface border-border text-text hover:border-primary/50'}`}>
+        <Calendar className="w-4 h-4 shrink-0" /> <span className="font-mono">{text}</span>
+      </button>
+      {(startDate || endDate) && (
+        <button type="button" onClick={() => onChange('', '')} aria-label="Clear the dates" title="All dates"
+          className="absolute right-2 p-0.5 rounded-full text-primary hover:text-error"><X className="w-3.5 h-3.5" /></button>)}
 
-      {/* Popover Calendar Dropdown */}
-      {isOpen && (
-        <div className="absolute right-0 sm:left-0 top-full mt-2 z-50 bg-surface border border-border rounded-xl shadow-2xl p-4 w-[320px] animate-in fade-in zoom-in-95 duration-150">
-          {/* Month / Year Navigator */}
-          <div className="flex items-center justify-between pb-2 px-1">
-            <button
-              type="button"
-              onClick={prevMonth}
-              className="p-1 text-text-muted hover:text-text hover:bg-surface-raised rounded-md transition-colors cursor-pointer"
-              title="Previous Month"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="font-extrabold text-xs text-text tracking-tight">
-              {monthNames[month]} {year}
+      {open && (
+        <div role="dialog" aria-label="Choose the dates" className="absolute left-0 top-full mt-2 z-50 bg-surface border border-border rounded-xl shadow-2xl p-3 flex gap-3">
+          {presets.length > 0 && (
+            <div className="flex flex-col gap-1 pr-3 border-r border-border min-w-[120px]">
+              {presets.map(([name, f, t]) => (
+                <button key={name} type="button" onClick={() => choose(f, t)} aria-pressed={startDate === f && endDate === t}
+                  className={`text-left px-2.5 py-1.5 rounded-md text-xs font-semibold ${startDate === f && endDate === t ? 'bg-primary text-white' : 'text-text hover:bg-surface-raised'}`}>{name}</button>))}
+              <button type="button" onClick={() => choose('', '')}
+                className={`text-left px-2.5 py-1.5 rounded-md text-xs font-semibold ${!startDate && !endDate ? 'bg-primary text-white' : 'text-text hover:bg-surface-raised'}`}>All dates</button>
+            </div>)}
+          <div className="w-[252px]">
+            <div className="flex items-center justify-between pb-2">
+              <button type="button" onClick={() => setView(new Date(y, m - 1, 1))} aria-label="Previous month" className="p-1 rounded-md text-text-muted hover:text-text hover:bg-surface-raised"><ChevronLeft className="w-4 h-4" /></button>
+              <div className="font-bold text-xs text-text">{MONTHS[m]} {y}</div>
+              <button type="button" onClick={() => setView(new Date(y, m + 1, 1))} aria-label="Next month" className="p-1 rounded-md text-text-muted hover:text-text hover:bg-surface-raised"><ChevronRight className="w-4 h-4" /></button>
             </div>
-            <button
-              type="button"
-              onClick={nextMonth}
-              className="p-1 text-text-muted hover:text-text hover:bg-surface-raised rounded-md transition-colors cursor-pointer"
-              title="Next Month"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Days of week header */}
-          <div className="grid grid-cols-7 gap-1 text-center text-3xs font-bold uppercase tracking-wider text-text-muted py-1.5">
-            <span>Su</span>
-            <span>Mo</span>
-            <span>Tu</span>
-            <span>We</span>
-            <span>Th</span>
-            <span>Fr</span>
-            <span>Sa</span>
-          </div>
-
-          {/* Days grid */}
-          <div className="grid grid-cols-7 gap-1 pt-1">
-            {/* Empty slots before first day */}
-            {Array.from({ length: firstDayOfWeek }).map((_, idx) => (
-              <div key={`empty-${idx}`} className="h-8" />
-            ))}
-
-            {/* Day buttons */}
-            {Array.from({ length: daysInMonth }).map((_, idx) => {
-              const day = idx + 1;
-              const dateStr = formatDateStr(day);
-              const isStart = isSelectedStart(dateStr);
-              const isEnd = isSelectedEnd(dateStr);
-              const inRange = isInRange(dateStr);
-
-              return (
-                <button
-                  key={dateStr}
-                  type="button"
-                  onClick={() => handleDateClick(dateStr)}
-                  onMouseEnter={() => {
-                    if (tempStart && !tempEnd) {
-                      setHoverDate(dateStr);
-                    }
-                  }}
-                  className={`h-8 w-8 text-xs font-mono font-semibold rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${
-                    isStart || isEnd
-                      ? 'bg-primary text-white font-extrabold shadow-sm scale-105 z-10'
-                      : inRange
-                      ? 'bg-primary/20 text-primary font-bold rounded-none'
-                      : 'text-text hover:bg-surface-raised hover:text-primary'
-                  }`}
-                >
-                  {day}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Instructions & Reset Footer */}
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-2xs">
-            <span className="text-text-muted">
-              {!tempStart
-                ? '1. Click start date'
-                : !tempEnd
-                ? '2. Click end date (e.g. 14)'
-                : 'Range active'}
-            </span>
-            <div className="flex items-center gap-2">
-              {(startDate || endDate || tempStart || tempEnd) && (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="flex items-center gap-1 text-error hover:text-error font-bold transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset</span>
-                </button>
-              )}
+            <div className="grid grid-cols-7 text-center text-3xs font-bold uppercase text-text-muted py-1">
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => <span key={d}>{d}</span>)}
+            </div>
+            <div className="grid grid-cols-7 gap-y-1" onMouseLeave={() => setHover(null)}>
+              {Array.from({ length: lead }).map((_, i) => <div key={`e${i}`} className="h-8" />)}
+              {Array.from({ length: days }).map((_, i) => {
+                const day = iso(y, m, i + 1);
+                const edge = day === lo || day === hi;
+                const inside = !!lo && !!hi && day > lo && day < hi;
+                return (
+                  <button key={day} type="button" onClick={() => pick(day)} onMouseEnter={() => first && setHover(day)} aria-label={dmy(day)}
+                    className={`h-8 text-xs font-mono font-semibold ${edge ? 'bg-primary text-white rounded-lg' : inside ? 'bg-primary/15 text-primary' : 'text-text rounded-lg hover:bg-surface-raised'}`}>
+                    {i + 1}</button>);
+              })}
+            </div>
+            <div className="mt-2 pt-2 border-t border-border text-2xs text-text-muted">
+              {first ? `From ${dmy(first)}: now click the last day.` : 'Click the first day, then the last day.'}
             </div>
           </div>
-        </div>
-      )}
+        </div>)}
     </div>
   );
 };

@@ -3,3 +3,6 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* clicking a button twice quickly must not select (paint blue) its text or the text around it */
+button, [role="button"], select { -webkit-user-select: none; user-select: none; }

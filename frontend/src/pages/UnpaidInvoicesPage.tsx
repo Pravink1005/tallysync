@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, Download, Hourglass, Pencil, Search, Trash2, WifiOff, X } from 'lucide-react';
+import { Download, Hourglass, Pencil, Search, Trash2, WifiOff } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -15,16 +15,9 @@ import { apiError, deleteInvoice, editInvoiceUrl } from '../utils/customerChange
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { StatCard } from '../components/Common/StatCard';
 import { PageHeader } from '../components/Common/PageHeader';
+import { DateRangePicker } from '../components/Common/DateRangePicker';
 
 type Due = '' | 'late' | 'week';
-type Age = '' | '0-30' | '31-60' | '61-90' | '90+';
-const AGES: [Age, string][] = [['', 'All'], ['0-30', '0-30 days'], ['31-60', '31-60 days'], ['61-90', '61-90 days'], ['90+', '90+ days']];
-/** How many days old the invoice is (by invoice date); opening balances count as the oldest. */
-const ageOf = (i: OpenInvoice): Age => {
-  if (!i.date) return '90+';
-  const days = Math.floor((Date.now() - new Date(i.date + 'T00:00:00').getTime()) / 86400000);
-  return days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+';
-};
 
 type DateOn = 'date' | 'due_date';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -47,7 +40,6 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [due, setDue] = useState<Due>('');
   const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
-  const [age, setAge] = useState<Age>('');
   const [dateOn, setDateOn] = useState<DateOn>('date');      // the calendar filters by invoice date or by due date
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -93,13 +85,8 @@ export const UnpaidInvoicesPage: React.FC = () => {
     const v = (dateOn === 'date' ? i.date : i.due_date) || '';
     return !!v && (!from || v >= from) && (!to || v <= to);
   }), [d, dateOn, from, to]);
-  const ages = useMemo(() => {
-    const out: Record<string, number> = { '': 0, '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 };
-    for (const i of inDates) { out[''] += i.amount; out[ageOf(i)] += i.amount; }
-    return out;
-  }, [inDates]);
-  const rows = useMemo(() => inDates.filter((i) => !age || ageOf(i) === age), [inDates, age]);
-  // the figures at the top: for the invoices shown (dates, age, Late / Due this week and search all apply)
+  const rows = inDates;
+  // the figures at the top: for the invoices shown (dates, Late / Due this week and search all apply)
   const kpi = useMemo(() => {
     const sum = (xs: OpenInvoice[], f: (i: OpenInvoice) => number) => xs.reduce((a, i) => a + (f(i) || 0), 0);
     const late = rows.filter((i) => (i.overdue_days || 0) > 0);
@@ -113,7 +100,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
   }, [rows]);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-  useEffect(() => { setPage(1); }, [search, due, sort, age, company, size, dateOn, from, to]);
+  useEffect(() => { setPage(1); }, [search, due, sort, company, size, dateOn, from, to]);
   const pg = pageOf(rows, page, size);
 
   return (
@@ -156,25 +143,12 @@ export const UnpaidInvoicesPage: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
-        <CalendarDays className="w-4 h-4 text-text-muted" />
         <select value={dateOn} onChange={(e) => setDateOn(e.target.value as DateOn)} aria-label="Date of"
           className="bg-surface border border-border rounded-lg px-3 py-2 text-text font-semibold focus:outline-none focus:border-primary">
           <option value="date">Invoice date</option>
           <option value="due_date">Due date</option>
         </select>
-        <label className="flex items-center gap-1.5 text-text-muted">From
-          <input type="date" aria-label="From" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)}
-            className="bg-surface border border-border rounded-lg px-3 py-2 text-text focus:outline-none focus:border-primary" /></label>
-        <label className="flex items-center gap-1.5 text-text-muted">To
-          <input type="date" aria-label="To" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)}
-            className="bg-surface border border-border rounded-lg px-3 py-2 text-text focus:outline-none focus:border-primary" /></label>
-        {presets().map(([label, f, t]) => (
-          <button key={label} type="button" aria-pressed={from === f && to === t} onClick={() => { setFrom(f); setTo(t); }}
-            className={`px-3 py-2 rounded-lg border text-xs font-semibold ${from === f && to === t ? 'bg-primary text-white border-primary' : 'bg-surface border-border text-text-muted hover:text-text'}`}>{label}</button>
-        ))}
-        {(from || to) && (
-          <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-text-muted hover:text-text">
-            <X className="w-3.5 h-3.5" /> All dates</button>)}
+        <DateRangePicker startDate={from} endDate={to} presets={presets()} onChange={(f, t) => { setFrom(f); setTo(t); }} />
       </div>
 
       {d?.as_of && (
@@ -204,16 +178,6 @@ export const UnpaidInvoicesPage: React.FC = () => {
               sub={kpi.weekCount ? `${plural(kpi.weekCount, 'invoice')}, today and the next 6 days` : 'Nothing due this week'} />
           </div>
           {(from || to) && <p className="text-xs text-text-muted -mt-2">Figures for {dateOn === 'date' ? 'invoices dated' : 'invoices due'} {from ? `from ${dmy(from)}` : ''} {to ? `to ${dmy(to)}` : ''}. The Excel file has every open invoice.</p>}
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="group" aria-label="Invoice age">
-            {AGES.map(([k, text]) => (
-              <button key={k || 'all'} type="button" aria-pressed={age === k} onClick={() => setAge(k)}
-                className={`text-left rounded-lg border px-3 py-2 ${age === k ? 'bg-primary/10 border-primary text-primary' : 'bg-surface border-border text-text-muted hover:text-text'}`}>
-                <div className="text-xs font-semibold">{text}</div>
-                <div className="font-mono font-bold text-sm">{formatINR(ages[k])}</div>
-              </button>
-            ))}
-          </div>
 
           <section className="bg-surface border border-border rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -259,7 +223,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                     </tr>
                   ))}
                   {rows.length === 0 && (
-                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due || age || from || to ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
+                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due || from || to ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
                   )}
                 </tbody>
               </table>
