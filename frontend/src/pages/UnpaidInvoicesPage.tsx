@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Download, Hourglass, Pencil, Search, Trash2, WifiOff } from 'lucide-react';
+import { CalendarDays, Download, Hourglass, Pencil, Search, Trash2, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -26,6 +26,20 @@ const ageOf = (i: OpenInvoice): Age => {
   return days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+';
 };
 
+type DateOn = 'date' | 'due_date';
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Quick periods for the calendar: [label, from, to] (the tax year runs April to March). */
+const presets = (now = new Date()): [string, string, string][] => {
+  const y = now.getFullYear(), m = now.getMonth();
+  const fy = m >= 3 ? y : y - 1;
+  return [
+    ['This month', iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))],
+    ['Last month', iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))],
+    ['Last 3 months', iso(new Date(y, m - 2, 1)), iso(new Date(y, m + 1, 0))],
+    ['This tax year', `${fy}-04-01`, `${fy + 1}-03-31`],
+  ];
+};
+
 export const UnpaidInvoicesPage: React.FC = () => {
   const { companies, company, setCompany } = useCompanies();
   const { hasPermission } = useAuth();
@@ -34,6 +48,9 @@ export const UnpaidInvoicesPage: React.FC = () => {
   const [due, setDue] = useState<Due>('');
   const [sort, setSort] = useState(() => { try { return localStorage.getItem('tf_unpaid_invoices_sort') || 'date_new'; } catch { return 'date_new'; } });
   const [age, setAge] = useState<Age>('');
+  const [dateOn, setDateOn] = useState<DateOn>('date');      // the calendar filters by invoice date or by due date
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(25);
   const [busy, setBusy] = useState(false);
@@ -70,16 +87,33 @@ export const UnpaidInvoicesPage: React.FC = () => {
     retry: false,
   });
   const d = q.data;
+  // invoices in the chosen dates (an invoice with no date, e.g. an opening balance, only when no date is chosen)
+  const inDates = useMemo(() => (d?.items || []).filter((i) => {
+    if (!from && !to) return true;
+    const v = (dateOn === 'date' ? i.date : i.due_date) || '';
+    return !!v && (!from || v >= from) && (!to || v <= to);
+  }), [d, dateOn, from, to]);
   const ages = useMemo(() => {
     const out: Record<string, number> = { '': 0, '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0 };
-    for (const i of d?.items || []) { out[''] += i.amount; out[ageOf(i)] += i.amount; }
+    for (const i of inDates) { out[''] += i.amount; out[ageOf(i)] += i.amount; }
     return out;
-  }, [d]);
-  const rows = useMemo(() => (d?.items || []).filter((i) => !age || ageOf(i) === age), [d, age]);
-  const weekTotal = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).reduce((a, i) => a + i.amount, 0), [d]);
-  const weekCount = useMemo(() => (d?.items || []).filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6).length, [d]);
+  }, [inDates]);
+  const rows = useMemo(() => inDates.filter((i) => !age || ageOf(i) === age), [inDates, age]);
+  // the figures at the top: for the invoices shown (dates, age, Late / Due this week and search all apply)
+  const kpi = useMemo(() => {
+    const sum = (xs: OpenInvoice[], f: (i: OpenInvoice) => number) => xs.reduce((a, i) => a + (f(i) || 0), 0);
+    const late = rows.filter((i) => (i.overdue_days || 0) > 0);
+    const week = rows.filter((i) => i.days_to_due != null && i.days_to_due >= 0 && i.days_to_due <= 6);
+    return {
+      invoiced: sum(rows, (i) => i.original_amount), count: rows.length,
+      received: sum(rows, (i) => i.paid_amount + (i.notes_amount || 0)), paidCount: rows.filter((i) => i.paid_amount > 0.01).length,
+      balance: sum(rows, (i) => i.amount), customers: new Set(rows.map((i) => i.customer.toLowerCase())).size,
+      late: sum(late, (i) => i.amount), lateCount: late.length, week: sum(week, (i) => i.amount), weekCount: week.length,
+    };
+  }, [rows]);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-  useEffect(() => { setPage(1); }, [search, due, sort, age, company, size]);
+  useEffect(() => { setPage(1); }, [search, due, sort, age, company, size, dateOn, from, to]);
   const pg = pageOf(rows, page, size);
 
   return (
@@ -121,6 +155,28 @@ export const UnpaidInvoicesPage: React.FC = () => {
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
+        <CalendarDays className="w-4 h-4 text-text-muted" />
+        <select value={dateOn} onChange={(e) => setDateOn(e.target.value as DateOn)} aria-label="Date of"
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-text font-semibold focus:outline-none focus:border-primary">
+          <option value="date">Invoice date</option>
+          <option value="due_date">Due date</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-text-muted">From
+          <input type="date" aria-label="From" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)}
+            className="bg-surface border border-border rounded-lg px-3 py-2 text-text focus:outline-none focus:border-primary" /></label>
+        <label className="flex items-center gap-1.5 text-text-muted">To
+          <input type="date" aria-label="To" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)}
+            className="bg-surface border border-border rounded-lg px-3 py-2 text-text focus:outline-none focus:border-primary" /></label>
+        {presets().map(([label, f, t]) => (
+          <button key={label} type="button" aria-pressed={from === f && to === t} onClick={() => { setFrom(f); setTo(t); }}
+            className={`px-3 py-2 rounded-lg border text-xs font-semibold ${from === f && to === t ? 'bg-primary text-white border-primary' : 'bg-surface border-border text-text-muted hover:text-text'}`}>{label}</button>
+        ))}
+        {(from || to) && (
+          <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-text-muted hover:text-text">
+            <X className="w-3.5 h-3.5" /> All dates</button>)}
+      </div>
+
       {d?.as_of && (
         <div className="flex items-center gap-2 text-xs text-warn p-3 rounded-lg border border-warn/30 bg-warn/5">
           <WifiOff className="w-4 h-4" /> Tally Prime is offline: this is the last copy read ({d.as_of}), plus invoices waiting in Pending.
@@ -136,13 +192,18 @@ export const UnpaidInvoicesPage: React.FC = () => {
 
       {d && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <StatCard label="To collect" value={formatINR(d.total)} sub={`${d.count} invoice${d.count === 1 ? '' : 's'}`} />
-            <StatCard label="Late" value={formatINR(d.late_total)} tone={d.late_total > 0.01 ? 'error' : 'success'}
-              sub={d.late_count ? `${d.late_count} invoice${d.late_count === 1 ? '' : 's'} past the due date` : 'Nothing is late'} />
-            <StatCard label="Due this week" value={formatINR(weekTotal)} tone={weekTotal > 0.01 ? 'warn' : 'default'}
-              sub={weekCount ? `${weekCount} invoice${weekCount === 1 ? '' : 's'} today and the next 6 days` : 'Nothing due this week'} />
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3" data-testid="kpis">
+            <StatCard label="Total invoiced" value={formatINR(kpi.invoiced)} sub={`${plural(kpi.count, 'invoice')} · ${plural(kpi.customers, 'customer')}`} />
+            <StatCard label="Received so far" value={formatINR(kpi.received)} tone="success"
+              sub={kpi.paidCount ? `part paid on ${plural(kpi.paidCount, 'invoice')}` : 'Nothing received yet'} />
+            <StatCard label="To collect" value={formatINR(kpi.balance)} tone={kpi.balance > 0.01 ? 'error' : 'success'}
+              sub={`${plural(kpi.count, 'invoice')} still open`} />
+            <StatCard label="Late" value={formatINR(kpi.late)} tone={kpi.late > 0.01 ? 'error' : 'success'}
+              sub={kpi.lateCount ? `${plural(kpi.lateCount, 'invoice')} past the due date` : 'Nothing is late'} />
+            <StatCard label="Due this week" value={formatINR(kpi.week)} tone={kpi.week > 0.01 ? 'warn' : 'default'}
+              sub={kpi.weekCount ? `${plural(kpi.weekCount, 'invoice')}, today and the next 6 days` : 'Nothing due this week'} />
           </div>
+          {(from || to) && <p className="text-xs text-text-muted -mt-2">Figures for {dateOn === 'date' ? 'invoices dated' : 'invoices due'} {from ? `from ${dmy(from)}` : ''} {to ? `to ${dmy(to)}` : ''}. The Excel file has every open invoice.</p>}
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="group" aria-label="Invoice age">
             {AGES.map(([k, text]) => (
@@ -198,7 +259,7 @@ export const UnpaidInvoicesPage: React.FC = () => {
                     </tr>
                   ))}
                   {rows.length === 0 && (
-                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due || age ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
+                    <tr><td colSpan={8} className="p-6 text-center text-text-muted">{due || age || from || to ? 'No invoices here.' : 'Customers owe you nothing.'}</td></tr>
                   )}
                 </tbody>
               </table>
