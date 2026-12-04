@@ -353,13 +353,24 @@ def tally_is_edu(db: Session, company: str) -> bool:
     return bool(row and row.value == "1")
 
 
-def _set_edu(db: Session, company: str, on: bool) -> None:
+def _set_edu(db: Session, company: str, value: str) -> None:
+    """'1' Educational mode, '0' licensed (a date like the 14th was accepted), '?' one date refused: not sure yet."""
     row = db.get(AppSetting, _edu_key(company))
     if row is None:
-        db.add(AppSetting(key=_edu_key(company), value="1" if on else "0"))
+        db.add(AppSetting(key=_edu_key(company), value=value))
     else:
-        row.value = "1" if on else "0"
+        row.value = value
     db.commit()
+
+
+def _date_refused(db: Session, company: str) -> bool:
+    """Tally refused a date that is not the 1st, 2nd or 31st. One refusal is not proof of Educational mode: a licensed
+    Tally refuses a date before the company's books begin or outside its financial year ('Out of Range') too. A second
+    one (with no such date accepted in between) is. True when Educational mode is now taken as found."""
+    row = db.get(AppSetting, _edu_key(company))
+    edu = bool(row and row.value in ("?", "1"))
+    _set_edu(db, company, "1" if edu else "?")
+    return edu
 
 
 def _edu_refusal(message: str) -> bool:
@@ -954,16 +965,18 @@ def post_some(db: Session, user: User, b: ImportBatch, limit: int = 5, retry_fai
             res.update(voucher_no=out.get("voucher_no"), tally_id=out.get("tally_id"), pending_id=out.get("pending_id"),
                        message=out.get("message") or "", tds=(out.get("tds") or {}).get("tds_amount"))
             d.status = "pending" if out.get("queued") else "posted"
-            if d.status == "posted" and not _edu_day_ok(data.get("date")) and tally_is_edu(db, b.company):
-                _set_edu(db, b.company, False)                # a licensed Tally now: any date works
+            if d.status == "posted" and not _edu_day_ok(data.get("date")):
+                row = db.get(AppSetting, _edu_key(b.company))
+                if row is None or row.value != "0":
+                    _set_edu(db, b.company, "0")              # a licensed Tally: any date in the books works
         except HTTPException as exc:
             db.rollback()
             d = db.get(ImportDoc, d.id)
             d.status, res["message"] = "failed", _detail(exc)
             if _edu_refusal(res["message"]) and not _edu_day_ok(data.get("date")):
-                _set_edu(db, b.company, True)                 # remembered: the next dates are checked before posting
-                probed = True
-                res["message"] = f"{EDU_TEXT} (Tally said: {_detail(exc)[:160]})"
+                if _date_refused(db, b.company):              # the second refused date: Educational mode, remembered
+                    probed = True
+                    res["message"] = f"{EDU_TEXT} (Tally said: {_detail(exc)[:160]})"
         except Exception as exc:  # noqa: BLE001 - one bad document never stops the others
             db.rollback()
             d = db.get(ImportDoc, d.id)

@@ -509,7 +509,7 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     if not res.get("success") or not res.get("master_id"):
         err = res.get("message") or "Tally did not accept the entry."
         if any(w in err.lower() for w in ("date", "period", "financial year")):
-            err += " (TallyPrime EDU accepts only the 1st, 2nd and 31st of a month; the date must be in the financial year.)"
+            err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally. TallyPrime EDU (Educational mode) also accepts only the 1st, 2nd and 31st of a month.)"
         raise _err(400, f"Tally did not accept the entry: {err}")
     x.explained = None
     db.add(BankMatch(recon_id=recon.id, line_ids=json.dumps([x.id]), master_ids=json.dumps([str(res["master_id"])]),

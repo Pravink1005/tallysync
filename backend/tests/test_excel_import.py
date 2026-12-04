@@ -417,14 +417,15 @@ def test_tally_in_educational_mode_is_found_once_and_remembered(client, superadm
     from backend.app.routers import bills as br
     monkeypatch.setattr(br, "create_bill_transaction", edu_create)
     rows = [bill(date(2026, 12, 14), "Blue Star", "E-1", "Rent", 10), bill(date(2026, 12, 15), "Blue Star", "E-2", "Rent", 10),
-            bill(date(2026, 12, 31), "Blue Star", "E-3", "Rent", 10)]
+            bill(date(2026, 12, 16), "Blue Star", "E-3", "Rent", 10), bill(date(2026, 12, 31), "Blue Star", "E-4", "Rent", 10)]
     rep = upload(client, superadmin_headers, "bill", rows).json()
-    out = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    out = client.post(f"/api/imports/{rep['id']}/post", params={"limit": 4}, headers=superadmin_headers).json()
     d = docs_by_ref(out)
-    assert out["tally_edu"] is True and tally["tried"] == ["E-1", "E-3"]                     # E-2 not sent: it would be refused too
-    assert "Educational mode" in d["E-1"]["result"]["message"] and "Not sent to Tally" in d["E-2"]["result"]["message"]
-    assert d["E-3"]["status"] == "posted"
-    again = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 20), "Blue Star", "E-4", "Rent", 10)]).json()
+    assert out["tally_edu"] is True and tally["tried"] == ["E-1", "E-2", "E-4"]              # two refused dates; E-3 not sent
+    assert not d["E-1"]["result"]["message"].startswith("Tally is in Educational mode")        # one refusal: maybe only a wrong date
+    assert "Tally is in Educational mode" in d["E-2"]["result"]["message"] and "Not sent to Tally" in d["E-3"]["result"]["message"]
+    assert d["E-4"]["status"] == "posted"
+    again = upload(client, superadmin_headers, "bill", [bill(date(2026, 12, 20), "Blue Star", "E-5", "Rent", 10)]).json()
     assert again["docs"][0]["label"] == "check" and "Educational mode last time" in again["docs"][0]["messages"][0]["text"]
     monkeypatch.setattr(br, "create_bill_transaction", lambda **kw: (True, "posted"))      # a licensed Tally now
     out = client.post(f"/api/imports/{again['id']}/post", headers=superadmin_headers).json()
@@ -462,3 +463,27 @@ def test_create_all_allows_only_names_with_nothing_like_them_and_two_spellings_a
     assert "AADHITH.M" not in nn and nn["Aadhith M"]["docs"] == 2 and nn["Aadhith M"]["twins"] == []
     out = client.put(f"/api/imports/{rep['id']}/names/all", json={}, headers=superadmin_headers).json()
     assert out["created_names"] == 1 and {docs_by_ref(out)[r]["label"] for r in ("A-1", "A-2")} == {"ready"}
+
+
+def test_a_date_before_the_books_begin_is_not_taken_for_educational_mode(client, superadmin_headers, tally, TestingSessionLocal, monkeypatch):
+    # a licensed Tally whose books begin on 1 April 2026: 27 March is 'Out of Range', the April dates post
+    def create(**kw):
+        tally.setdefault("tried", []).append(kw["ref"])
+        if kw["date"] < "2026-04-01":
+            return False, "Voucher date '2026-03-27' was rejected by Tally Prime for 'QA'. The date 27-3-2026 is Out of Range! Check that the "                           "date is not before the company's 'Books beginning from' date ... In Educational Mode (TallyPrime EDU) only the 1st ..."
+        return True, "posted"
+    from backend.app.routers import bills as br
+    monkeypatch.setattr(br, "create_bill_transaction", create)
+    rows = [bill(date(2026, 3, 27), "Blue Star", "M-1", "Rent", 10), bill(date(2026, 4, 13), "Blue Star", "M-2", "Rent", 10),
+            bill(date(2026, 4, 15), "Blue Star", "M-3", "Rent", 10)]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    out = client.post(f"/api/imports/{rep['id']}/post", params={"limit": 3}, headers=superadmin_headers).json()
+    d = docs_by_ref(out)
+    assert tally["tried"] == ["M-1", "M-2", "M-3"] and out["tally_edu"] is False             # every bill was sent to Tally
+    assert d["M-1"]["status"] == "failed" and "Out of Range" in d["M-1"]["result"]["message"]
+    assert "Tally is in Educational mode" not in d["M-1"]["result"]["message"]
+    assert d["M-2"]["status"] == d["M-3"]["status"] == "posted"
+    with TestingSessionLocal() as db:
+        assert db.get(AppSetting, "tally_edu|" + CO.lower()).value == "0"                     # licensed: shown by the 13th posting
+        db.query(AppSetting).filter(AppSetting.key.like("tally_edu|%")).delete(synchronize_session=False)
+        db.commit()
