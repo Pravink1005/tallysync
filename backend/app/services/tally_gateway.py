@@ -736,6 +736,15 @@ def fetch_unpaid_invoices(companies: List[str]) -> List[Dict[str, Any]]:
     return out
 
 
+def fetch_books_from(company: str) -> str:
+    """The date the company's books begin (YYYY-MM-DD), '' when unknown (Tally says nothing, or is not reachable)."""
+    from src.tally_service import get_books_from
+    try:
+        return execute_cached_read(f"books_from_{company}", get_books_from, ttl=300.0, company=company, host=_tally_host(), port=_tally_port()) or ""
+    except Exception:  # noqa: BLE001 - only a hint for the check; never stops an import
+        return ""
+
+
 def forget_company_reads(company: str) -> None:
     _forget_company_reads(company)
 

@@ -11,6 +11,7 @@ Nothing here changes Tally.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -51,6 +52,39 @@ def accounts(db: Session, company: str) -> List[Dict[str, Any]]:
                     "reconciled_to": finished[0].period_to if finished else None,
                     "open": [{"id": r.id, "period_from": r.period_from, "period_to": r.period_to} for r in open_]})
     return out
+
+
+def add_account(db: Session, user: User, company: str, name: str, opening: float) -> Dict[str, Any]:
+    """A company with no bank ledger yet: create it in Tally (Bank Accounts) with the opening balance. Never touches a ledger that exists."""
+    from src.audit_service import log_activity
+    from src.tally_service import create_bank_account
+    name = " ".join((name or "").split())
+    if not name:
+        raise _err(422, "Type the bank's name, as you want it in Tally (for example: TMB Bank).")
+    m = tally_gateway.fetch_masters(company)
+    if _key(name) in {_key(n) for n in (m.get("all_ledgers") or []) + (m.get("bank_ledgers") or [])}:
+        raise _err(409, f"A ledger named '{name}' already exists in {company}. Choose it from the list instead.")
+
+    def _call():
+        return create_bank_account(company, name, opening, tally_gateway._tally_host(), tally_gateway._tally_port())
+    res = tally_gateway.execute_tally_write(_call)
+    if not (res.get("success") or (res.get("created") or 0) > 0):
+        raise _err(400, f"Tally did not create the bank ledger: {res.get('line_error') or 'no details from Tally'}")
+    tally_gateway.forget_company_reads(company)
+    try:
+        log_activity(username=user.username, role=user.role, action="BANK_LEDGER_CREATED", company=company, target_ref=name,
+                     diff_summary=f"Created bank ledger '{name}' with opening balance {_rs(opening)}", status="SUCCESS")
+    except Exception:  # noqa: BLE001 - the audit log must not undo a ledger that now exists
+        pass
+    return {"bank_ledger": name, "opening": round(float(opening or 0), 2)}
+
+
+def statement_opening(content: bytes, file_name: str) -> Dict[str, Any]:
+    """What a statement says before its first line: the balance it starts from (None when the file has no balance column) and its dates.
+    Used to suggest the opening balance of a bank ledger that is about to be created. Nothing is saved."""
+    r = br.read(content, file_name, None, None)
+    return {"opening": r["opening"], "closing": r["closing"], "first_date": r["first_date"], "last_date": r["last_date"],
+            "lines": len(r["lines"]), "balance_ok": r["balance_ok"]}
 
 
 def _mapping_key(company: str, ledger: str) -> str:
@@ -363,6 +397,7 @@ def review(db: Session, recon: BankRecon) -> Dict[str, Any]:
         # matched with an entry dated after the period: not in the books on its last day, so in the BRS as bank-only
         late = [by_mid[m] for m in (json.loads(mt.master_ids) if mt and status == "matched" else []) if m in by_mid and by_mid[m]["date"] > recon.period_to]
         rows.append({"late": round(sum(e["amount"] for e in late), 2), "late_date": max((e["date"] for e in late), default=None),"id": x.id, "date": x.txn_date, "narration": x.narration, "ref": x.ref, "out": x.out_amt, "in": x.in_amt,
+                     "pay_ref": bm.reference_of(_line_dict(x)), "pay_mode": bm.mode_of(_line_dict(x)),
                      "balance": x.balance, "row": x.row_no, "statement_id": x.statement_id, "status": status, "explained": x.explained,
                      "kind": bm.kind_of_line(_line_dict(x)) if status in ("bank_only", "explained") else None,
                      "match": None if not mt else {"id": mt.id, "how": mt.how, "state": mt.state, "others": mt.others, "line_ids": json.loads(mt.line_ids),
@@ -509,7 +544,8 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     if not res.get("success") or not res.get("master_id"):
         err = res.get("message") or "Tally did not accept the entry."
         if any(w in err.lower() for w in ("date", "period", "financial year")):
-            err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally. TallyPrime EDU (Educational mode) also accepts only the 1st, 2nd and 31st of a month.)"
+            err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally."
+            err += ")" if "out of range" in err.lower() else " TallyPrime EDU (Educational mode) also accepts only the 1st, 2nd and 31st of a month.)"
         raise _err(400, f"Tally did not accept the entry: {err}")
     x.explained = None
     db.add(BankMatch(recon_id=recon.id, line_ids=json.dumps([x.id]), master_ids=json.dumps([str(res["master_id"])]),
@@ -519,8 +555,549 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     gst_txt = f" incl. GST {sum(a for _k, a in gst_lines):,.2f}" if gst_lines else ""
     _audit(user, "BANK_ENTRY_POSTED", recon, f"{res['vch_type']} posted from bank line {x.txn_date} {_rs(amt)}{gst_txt}: "
            f"{ledger} / {recon.bank_ledger} (Tally MasterID {res['master_id']})")
+    if kind == "other":
+        remember_ledger(db, user, recon.company, d, x.narration or "", ledger)
     return {"master_id": str(res["master_id"]), "vch_type": res["vch_type"], "ledger": ledger, "amount": amt, "gst": gst_lines,
             "new_ledger": bool(new_group)}
+
+
+def receive_line(db: Session, user: User, recon: BankRecon, line_id: int, customer: str, invoice_ref: str = "", on: str = "",
+                 writeoff: float = 0.0, roundoff: float = 0.0) -> Dict[str, Any]:
+    """A customer's money in the bank that is not in Tally: post it as a Receipt (against the invoice, or on account) with
+    the bank line's date, UTR and way of payment, then match again so the line pairs with the new entry."""
+    from backend.app.services import customer_posting
+    from backend.app.services.customer_posting import ReceiptRequest
+    from backend.app.services import voucher_folders
+    _check_open(recon)
+    x = db.get(BankLine, line_id)
+    if x is None or x.recon_id != recon.id:
+        raise _err(404, "This bank line was not found.")
+    if any(line_id in json.loads(mt.line_ids) for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all()):
+        raise _err(409, "This line is already matched. Unlink it first.")
+    if not x.in_amt:
+        raise _err(422, "Only money received in the bank can be posted as a customer's receipt.")
+    on = on or x.txn_date
+    try:
+        date.fromisoformat(on)
+    except ValueError:
+        raise _err(422, "The date must be YYYY-MM-DD.")
+    if not (recon.period_from <= on <= recon.period_to):
+        raise _err(422, f"The date must be in the period {recon.period_from} to {recon.period_to}.")
+    line = _line_dict(x)
+    req = ReceiptRequest(company=recon.company, customer=customer.strip(), invoice_ref=(invoice_ref or "").strip(),
+                         receipt_mode=bm.mode_of(line), receipt_date=on, amount=round(x.in_amt, 2), bank_account=recon.bank_ledger,
+                         instrument_ref=bm.reference_of(line), instrument_date=x.txn_date, writeoff_amount=round(float(writeoff or 0), 2),
+                         roundoff_amount=round(float(roundoff or 0), 2))
+    res = customer_posting.post_receipt(db, req, user, voucher_folders.new_tag())
+    tally_gateway.forget_company_reads(recon.company)      # match against Tally as it is now, with the new Receipt in it
+    rematch(db, recon)
+    _audit(user, "BANK_RECEIPT_POSTED", recon, f"{res.get('vch_type', 'Receipt')} {res.get('voucher_no') or ''} posted from bank line {x.txn_date} "
+           f"{_rs(x.in_amt)}: {customer} {('against ' + invoice_ref) if invoice_ref else '(on account)'} / {recon.bank_ledger}")
+    remember_payer(db, user, recon.company, x.narration or "", customer.strip())
+    return {"customer": customer, "invoice": invoice_ref, "amount": round(x.in_amt, 2), "voucher_no": res.get("voucher_no"),
+            "vch_type": res.get("vch_type"), "message": res.get("message")}
+
+
+NEAR_LIMIT = 5.0   # a deposit this close to an invoice (GST rounding) is settled with a small write-off / round-off
+
+
+def _is_deposit(x: Dict[str, Any]) -> bool:
+    return x["status"] == "bank_only" and bool(x["in"]) and x.get("kind") == "receipt"
+
+
+# ----------------------------------------------------------------------------- what TallyFlow remembers (per company)
+
+_MODE_WORDS = {"UPI", "NEFT", "RTGS", "IMPS", "MBANK", "TR", "MB", "IB", "ACH", "BY", "TRANSFER", "CLG", "CHQ", "CHEQUE", "CASH", "DEP", "DEPOSIT"}
+
+
+def payer_parts(narration: str) -> Tuple[str, str]:
+    """(letters-only upper-case key, readable name) of the payer / payee in a bank narration, or ('', ''):
+    UPI/123456789012/RAVI STEELS/..., NEFT-UTR-RAVI STEELS, MBank/ref/Tr by RAVI STEELS ..."""
+    nar = narration or ""
+    for tok in re.split(r"[/|]" if ("/" in nar or "|" in nar) else r"-", nar):
+        t = re.sub(r"(?i)^(tr|transfer)\s+by\s+", "", tok.strip())
+        if not t or re.search(r"\d", t):
+            continue
+        key = re.sub(r"[^A-Z]", "", t.upper())
+        if len(key) >= 3 and key not in _MODE_WORDS:
+            return key, " ".join(t.split()).title()
+    return "", ""
+
+
+def payer_of(narration: str) -> str:
+    return payer_parts(narration)[0]
+
+
+def _kv_key(kind: str, company: str, extra: str = "") -> str:
+    return f"{kind}|{_key(company)}" + (f"|{extra}" if extra else "")
+
+
+def _kv_get(db: Session, key: str, default: Any) -> Any:
+    row = db.get(AppSetting, key)
+    try:
+        return json.loads(row.value) if row and row.value else default
+    except ValueError:
+        return default
+
+
+def _kv_set(db: Session, user: Optional[User], key: str, value: Any) -> None:
+    row = db.get(AppSetting, key)
+    if row is None:
+        db.add(AppSetting(key=key, value=json.dumps(value), updated_at=datetime.now(), updated_by=getattr(user, "username", None)))
+    else:
+        row.value, row.updated_at, row.updated_by = json.dumps(value), datetime.now(), getattr(user, "username", None)
+    db.commit()
+
+
+def remembered(db: Session, company: str) -> Dict[str, Any]:
+    """{'payers': {KEY: {customer, n}}, 'ledgers': {'in|KEY' / 'out|KEY': {ledger, n}}}"""
+    return {"payers": _kv_get(db, _kv_key("bank_alias", company), {}), "ledgers": _kv_get(db, _kv_key("bank_ledger_rules", company), {})}
+
+
+def remember_payer(db: Session, user: User, company: str, narration: str, customer: str) -> None:
+    """A deposit was posted to a customer whose name is not in the narration: next time this payer is that customer."""
+    key = payer_of(narration)
+    if not key or not customer or bm._name_in(customer, narration or "") or bm.name_like(customer, narration or ""):
+        return
+    al = _kv_get(db, _kv_key("bank_alias", company), {})
+    cur = al.get(key)
+    al[key] = {"customer": customer, "name": payer_parts(narration)[1], "n": (cur["n"] + 1) if cur and cur.get("customer") == customer else 1}
+    _kv_set(db, user, _kv_key("bank_alias", company), al)
+
+
+def remember_ledger(db: Session, user: User, company: str, direction: str, narration: str, ledger: str) -> None:
+    key = payer_of(narration)
+    if not key or not ledger:
+        return
+    rules = _kv_get(db, _kv_key("bank_ledger_rules", company), {})
+    k = f"{direction}|{key}"
+    cur = rules.get(k)
+    rules[k] = {"ledger": ledger, "name": payer_parts(narration)[1], "n": (cur["n"] + 1) if cur and cur.get("ledger") == ledger else 1}
+    _kv_set(db, user, _kv_key("bank_ledger_rules", company), rules)
+
+
+def forget(db: Session, user: User, company: str, what: str, key: str) -> None:
+    kind = "bank_alias" if what == "payer" else "bank_ledger_rules"
+    data = _kv_get(db, _kv_key(kind, company), {})
+    if key not in data:
+        raise _err(404, "TallyFlow does not remember this.")
+    data.pop(key)
+    _kv_set(db, user, _kv_key(kind, company), data)
+
+
+def _ledger_for(rules: Dict[str, Any], direction: str, narration: str, names: Dict[str, str]) -> Tuple[str, str]:
+    """(ledger, readable payer name) remembered for this narration, only while the ledger still exists in Tally."""
+    key, label = payer_parts(narration)
+    r = rules.get(f"{direction}|{key}") if key else None
+    if r and _key(r["ledger"]) in names:
+        return names[_key(r["ledger"])], r.get("name") or label
+    return "", label
+
+
+# ----------------------------------------------------------------------------- batches: what one click posted, so one click can undo it
+
+def _master_ids_of(db: Session, recon: BankRecon, line_id: int) -> List[str]:
+    out: List[str] = []
+    for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all():
+        if line_id in json.loads(mt.line_ids):
+            out += [str(m) for m in json.loads(mt.master_ids)]
+    return out
+
+
+def _record_batch(db: Session, user: User, recon: BankRecon, kind: str, direction: str, items: List[Dict[str, Any]]) -> Optional[str]:
+    """Remember what was posted (with the Tally MasterIDs found after matching) so the whole batch can be undone."""
+    items = [{**it, "master_ids": _master_ids_of(db, recon, it["line_id"])} for it in items]
+    items = [it for it in items if it["master_ids"]]
+    if not items:
+        return None
+    key = f"bank_batch|{recon.id}"
+    batches = _kv_get(db, key, [])
+    bid = uuid.uuid4().hex[:8]
+    batches.append({"id": bid, "at": datetime.now().isoformat(timespec="seconds"), "by": user.username, "kind": kind, "direction": direction,
+                    "items": items, "undone": False})
+    _kv_set(db, user, key, batches)
+    return bid
+
+
+def batches(db: Session, recon: BankRecon) -> List[Dict[str, Any]]:
+    return list(reversed(_kv_get(db, f"bank_batch|{recon.id}", [])))
+
+
+def undo_batch(db: Session, user: User, recon: BankRecon, batch_id: str) -> Dict[str, Any]:
+    """Delete, in Tally, every voucher the batch posted (each by its MasterID, never by number), then match again.
+    The bank lines become 'not in Tally' again."""
+    from backend.app.services import customer_changes, voucher_folders
+    _check_open(recon)
+    key = f"bank_batch|{recon.id}"
+    bl = _kv_get(db, key, [])
+    b = next((x for x in bl if x["id"] == batch_id), None)
+    if b is None:
+        raise _err(404, "This batch was not found.")
+    if b.get("undone"):
+        raise _err(409, "This batch was already undone.")
+    done, failed = [], []
+    gone: List[str] = []
+    for it in b["items"]:
+        for mid in it["master_ids"]:
+            raw = {"date": it.get("date") or "", "voucher_no": it.get("voucher_no") or "", "master_id": mid}
+            try:
+                tally_gateway.execute_tally_write(lambda r=raw, t=it.get("vch_type") or "Receipt": customer_changes.delete_voucher(recon.company, r, t))
+                gone.append(mid)
+                done.append({"line_id": it["line_id"], "party": it.get("party") or "", "amount": it.get("amount"), "voucher_no": it.get("voucher_no") or ""})
+                try:
+                    voucher_folders.mark_deleted_by_vch(db, recon.company, (it.get("vch_type") or "Receipt").lower(), str(it.get("voucher_no") or ""))
+                except Exception:  # noqa: BLE001 - the attachment record is secondary
+                    pass
+            except HTTPException as exc:
+                failed.append({"line_id": it["line_id"], "party": it.get("party") or "", "message": str(exc.detail)})
+    for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all():
+        if set(json.loads(mt.master_ids)) & set(gone):
+            db.delete(mt)
+    db.commit()
+    tally_gateway.forget_company_reads(recon.company)
+    rematch(db, recon)
+    if not failed:
+        b["undone"], b["undone_by"], b["undone_at"] = True, user.username, datetime.now().isoformat(timespec="seconds")
+    else:
+        for it in b["items"]:
+            it["master_ids"] = [m for m in it["master_ids"] if m not in gone]
+        b["items"] = [it for it in b["items"] if it["master_ids"]]
+    _kv_set(db, user, key, bl)
+    _audit(user, "BANK_BATCH_UNDONE", recon, f"{len(done)} voucher(s) of the {b['kind']} batch {b['id']} deleted from Tally (by MasterID)"
+           + (f"; {len(failed)} could not be deleted" if failed else ""))
+    return {"done": done, "failed": failed}
+
+
+def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """For every deposit still not in Tally: the open invoice it pays, found by amount (and the customer's name in the
+    narration). `ready` lines can be posted in one go; `needs_you` lines say why not (no invoice of that amount, two
+    invoices of the same amount, the customer unknown...). Nothing is posted here."""
+    from backend.app.services import receipts, tally_gateway
+    rv = rv or review(db, recon)
+    limit = min(NEAR_LIMIT, receipts.get_rules(db)["writeoff_limit"])
+    try:
+        rows = tally_gateway.fetch_unpaid_invoices([recon.company])
+    except Exception:  # noqa: BLE001 - Tally not reachable: nothing can be suggested
+        rows = []
+    invs = sorted(({"customer": r.get("customer") or r.get("vendor") or "", "ref": str(r.get("ref") or ""), "balance": round(float(r.get("amount") or 0), 2),
+                    "date": str(r.get("date") or "")[:10]} for r in rows if float(r.get("amount") or 0) > 0 and not r.get("pending")),
+                  key=lambda i: i["date"])
+    mem = remembered(db, recon.company)
+    names = {_key(n): n for n in (tally_gateway.fetch_masters(recon.company).get("all_ledgers") or [])} if mem["ledgers"] else {}
+    taken: set = set()
+    ready: List[Dict[str, Any]] = []
+    part: List[Dict[str, Any]] = []
+    split: List[Dict[str, Any]] = []
+    to_ledger: List[Dict[str, Any]] = []
+    needs: List[Dict[str, Any]] = []
+    free = lambda: [i for i in invs if (i["customer"], i["ref"]) not in taken]  # noqa: E731
+    for x in sorted((x for x in rv["lines"] if _is_deposit(x)), key=lambda x: (x["date"], x["id"])):
+        dep, nar = bm.paise(x["in"]), x["narration"] or ""
+        base = {"line_id": x["id"], "date": x["date"], "amount": round(x["in"], 2), "narration": nar, "ref": x.get("pay_ref") or x.get("ref") or ""}
+        payer = payer_of(nar)
+        al = ((mem["payers"].get(payer) or {}).get("customer") or "") if payer else ""
+        payer_name = (mem["payers"].get(payer) or {}).get("name") or payer.title()
+        named = [i for i in free() if bm._name_in(i["customer"], nar) or (al and _key(i["customer"]) == _key(al))]
+        like = [] if named else [i for i in free() if bm.name_like(i["customer"], nar)]                    # a spelling slip: only suggested
+        same = [i for i in free() if bm.paise(i["balance"]) == dep]
+        pick, how = None, ""
+        by_memory = lambda c: bool(al) and _key(c) == _key(al) and not bm._name_in(c, nar)  # noqa: E731
+        if len([i for i in same if i in named]) >= 1:
+            pick = [i for i in same if i in named][0]
+            how = (f"Same amount; remembered from before: {payer_name} pays for {pick['customer']}" if by_memory(pick["customer"])
+                   else "Same amount and the customer's name is in the narration")
+        elif len(same) == 1:
+            pick, how = same[0], "The only open invoice of exactly this amount"
+        elif len(same) > 1:
+            needs.append({**base, "customer": "", "why": f"{len(same)} open invoices have exactly this amount ({', '.join(sorted({i['customer'] for i in same})[:4])}). Open the line and choose."})
+            continue
+        else:
+            near = [i for i in named if 0 < abs(bm.paise(i["balance"]) - dep) <= limit * 100]
+            if len(near) == 1:
+                pick, how = near[0], "The customer's name is in the narration and the amount differs by a few paise or rupees"
+            elif len({i["customer"] for i in (named or like)}) == 1:
+                # one customer's name (or nearly: a spelling slip) is in the narration and the deposit is less than their oldest open
+                # invoice: an instalment
+                cands = sorted(named or like, key=lambda i: i["date"])
+                whose = ("remembered from before: " + payer_name + " pays for them") if (named and by_memory(cands[0]["customer"])) else \
+                        f"the customer's name{'' if named else ' (spelt a little differently)'} is in the narration"
+                if bm.paise(cands[0]["balance"]) > dep:
+                    tgt = cands[0]
+                    left = round(tgt["balance"] - x["in"], 2)
+                    part.append({**base, "customer": tgt["customer"], "invoice_ref": tgt["ref"], "invoice_balance": tgt["balance"], "invoice_date": tgt["date"],
+                                 "writeoff": 0.0, "roundoff": 0.0, "left": left, "named": bool(named),
+                                 "how": f"Part payment: {whose}; {_rs(left)} stays due on the oldest open invoice"})
+                    tgt["balance"] = left                      # the next instalment of this customer goes against what is left
+                    continue
+                if dep <= sum(bm.paise(i["balance"]) for i in cands):
+                    # one deposit for several invoices: the oldest first, the last one maybe in part
+                    left_p, allocs = dep, []
+                    for i in cands:
+                        if left_p <= 0:
+                            break
+                        take = min(left_p, bm.paise(i["balance"]))
+                        allocs.append({"invoice_ref": i["ref"], "invoice_date": i["date"], "balance": i["balance"], "amount": round(take / 100, 2),
+                                       "full": take == bm.paise(i["balance"])})
+                        left_p -= take
+                        if take == bm.paise(i["balance"]):
+                            taken.add((i["customer"], i["ref"]))
+                        else:
+                            i["balance"] = round((bm.paise(i["balance"]) - take) / 100, 2)
+                    split.append({**base, "customer": cands[0]["customer"], "allocations": allocs, "named": bool(named),
+                                  "how": f"One deposit for {len(allocs)} invoices, the oldest first: {whose}"})
+                    continue
+        if pick:
+            diff = round(pick["balance"] - x["in"], 2)
+            taken.add((pick["customer"], pick["ref"]))
+            ready.append({**base, "customer": pick["customer"], "invoice_ref": pick["ref"], "invoice_balance": pick["balance"], "invoice_date": pick["date"],
+                          "writeoff": diff if diff > 0 else 0.0, "roundoff": -diff if diff < 0 else 0.0, "how": how,
+                          "named": pick in named})        # matched by the name as well as the amount; an amount-only match is not ticked for you
+            continue
+        guess = (next((i["customer"] for i in invs if bm._name_in(i["customer"], nar)), "") or next((i["customer"] for i in invs if bm.name_like(i["customer"], nar)), "")
+                 or next((i["customer"] for i in invs if al and _key(i["customer"]) == _key(al)), ""))
+        led, lkey = _ledger_for(mem["ledgers"], "in", nar, names)
+        if led and not guess:
+            to_ledger.append({**base, "ledger": led, "payer": lkey, "how": f"Remembered: money from {lkey} was posted to {led} before"})
+            continue
+        if guess:
+            left = round(sum(i["balance"] for i in free() if i["customer"] == guess), 2)
+            why = (f"{guess} has open invoices of {_rs(left)} in all, none of {_rs(x['in'])}. A part payment or a payment for several invoices: open the line and choose."
+                   if left else f"{guess} has no other open invoice. An advance or a part payment: post it on account, or enter the invoice in Tally first.")
+            if left and bm.paise(x["in"]) > bm.paise(left):
+                why = f"{guess} has open invoices of {_rs(left)} in all, and this deposit of {_rs(x['in'])} is more: an advance. Open the line and post the rest on account."
+        else:
+            why = "No open invoice of this amount, and no customer's name in the narration. A deposit that is not for an invoice (capital, a loan, a refund), or an invoice not yet entered in Tally."
+        needs.append({**base, "customer": guess, "why": why})
+    return {"ready": ready, "part": part, "split": split, "to_ledger": to_ledger, "needs_you": needs, "open_invoices": len(invs)}
+
+
+def settle(db: Session, user: User, recon: BankRecon, line_ids: List[int]) -> Dict[str, Any]:
+    """Post the receipts of the chosen `ready` lines (worked out again now, so only what is still right is posted)."""
+    _check_open(recon)
+    sp = settle_plan(db, recon)
+    plan = {p["line_id"]: p for p in sp["ready"] + sp["part"]}
+    splits = {p["line_id"]: p for p in sp["split"]}
+    done: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    for lid in line_ids:
+        p = plan.get(lid)
+        if p is None and lid in splits:
+            s = splits[lid]
+            try:
+                r = receive_split(db, user, recon, lid, s["customer"], [{"invoice_ref": a["invoice_ref"], "amount": a["amount"]} for a in s["allocations"]])
+                done.append({"line_id": lid, "customer": s["customer"], "invoice": ", ".join(a["invoice_ref"] for a in s["allocations"]), "amount": s["amount"],
+                             "voucher_no": ", ".join(r["voucher_nos"])})
+                items.append({"line_id": lid, "vch_type": r["vch_type"], "amount": s["amount"], "party": s["customer"], "date": s["date"], "voucher_no": r["voucher_nos"][0] if r["voucher_nos"] else ""})
+            except HTTPException as exc:
+                failed.append({"line_id": lid, "customer": s["customer"], "invoice": "", "message": str(exc.detail)})
+            continue
+        if p is None:
+            failed.append({"line_id": lid, "message": "This deposit is no longer a sure match (it was posted, or the invoice changed). Match again and look at it."})
+            continue
+        try:
+            r = receive_line(db, user, recon, lid, p["customer"], p["invoice_ref"], "", p["writeoff"], p["roundoff"])
+            done.append({"line_id": lid, "customer": p["customer"], "invoice": p["invoice_ref"], "amount": p["amount"], "voucher_no": r.get("voucher_no")})
+            items.append({"line_id": lid, "vch_type": r.get("vch_type") or "Receipt", "amount": p["amount"], "party": p["customer"], "date": p["date"], "voucher_no": r.get("voucher_no") or ""})
+        except HTTPException as exc:
+            failed.append({"line_id": lid, "customer": p["customer"], "invoice": p["invoice_ref"], "message": str(exc.detail)})
+    batch = _record_batch(db, user, recon, "receipts", "in", items) if items else None
+    return {"done": done, "failed": failed, "batch": batch}
+
+
+def receive_split(db: Session, user: User, recon: BankRecon, line_id: int, customer: str, allocations: List[Dict[str, Any]], on: str = "") -> Dict[str, Any]:
+    """One deposit that pays several invoices: one Receipt per invoice, each with the deposit's date and UTR, the amounts
+    adding up to the deposit exactly. Then match again: the line pairs with all of its Receipts."""
+    from backend.app.services import customer_posting, voucher_folders
+    from backend.app.services.customer_posting import ReceiptRequest
+    _check_open(recon)
+    x = db.get(BankLine, line_id)
+    if x is None or x.recon_id != recon.id:
+        raise _err(404, "This bank line was not found.")
+    if any(line_id in json.loads(mt.line_ids) for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all()):
+        raise _err(409, "This line is already matched. Unlink it first.")
+    if not x.in_amt:
+        raise _err(422, "Only money received in the bank can be posted as a customer's receipt.")
+    if len(allocations) < 2:
+        raise _err(422, "Choose at least two invoices. For one invoice use the normal receipt.")
+    if sum(bm.paise(a.get("amount") or 0) for a in allocations) != bm.paise(x.in_amt) or any(bm.paise(a.get("amount") or 0) <= 0 for a in allocations):
+        raise _err(422, f"The amounts must add up to the deposit of {_rs(x.in_amt)}.")
+    on = on or x.txn_date
+    if not (recon.period_from <= on <= recon.period_to):
+        raise _err(422, f"The date must be in the period {recon.period_from} to {recon.period_to}.")
+    line = _line_dict(x)
+    nos: List[str] = []
+    vt = "Receipt"
+    for n, a in enumerate(allocations, 1):
+        req = ReceiptRequest(company=recon.company, customer=customer.strip(), invoice_ref=str(a["invoice_ref"]).strip(), receipt_mode=bm.mode_of(line),
+                             receipt_date=on, amount=round(float(a["amount"]), 2), bank_account=recon.bank_ledger, instrument_ref=bm.reference_of(line),
+                             instrument_date=x.txn_date)
+        try:
+            res = customer_posting.post_receipt(db, req, user, voucher_folders.new_tag())
+        except HTTPException as exc:
+            if nos:    # some of the Receipts are in Tally already: say which, so nothing is posted twice
+                exc.detail = f"{exc.detail} (Receipt {', '.join(nos)} of this deposit were already posted: use Undo or unlink them.)"
+            tally_gateway.forget_company_reads(recon.company)
+            rematch(db, recon)
+            raise
+        nos.append(str(res.get("voucher_no") or ""))
+        vt = res.get("vch_type") or vt
+    tally_gateway.forget_company_reads(recon.company)
+    rematch(db, recon)
+    _audit(user, "BANK_RECEIPT_POSTED", recon, f"{len(allocations)} receipts posted from one bank line {x.txn_date} {_rs(x.in_amt)}: {customer} against "
+           + ", ".join(f"{a['invoice_ref']} {_rs(a['amount'])}" for a in allocations) + f" / {recon.bank_ledger}")
+    remember_payer(db, user, recon.company, x.narration or "", customer.strip())
+    return {"customer": customer, "voucher_nos": nos, "vch_type": vt, "amount": round(x.in_amt, 2)}
+
+
+def settle_ledgers(db: Session, user: User, recon: BankRecon, line_ids: List[int], direction: str) -> Dict[str, Any]:
+    """Post the lines whose payer / payee has a remembered ledger (salary, rent, a capital account...) to that ledger."""
+    _check_open(recon)
+    sp = settle_plan(db, recon) if direction == "in" else pay_plan(db, recon)
+    plan = {p["line_id"]: p for p in sp["to_ledger"]}
+    done: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    for lid in line_ids:
+        p = plan.get(lid)
+        if p is None:
+            failed.append({"line_id": lid, "message": "This line no longer has a remembered ledger (it was posted, or the ledger is gone). Open it and choose."})
+            continue
+        try:
+            r = post_line(db, user, recon, lid, "other", ledger=p["ledger"])
+            done.append({"line_id": lid, "ledger": p["ledger"], "amount": p["amount"]})
+            items.append({"line_id": lid, "vch_type": r.get("vch_type") or ("Receipt" if direction == "in" else "Payment"), "amount": p["amount"],
+                          "party": p["ledger"], "date": p["date"], "voucher_no": ""})
+        except HTTPException as exc:
+            failed.append({"line_id": lid, "ledger": p["ledger"], "message": str(exc.detail)})
+    batch = _record_batch(db, user, recon, "ledger postings", direction, items) if items else None
+    return {"done": done, "failed": failed, "batch": batch}
+
+
+def ref_problem(mode: str, ref: str) -> str:
+    """Why Tally's payment rules would refuse this UTR / cheque number for a bank payment ('' when it is fine)."""
+    ref = (ref or "").strip()
+    if not ref:
+        return "The bank line has no UTR or cheque number, and a bank payment needs one. Open the line and type it."
+    if mode == "UPI" and (len(ref) != 12 or not ref.isalnum()):
+        return f"The UPI reference '{ref}' is not 12 letters / digits. Open the line and correct it."
+    if mode.startswith("Net Banking") and (len(ref) < 8 or not re.match(r"^[A-Za-z0-9_-]+$", ref)):
+        return f"The NEFT / RTGS reference '{ref}' is not at least 8 letters / digits. Open the line and correct it."
+    return ""
+
+
+def pay_line(db: Session, user: User, recon: BankRecon, line_id: int, vendor: str, bill_ref: str, on: str = "") -> Dict[str, Any]:
+    """A supplier's money that left the bank but is not in Tally: post the Payment against the bill with the bank line's date,
+    UTR / cheque number and way of payment (the same checks as Pay Bill), then match again so the line pairs with it."""
+    from backend.app.routers import payments
+    from backend.app.schemas import PaymentRequest
+    _check_open(recon)
+    x = db.get(BankLine, line_id)
+    if x is None or x.recon_id != recon.id:
+        raise _err(404, "This bank line was not found.")
+    if any(line_id in json.loads(mt.line_ids) for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all()):
+        raise _err(409, "This line is already matched. Unlink it first.")
+    if not x.out_amt:
+        raise _err(422, "Only money paid out of the bank can be posted as a supplier's payment.")
+    on = on or x.txn_date
+    try:
+        date.fromisoformat(on)
+    except ValueError:
+        raise _err(422, "The date must be YYYY-MM-DD.")
+    if not (recon.period_from <= on <= recon.period_to):
+        raise _err(422, f"The date must be in the period {recon.period_from} to {recon.period_to}.")
+    line = _line_dict(x)
+    req = PaymentRequest(company=recon.company, ref=(bill_ref or "").strip() or "On Account", vendor=vendor.strip(), payment_mode=bm.mode_of(line),
+                         payment_date=on, amount=round(x.out_amt, 2), bank_account=recon.bank_ledger, instrument_ref=bm.reference_of(line),
+                         instrument_date=x.txn_date)
+    res = payments.record_payment(req, user, db)
+    if getattr(res, "queued", False):
+        raise _err(409, "Tally Prime could not be reached, so the payment was only saved in Pending. Post it from there, then match again.")
+    tally_gateway.forget_company_reads(recon.company)
+    rematch(db, recon)
+    _audit(user, "BANK_PAYMENT_POSTED", recon, f"{res.vch_type or 'Payment'} {res.voucher_no or ''} posted from bank line {x.txn_date} "
+           f"{_rs(x.out_amt)}: {vendor} against {bill_ref} / {recon.bank_ledger}")
+    return {"vendor": vendor, "bill": bill_ref, "amount": round(x.out_amt, 2), "voucher_no": res.voucher_no, "vch_type": res.vch_type, "message": res.message}
+
+
+def pay_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """For every payment still not in Tally: the open supplier bill it pays (exact amount, with the supplier's name in the
+    narration or the only bill of that amount). `ready` lines can be posted together; `needs_you` say why not. `not_bills` counts
+    payments that are not for a bill at all (salaries, expenses): those are posted to their own ledger. Nothing is posted here."""
+    from backend.app.services import tally_gateway as tg
+    rv = rv or review(db, recon)
+    try:
+        rows, _as_of = tg.fetch_unpaid_bills_or_last_known([recon.company])
+    except Exception:  # noqa: BLE001 - Tally not reachable: nothing can be suggested
+        rows = []
+    bills = sorted(({"vendor": r.get("vendor") or "", "ref": str(r.get("ref") or ""), "balance": round(float(r.get("amount") or 0), 2),
+                     "date": str(r.get("date") or "")[:10]} for r in rows if float(r.get("amount") or 0) > 0 and not r.get("pending")),
+                   key=lambda b: b["date"])
+    mem = remembered(db, recon.company)
+    names = {_key(n): n for n in (tg.fetch_masters(recon.company).get("all_ledgers") or [])} if mem["ledgers"] else {}
+    taken: set = set()
+    ready: List[Dict[str, Any]] = []
+    needs: List[Dict[str, Any]] = []
+    to_ledger: List[Dict[str, Any]] = []
+    not_bills = 0
+    free = lambda: [b for b in bills if (b["vendor"], b["ref"]) not in taken]  # noqa: E731
+    lines = [x for x in rv["lines"] if x["status"] == "bank_only" and x["out"] and x.get("kind") == "payment"]
+    for x in sorted(lines, key=lambda x: (x["date"], x["id"])):
+        amt, nar = bm.paise(x["out"]), x["narration"] or ""
+        ref, mode = x.get("pay_ref") or x.get("ref") or "", x.get("pay_mode") or ""
+        base = {"line_id": x["id"], "date": x["date"], "amount": round(x["out"], 2), "narration": nar, "ref": ref, "mode": mode}
+        named = [b for b in free() if bm._name_in(b["vendor"], nar)]
+        same = [b for b in free() if bm.paise(b["balance"]) == amt]
+        pick, how = None, ""
+        if [b for b in same if b in named]:
+            pick, how = [b for b in same if b in named][0], "Same amount and the supplier's name is in the narration"
+        elif len(same) == 1:
+            pick, how = same[0], "The only open bill of exactly this amount"
+        elif len(same) > 1:
+            needs.append({**base, "vendor": "", "why": f"{len(same)} open bills have exactly this amount ({', '.join(sorted({b['vendor'] for b in same})[:4])}). Open the line and choose."})
+            continue
+        if pick:
+            bad = ref_problem(mode, ref)
+            if bad:
+                needs.append({**base, "vendor": pick["vendor"], "why": f"Looks like {pick['vendor']} bill {pick['ref']}, but {bad[0].lower() + bad[1:]}"})
+                continue
+            taken.add((pick["vendor"], pick["ref"]))
+            ready.append({**base, "vendor": pick["vendor"], "bill_ref": pick["ref"], "bill_balance": pick["balance"], "bill_date": pick["date"], "how": how, "named": pick in named})
+            continue
+        guess = next((b["vendor"] for b in bills if bm._name_in(b["vendor"], nar)), "")
+        if guess:
+            left = round(sum(b["balance"] for b in free() if b["vendor"] == guess), 2)
+            needs.append({**base, "vendor": guess, "why": (f"{guess} has open bills of {_rs(left)} in all, none of {_rs(x['out'])}. A part payment or one payment for several bills: open the line and choose."
+                                                         if left else f"{guess} has no other open bill. Enter the bill in Tally first, or post it to another ledger.")})
+        else:
+            led, lkey = _ledger_for(mem["ledgers"], "out", nar, names)
+            if led:
+                to_ledger.append({**base, "ledger": led, "payer": lkey, "how": f"Remembered: payments to {lkey} were posted to {led} before"})
+            else:
+                not_bills += 1
+    return {"ready": ready, "to_ledger": to_ledger, "needs_you": needs, "not_bills": not_bills, "open_bills": len(bills)}
+
+
+def settle_out(db: Session, user: User, recon: BankRecon, line_ids: List[int]) -> Dict[str, Any]:
+    """Post the Payments of the chosen `ready` lines (worked out again now, so only what is still right is posted)."""
+    _check_open(recon)
+    plan = {p["line_id"]: p for p in pay_plan(db, recon)["ready"]}
+    done: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    for lid in line_ids:
+        p = plan.get(lid)
+        if p is None:
+            failed.append({"line_id": lid, "message": "This payment is no longer a sure match (it was posted, or the bill changed). Match again and look at it."})
+            continue
+        try:
+            r = pay_line(db, user, recon, lid, p["vendor"], p["bill_ref"], "")
+            done.append({"line_id": lid, "vendor": p["vendor"], "bill": p["bill_ref"], "amount": p["amount"], "voucher_no": r.get("voucher_no")})
+            items.append({"line_id": lid, "vch_type": r.get("vch_type") or "Payment", "amount": p["amount"], "party": p["vendor"], "date": p["date"], "voucher_no": r.get("voucher_no") or ""})
+        except HTTPException as exc:
+            failed.append({"line_id": lid, "vendor": p["vendor"], "bill": p["bill_ref"], "message": str(exc.detail)})
+    batch = _record_batch(db, user, recon, "payments", "out", items) if items else None
+    return {"done": done, "failed": failed, "batch": batch}
 
 
 # ----------------------------------------------------------------------------- finishing a month, history, the BRS

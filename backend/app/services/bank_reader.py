@@ -114,9 +114,14 @@ def open_rows(content: bytes, file_name: str = "") -> List[List[Any]]:
 
 # ----------------------------------------------------------------------------- finding the columns
 
+def _squash(t: Any) -> str:
+    """A column name without dots and spaces: 'Chq. No.' and 'chq no' and 'CHQ.NO' are the same."""
+    return re.sub(r"[.\s]+", "", _clean(t))
+
+
 def _match(cell: Any, meaning: str) -> bool:
-    c = _clean(cell).rstrip(".")
-    return bool(c) and any(c == n.rstrip(".") for n in NAMES[meaning])
+    c = _squash(cell)
+    return bool(c) and any(c == _squash(n) for n in NAMES[meaning])
 
 
 def find_header(rows: List[List[Any]]) -> Tuple[int, Dict[str, int]]:

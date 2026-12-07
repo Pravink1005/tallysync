@@ -36,10 +36,28 @@ vi.mock('react-router-dom', async (orig) => ({ ...(await orig<typeof import('rea
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }), useTallyOnline: () => true }));
 vi.mock('../services/api', () => {
-  const get = vi.fn((url: string) => Promise.resolve({ data: url === '/banking/accounts' ? { accounts: [{ bank_ledger: 'Canara Bank', balance: 30600, reconciled_to: null, open: [] }] }
+  const get = vi.fn((url: string, cfg?: { params?: { direction?: string } }) => Promise.resolve({ data: url === '/banking/accounts' ? { accounts: [{ bank_ledger: 'Canara Bank', balance: 30600, reconciled_to: null, open: [] }] }
     : url === '/banking/ledgers' ? { all_ledgers: ['Bank Charges', 'Rent', 'Meena Traders'], bank_ledgers: ['Canara Bank', 'Axis Bank'], cash: ['Cash'] }
     : url.endsWith('/brs') ? BRS
+    : url === '/customers/unpaid' ? { items: [
+      { customer: 'Bala Dinisha B', ref: 'INV6967', date: '2026-11-02', amount: 6000.01, original_amount: 6000.01 },
+      { customer: 'Lavanya', ref: 'INV7231', date: '2026-11-05', amount: 10030, original_amount: 10030 },
+      { customer: 'Abdul Kadhar', ref: 'INV1124', date: '2026-11-24', amount: 2999.99, original_amount: 2999.99 }] }
     : url === '/banking/history' ? { reconciliations: [{ id: 'r0', period_from: '2026-10-01', period_to: '2026-10-31', status: 'finished', lines: 9, finished_by: 'asha', finished_at: '2026-11-03T10:00:00', note: '', books: 1000, bank_closing: 1200, unexplained: 0 }] }
+    : url.endsWith('/settle-plan') && cfg?.params?.direction === 'out' ? { open_bills: 2, not_bills: 3, ready: [
+      { line_id: 8, date: '2026-11-13', amount: 11800, narration: 'UPI/300498026001/KUMAR', ref: '300498026001', mode: 'UPI', vendor: 'Kumar And Co', bill_ref: 'BILL-1', bill_balance: 11800, bill_date: '2026-10-01', how: 'Same amount' }],
+      needs_you: [{ line_id: 9, date: '2026-11-14', amount: 2500, narration: 'TR/KUMAR', ref: '', vendor: 'Kumar And Co', why: 'Kumar And Co has no other open bill.' }] }
+    : url.endsWith('/settle-plan') ? { open_invoices: 3, ready: [
+      { line_id: 5, date: '2026-11-10', amount: 6000, narration: 'UPI/300498026086/BALA', ref: '300498026086', customer: 'Bala Dinisha B', invoice_ref: 'INV6967', invoice_balance: 6000.01, invoice_date: '2026-11-02', writeoff: 0.01, roundoff: 0, how: 'Same amount' },
+      { line_id: 6, date: '2026-11-11', amount: 3000, narration: 'UPI/632834396780/ABDUL', ref: '632834396780', customer: 'Abdul Kadhar', invoice_ref: 'INV1124', invoice_balance: 2999.99, invoice_date: '2026-11-24', writeoff: 0, roundoff: 0.01, how: 'Same amount', named: true },
+      { line_id: 12, date: '2026-11-17', amount: 1500, narration: 'UPI/77/SOMEBODY', ref: '77', customer: 'Rani Stores', invoice_ref: 'INV-R', invoice_balance: 1500, invoice_date: '2026-11-01', writeoff: 0, roundoff: 0, how: 'The only open invoice of exactly this amount', named: false }],
+      part: [{ line_id: 11, date: '2026-11-16', amount: 6000, narration: 'UPI/9/BALA', ref: '', customer: 'Bala Dinisha B', invoice_ref: 'INV-OLD', invoice_balance: 18000, invoice_date: '2026-09-01', writeoff: 0, roundoff: 0, left: 12000, how: 'Part payment' }],
+      split: [{ line_id: 13, date: '2026-11-18', amount: 6000, narration: 'UPI/5/RANI', ref: '', customer: 'Rani Stores', named: true, how: 'One deposit for 2 invoices, the oldest first',
+        allocations: [{ invoice_ref: 'INV-1', invoice_date: '2026-09-01', balance: 2000, amount: 2000, full: true }, { invoice_ref: 'INV-2', invoice_date: '2026-09-15', balance: 5000, amount: 4000, full: false }] }],
+      to_ledger: [{ line_id: 14, date: '2026-11-19', amount: 15000, narration: 'UPI/6/LANDLORD', ref: '', ledger: 'Rent', payer: 'LANDLORD', how: 'Remembered' }],
+      needs_you: [{ line_id: 7, date: '2026-11-12', amount: 777, narration: 'UPI/1/NEW PERSON', ref: '', customer: 'Lavanya', why: 'Lavanya has no other open invoice.' }] }
+    : url === '/banking/remembered' ? { payers: { KUMARJR: { customer: 'Rani Stores', n: 2 } }, ledgers: { 'out|LANDLORD': { ledger: 'Rent', n: 3 } } }
+    : url.endsWith('/batches') ? { batches: [{ id: 'b1', at: '2026-12-01T10:00:00', by: 'asha', kind: 'receipts', direction: 'in', undone: false, items: [{ line_id: 5, amount: 6000, party: 'Bala Dinisha B', date: '2026-11-10' }] }] }
     : url.endsWith('/candidates') ? { entries: [E('P51', '2026-11-20', 'out', 100000, ['004512']), E('P52', '2026-11-20', 'out', 136000, ['004512']), E('P53', '2026-11-19', 'out', 590)] } : {} }));
   const api = { get, post: vi.fn(), put: vi.fn(), delete: vi.fn() };
   return { api, default: api };
@@ -50,8 +68,8 @@ import { api } from '../services/api';
 
 const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><BankReconcilePage /></MemoryRouter></QueryClientProvider>);
 
-const toReview = async () => {
-  vi.mocked(api.post).mockResolvedValueOnce({ data: PREVIEW }).mockResolvedValueOnce({ data: { ...REVIEW, added: { lines: 4, duplicates: 0 } } });
+const toReview = async (review: object = REVIEW, preview: object = PREVIEW) => {
+  vi.mocked(api.post).mockResolvedValueOnce({ data: preview }).mockResolvedValueOnce({ data: { ...review, added: { lines: 4, duplicates: 0 } } });
   mount();
   await waitFor(() => expect((screen.getByLabelText('Bank') as HTMLSelectElement).value).toBe('Canara Bank'));   // the only bank is chosen
   fireEvent.change(screen.getByLabelText('Statement file'), { target: { files: [new File(['x'], 'canara_nov.xlsx')] } });
@@ -130,13 +148,191 @@ describe('Bank reconciliation', () => {
     await screen.findByTestId('bridge');
     const row = screen.getAllByTestId('bank-row').find((r) => r.textContent?.includes('IMPS-GLOBAL'))!;
     fireEvent.click(within(row).getByRole('button', { name: 'Pay Bill' }));
-    expect(navigate).toHaveBeenLastCalledWith('/pay-bill?company=QA+Co&amount=236000&utr=&bank=Canara+Bank');
+    expect(navigate).toHaveBeenLastCalledWith('/pay-bill?company=QA+Co&amount=236000&utr=&bank=Canara+Bank&date=2026-11-21&back=r1');   // the day the bank paid; back here afterwards
     fireEvent.click(within(row).getByRole('button', { name: /Post in Tally/ }));
     const modal = await screen.findByRole('dialog', { name: 'Post in Tally' });
     fireEvent.click(within(modal).getByRole('button', { name: 'Moved to my other bank / cash' }));
     const other = await within(modal).findByLabelText('Other account') as HTMLSelectElement;
     await waitFor(() => expect([...other.options].map((o) => o.value)).toEqual(['', 'Axis Bank', 'Cash']));   // not Canara itself
     expect((within(modal).getByRole('button', { name: 'Post contra' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a file that runs outside the chosen dates offers its own dates in one click', async () => {
+    const box = await toReview(REVIEW, { ...PREVIEW, first_date: '2026-04-06', last_date: '2026-11-25', problems: ['122 line(s) are outside 2026-11-01 to 2026-11-30.'] });
+    const bar = within(box).getByTestId('file-dates');
+    expect(bar.textContent).toContain('06-04-2026');
+    fireEvent.click(within(bar).getByRole('button', { name: "Use the file's dates" }));
+    await waitFor(() => expect((screen.getByLabelText('From') as HTMLInputElement).value).toBe('2026-04-06'));
+    expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('2026-11-25');
+    expect(screen.queryByTestId('statement-preview')).toBeNull();
+  });
+
+  it('a customer deposit is posted as a Receipt against the invoice with the same amount, writing off the paise', async () => {
+    const dep = { id: 5, date: '2026-11-10', narration: 'UPI/300498026086/BALA DINISHA B/TMBL/UPI', ref: '', pay_ref: '300498026086', pay_mode: 'UPI', out: 0, in: 6000, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null };
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    const row = screen.getAllByTestId('bank-row').find((r) => r.textContent?.includes('BALA DINISHA'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /Post in Tally/ }));
+    const modal = await screen.findByRole('dialog', { name: 'Post in Tally' });
+    const pick = await within(modal).findByTestId('customer-pick');
+    const inv = (await within(pick).findByText(/INV6967/)).closest('label')!;
+    expect(inv.textContent).toContain('almost');                                        // Rs 6,000.01 against Rs 6,000.00 received
+    fireEvent.click(inv.querySelector('input')!);
+    expect(pick.textContent).toContain('Write off the ₹0.01 left on INV6967');
+    expect(modal.textContent).toContain('bank reference 300498026086 as UPI');
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, posted: {} } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Post receipt' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/lines/5/receive',
+      { customer: 'Bala Dinisha B', invoice_ref: 'INV6967', date: '2026-11-10', writeoff: 0.01, roundoff: 0 }));
+  });
+
+  it('a deposit a few paise over the invoice can be rounded off so the invoice closes', async () => {
+    const dep = { id: 6, date: '2026-11-10', narration: 'UPI/632834396780/PARVATHAM S/IOBA/UPI', ref: '', pay_ref: '632834396780', pay_mode: 'UPI', out: 0, in: 3000, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null };
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    const row = screen.getAllByTestId('bank-row').find((r) => r.textContent?.includes('PARVATHAM'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /Post in Tally/ }));
+    const modal = await screen.findByRole('dialog', { name: 'Post in Tally' });
+    const pick = await within(modal).findByTestId('customer-pick');
+    fireEvent.change(within(modal).getByLabelText('Find customer or invoice'), { target: { value: 'Abdul' } });
+    fireEvent.click(((await within(pick).findByText(/INV1124/)).closest('label')!).querySelector('input')!);   // Rs 2,999.99 due, Rs 3,000 received
+    expect(pick.textContent).toContain('take it to Round Off');
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, posted: {} } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Post receipt' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/lines/6/receive',
+      { customer: 'Abdul Kadhar', invoice_ref: 'INV1124', date: '2026-11-10', writeoff: 0, roundoff: 0.01 }));
+  });
+
+  it('Settle deposits lists the sure ones, posts the ticked ones together and says why the others are not sure', async () => {
+    const dep = (id: number, d: string, amt: number) => ({ id, date: d, narration: 'UPI', ref: '', pay_ref: '', pay_mode: 'UPI', out: 0, in: amt, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null });
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep(5, '2026-11-10', 6000), dep(6, '2026-11-11', 3000), dep(7, '2026-11-12', 777)] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    fireEvent.click(screen.getByTestId('settle-open'));
+    const ready = await screen.findByTestId('settle-ready');
+    expect(ready.textContent).toContain('INV6967');
+    expect(ready.textContent).toContain('written off');
+    expect(ready.textContent).toContain('rounded off');
+    expect(screen.getByTestId('settle-needs').textContent).toContain('Lavanya has no other open invoice');
+    expect((screen.getByLabelText('Receive Rani Stores INV-R') as HTMLInputElement).checked).toBe(false);   // amount only: not ticked for you
+    expect(ready.textContent).toContain('Not ticked');
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 2 deposits');
+    fireEvent.click(screen.getByLabelText('Receive Abdul Kadhar INV1124'));                         // switch one off
+    const go = screen.getByTestId('settle-go');
+    expect(go.textContent).toContain('Post 1 deposit');
+    expect(screen.getByTestId('settle-part').textContent).toContain('12,000.00 stays due');
+    fireEvent.click(screen.getByLabelText('Part payment Bala Dinisha B INV-OLD 2026-11-16'));        // ticked by hand
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 2 deposits');
+    fireEvent.click(screen.getByLabelText('Part payment Bala Dinisha B INV-OLD 2026-11-16'));
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, settled: { done: [{ line_id: 5, customer: 'Bala Dinisha B', invoice: 'INV6967', amount: 6000 }], failed: [] } } });
+    fireEvent.click(go);
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/settle', { line_ids: [5], direction: 'in' }));
+    expect((await screen.findByTestId('settle-result')).textContent).toContain('1 receipt(s) posted');
+  });
+
+  it('one deposit for several invoices is ticked by hand, a remembered ledger is posted in one click, and a batch can be undone', async () => {
+    const dep = (id: number, d: string, amt: number) => ({ id, date: d, narration: 'UPI', ref: '', pay_ref: '', pay_mode: 'UPI', out: 0, in: amt, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null });
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep(5, '2026-11-10', 6000), dep(13, '2026-11-18', 6000)] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    fireEvent.click(screen.getByTestId('settle-open'));
+    const split = await screen.findByTestId('settle-split');
+    expect(split.textContent).toMatch(/INV-1: .?2,000\.00/);
+    expect(split.textContent).toMatch(/INV-2: .?4,000\.00/);
+    expect(split.textContent).toContain('(part)');
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 2 deposits');
+    fireEvent.click(screen.getByLabelText('Split Rani Stores 2026-11-18'));
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 3 deposits');
+    fireEvent.click(screen.getByLabelText('Split Rani Stores 2026-11-18'));
+    // the remembered ledger: its own button
+    expect(screen.getByTestId('settle-ledgers').textContent).toContain('Rent');
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, settled: { done: [{ line_id: 14 }], failed: [], batch: 'b9' } } });
+    fireEvent.click(screen.getByTestId('settle-ledgers-go'));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/settle-ledgers', { line_ids: [14], direction: 'in' }));
+    expect((await screen.findByTestId('settle-result')).textContent).toContain('1 receipt(s) posted');
+    // undo what was just posted
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, undone: { done: [{}], failed: [] } } });
+    fireEvent.click(screen.getByTestId('undo-batch'));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/batches/b9/undo'));
+    await waitFor(() => expect(screen.queryByTestId('settle-result')).toBeNull());
+  });
+
+  it('Remembered lists what TallyFlow learned and forgets a line; Posted batches undoes a batch', async () => {
+    const box = await toReview();
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    fireEvent.click(screen.getByTestId('remembered-open'));
+    expect((await screen.findByTestId('remembered-payers')).textContent).toContain('KUMARJR pays for Rani Stores');
+    expect(screen.getByTestId('remembered-ledgers').textContent).toContain('Money to LANDLORD goes to Rent');
+    vi.mocked(api.delete).mockResolvedValueOnce({ data: {} });
+    fireEvent.click(screen.getByLabelText('Forget KUMARJR'));
+    await waitFor(() => expect(api.delete).toHaveBeenLastCalledWith('/banking/remembered', { params: { company: 'QA Co', what: 'payer', key: 'KUMARJR' } }));
+    fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    fireEvent.click(screen.getByTestId('batches-open'));
+    await waitFor(() => expect(screen.getByTestId('batches').textContent).toContain('1 receipts'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, undone: { done: [{}], failed: [] } } });
+    fireEvent.click(screen.getByTestId('undo-batch-list'));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/batches/b1/undo'));
+  });
+
+  it('Money in / Money out show one side of the statement, and Settle payments posts the sure payments against bills', async () => {
+    const line = (id: number, d: string, out: number, inn: number) => ({ id, date: d, narration: out ? 'UPI/300498026001/KUMAR' : 'UPI/IN', ref: '', pay_ref: '300498026001', pay_mode: 'UPI', out, in: inn, balance: null, status: 'bank_only', explained: null, kind: out ? 'payment' : 'receipt', match: null });
+    const box = await toReview({ ...REVIEW, lines: [line(8, '2026-11-13', 11800, 0), line(9, '2026-11-14', 2500, 0), line(10, '2026-11-15', 0, 777)] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    expect(screen.getByTestId('flow-in').textContent).toContain('1 line');
+    expect(screen.getByTestId('flow-out').textContent).toContain('2 lines');
+    expect(screen.getByTestId('flow-out').textContent).toContain('2 not in Tally');
+    fireEvent.click(screen.getByTestId('flow-in'));
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('flow-out'));
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('settle-out-open'));
+    const ready = await screen.findByTestId('settle-ready');
+    expect(ready.textContent).toContain('BILL-1');
+    expect(screen.getByTestId('settle-needs').textContent).toContain('no other open bill');
+    expect(screen.queryByText(/On account from/)).toBeNull();                                        // an advance to a supplier is not allowed
+    expect(screen.getByTestId('not-bills').textContent).toContain('3 other payment(s)');
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 1 payment');
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, settled: { done: [{ line_id: 8 }], failed: [] } } });
+    fireEvent.click(screen.getByTestId('settle-go'));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/settle', { line_ids: [8], direction: 'out' }));
+    expect((await screen.findByTestId('settle-result')).textContent).toContain('1 payment(s) posted');
+  });
+
+  it('a company with no bank ledger can add one with its opening balance', async () => {
+    vi.mocked(api.get).mockImplementationOnce(() => Promise.resolve({ data: { accounts: [] } }));
+    mount();
+    fireEvent.click(await screen.findByTestId('add-bank'));
+    const dlg = await screen.findByRole('dialog', { name: 'Add a bank account' });
+    fireEvent.change(within(dlg).getByLabelText('Bank name'), { target: { value: 'TMB Bank' } });
+    fireEvent.change(within(dlg).getByLabelText('Opening balance'), { target: { value: '49882.41' } });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { bank_ledger: 'TMB Bank', opening: 49882.41 } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Create in Tally' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/accounts', { company: 'QA Co', name: 'TMB Bank', opening: 49882.41 }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a bank account' })).toBeNull());
+  });
+
+  it('Add a bank account suggests the opening balance from the statement, and says when the file has none', async () => {
+    vi.mocked(api.get).mockImplementationOnce(() => Promise.resolve({ data: { accounts: [] } }));
+    mount();
+    fireEvent.click(await screen.findByTestId('add-bank'));
+    const dlg = await screen.findByRole('dialog', { name: 'Add a bank account' });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { opening: 49882.41, first_date: '2026-04-06', closing: 41925.06, last_date: '2026-11-25', lines: 148 } });
+    fireEvent.change(within(dlg).getByLabelText('Statement for the opening balance'), { target: { files: [new File(['x'], 'statement.csv')] } });
+    const hint = await within(dlg).findByTestId('opening-suggestion');
+    expect(hint.textContent).toContain('06-04-2026');
+    expect(hint.textContent).toContain('Right only if your books begin with this statement');
+    expect(api.post).toHaveBeenLastCalledWith('/banking/statement-opening', expect.any(FormData), { headers: { 'Content-Type': 'multipart/form-data' } });   // the server reads it as a form
+    fireEvent.click(within(hint).getByRole('button', { name: /Use/ }));
+    expect((within(dlg).getByLabelText('Opening balance') as HTMLInputElement).value).toBe('49882.41');
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { opening: null, first_date: '2026-04-06', closing: null, last_date: null, lines: 3 } });
+    fireEvent.change(within(dlg).getByLabelText('Statement for the opening balance'), { target: { files: [new File(['y'], 'nobalance.csv')] } });
+    expect((await within(dlg).findByTestId('opening-missing')).textContent).toContain('no balance column');
   });
 
   it('finish: the dialog lists what is left; a finished month is locked, shows its BRS and an admin can undo it', async () => {

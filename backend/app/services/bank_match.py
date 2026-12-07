@@ -17,6 +17,7 @@ Two entries of the same amount are never matched automatically.
 
 from __future__ import annotations
 
+import difflib
 import itertools
 import re
 from datetime import date
@@ -48,6 +49,30 @@ def line_refs(line: Dict[str, Any]) -> Set[str]:
     return out
 
 
+def reference_of(line: Dict[str, Any]) -> str:
+    """The UTR / cheque number of a bank line: its reference column, else the first long word with a digit in the narration
+    (UPI/646923479007/NAME/... gives 646923479007; NEFT/NAME/TMBLH26096619095 gives TMBLH26096619095). A NEFT / UPI line whose
+    reference column holds only a short number (TMB writes its cheque-style serial 2394459 there) gives the UTR in the narration."""
+    ref = str(line.get("ref") or "").strip()
+    nar = line.get("narration") or ""
+    tok = next((t for t in re.findall(r"[A-Za-z0-9]{8,}", nar) if any(c.isdigit() for c in t)), "")
+    electronic = bool(re.search(r"(^|[^A-Z])UPI([^A-Z]|$)|NEFT|RTGS|IMPS", nar.upper()))
+    if ref and not (electronic and tok and ref.isdigit() and len(ref) < 8):
+        return ref
+    return tok
+
+
+def mode_of(line: Dict[str, Any]) -> str:
+    """How the money came / went, as the receipt and payment screens name it: UPI, Net Banking (NEFT) or Bank Cheque."""
+    n = (line.get("narration") or "").upper()
+    if re.search(r"(^|[^A-Z])UPI([^A-Z]|$)", n):
+        return "UPI"
+    if re.search(r"NEFT|RTGS|IMPS|MBANK|ECS|NACH", n):
+        return "Net Banking (NEFT)"
+    ref = str(line.get("ref") or "").strip()
+    return "Bank Cheque" if ref.isdigit() and 4 <= len(ref) <= 8 else "Net Banking (NEFT)"
+
+
 def entry_refs(e: Dict[str, Any]) -> Set[str]:
     return {norm_ref(r) for r in e.get("refs") or [] if len(norm_ref(r)) >= 4}
 
@@ -68,6 +93,13 @@ def _name_in(party: str, narration: str) -> bool:
     words = [w for w in re.findall(r"[A-Za-z]{4,}", party or "") if w.lower() not in ("traders", "private", "limited", "enterprises", "stores")]
     up = (narration or "").upper()
     return bool(words) and any(w.upper() in up for w in words)
+
+
+def name_like(party: str, narration: str) -> bool:
+    """A word of the name is nearly a word of the narration (a spelling slip: JOYPHINE in Tally, 'Ms JOPHINE' in the bank line)."""
+    words = [w.upper() for w in re.findall(r"[A-Za-z]{4,}", party or "") if w.lower() not in ("traders", "private", "limited", "enterprises", "stores")]
+    toks = set(re.findall(r"[A-Za-z]{4,}", (narration or "").upper()))
+    return any(difflib.get_close_matches(w, toks, n=1, cutoff=0.82) for w in words)
 
 
 def match(lines: List[Dict[str, Any]], entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -175,7 +207,7 @@ def match(lines: List[Dict[str, Any]], entries: List[Dict[str, Any]]) -> List[Di
 def kind_of_line(line: Dict[str, Any]) -> str:
     """What a bank line without an entry probably is (for the posting step): charges / interest / receipt / payment / tax."""
     n = (line.get("narration") or "").upper()
-    if any(w in n for w in ("CHGS", "CHARGE", "FEE", " GST ON", "SMS ALERT", "AMC", "MIN BAL")):
+    if any(w in n for w in ("CHGS", "CHRGS", "CHARGE", "FEE", " GST ON", "SMS ALERT", "AMC", "MIN BAL")):   # "Chrgs for NEFT Payment" (TMB)
         return "charges"
     if any(w in n for w in ("INT.PD", "INT PD", "INTEREST", "INT CREDIT", "INT.CR")):
         return "interest"

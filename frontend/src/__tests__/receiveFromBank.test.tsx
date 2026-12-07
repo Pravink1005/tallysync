@@ -38,4 +38,12 @@ describe('Receive Payment from a bank line', () => {
     expect((screen.getByLabelText('Into bank account') as HTMLSelectElement).value).toBe('Axis Bank');
     expect(screen.getByDisplayValue('ICIN4263')).toBeTruthy();
   });
+  it('opens on the day the bank received the money and in the way it came (UPI / NEFT / cheque)', async () => {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/receive-payment?company=QA+Co&amount=6000&utr=300498026086&bank=Axis+Bank&date=2026-04-10&mode=Net+Banking+(NEFT)&back=r1']}><ReceivePaymentPage /></MemoryRouter>
+    </QueryClientProvider>);
+    await screen.findByLabelText('Amount received (₹)');
+    expect((screen.getByLabelText('Date received') as HTMLInputElement).value).toBe('2026-04-10');   // not today: older months match by date
+    expect(screen.getByRole('radio', { name: 'NEFT / RTGS' }).getAttribute('aria-checked')).toBe('true');
+  });
 });

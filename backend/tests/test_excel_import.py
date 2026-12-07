@@ -487,3 +487,15 @@ def test_a_date_before_the_books_begin_is_not_taken_for_educational_mode(client,
         assert db.get(AppSetting, "tally_edu|" + CO.lower()).value == "0"                     # licensed: shown by the 13th posting
         db.query(AppSetting).filter(AppSetting.key.like("tally_edu|%")).delete(synchronize_session=False)
         db.commit()
+
+
+def test_a_date_before_the_books_begin_is_flagged_before_anything_is_posted(client, superadmin_headers, tally, monkeypatch):
+    from backend.app.services import tally_gateway as tg
+    monkeypatch.setattr(tg, "fetch_books_from", lambda company: "2026-04-01")
+    rows = [bill(date(2026, 3, 27), "Blue Star", "B-1", "Rent", 10), bill(date(2026, 4, 1), "Blue Star", "B-2", "Rent", 10)]
+    d = docs_by_ref(upload(client, superadmin_headers, "bill", rows).json())
+    assert d["B-1"]["label"] == "problem"
+    assert "27-03-2026 is before this company's books begin (01-04-2026)" in str(d["B-1"]["messages"])
+    assert d["B-2"]["label"] != "problem"                                                    # the first day of the books is fine
+    monkeypatch.setattr(tg, "fetch_books_from", lambda company: "")                          # Tally says nothing: no new rule
+    assert docs_by_ref(upload(client, superadmin_headers, "bill", rows).json())["B-1"]["label"] != "problem"

@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { StatCard } from '../components/Common/StatCard';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { downloadError, downloadFile } from '../utils/download';
@@ -191,11 +192,11 @@ export const ImportPage: React.FC = () => {
 
       <PageHeader compact icon={FileSpreadsheet} title="Import from Excel"
         subtitle={`Many ${word}s at once from TallyFlow's template. Every ${word} is checked before anything goes to Tally.`}
-        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setBatches({ bill: null, invoice: null }); setFiles({ bill: null, invoice: null }); }}
+        actions={<><select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); setBatches({ bill: null, invoice: null }); setFiles({ bill: null, invoice: null }); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select>} />
+        </select><NewCompanyButton /></>} />
 
       {canBill && canInvoice && (
         <div className="flex gap-1.5" role="tablist" aria-label="What to import">

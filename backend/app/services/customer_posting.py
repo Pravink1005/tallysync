@@ -64,6 +64,7 @@ class ReceiptRequest(BaseModel):
     instrument_date: Optional[str] = None
     tds_amount: float = Field(0.0, ge=0, description="TDS the customer deducted")
     writeoff_amount: float = Field(0.0, ge=0, description="Small difference written off as discount")
+    roundoff_amount: float = Field(0.0, ge=0, description="A few paise the customer paid MORE than the invoice, taken to Round Off")
     attachment_ids: List[str] = Field(default_factory=list)
 
 
@@ -261,7 +262,8 @@ def check_receipt_offline(db: Session, req: ReceiptRequest) -> str:
     d = iso(req.receipt_date)
     if not d:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Receipt date is not valid.")
-    receipts.check_amounts(req.amount, req.tds_amount, req.writeoff_amount, None, req.invoice_ref.strip(), receipts.get_rules(db))
+    receipts.check_amounts(req.amount, req.tds_amount, req.writeoff_amount, None, req.invoice_ref.strip(), receipts.get_rules(db),
+                           roundoff=req.roundoff_amount)
     if req.receipt_mode == "Cash":
         receipts.check_cash(req.amount, 0.0, req.customer, d)
     return d
@@ -300,7 +302,8 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
                                 f"Invoice '{req.invoice_ref}' of {customer} is not open in Tally "
                                 "(already received in full, or not in Tally).")
     rules = receipts.get_rules(db)
-    total = receipts.check_amounts(req.amount, req.tds_amount, req.writeoff_amount, invoice, req.invoice_ref.strip(), rules)
+    total = receipts.check_amounts(req.amount, req.tds_amount, req.writeoff_amount, invoice, req.invoice_ref.strip(), rules,
+                                   roundoff=req.roundoff_amount)
     cash_names = {c.strip().lower() for c in masters.get("cash") or [] if c} | {"cash"}
     if req.receipt_mode == "Cash":
         txs = tally_gateway.fetch_customer_transactions(req.company, [customer]).get(customer, [])
@@ -316,21 +319,25 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
     if req.receipt_mode != "Cash" and real_banks is not None and account not in real_banks:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             f"'{account}' is not a bank ledger in {req.company}. Choose one of: {', '.join(real_banks) or 'none (create it in Tally)'}.")
-    tds_ledger = wo_ledger = ""
+    tds_ledger = wo_ledger = ro_ledger = ""
     if req.tds_amount > 0:
         tds_ledger = receipts.pick_ledger(all_ledgers, ["tds", "receivable"], receipts.TDS_LEDGER) or receipts.TDS_LEDGER
     if req.writeoff_amount > 0:
         wo_ledger = receipts.pick_ledger(all_ledgers, ["discount", "allowed"], receipts.WRITEOFF_LEDGER) or receipts.WRITEOFF_LEDGER
+
+    if req.roundoff_amount > 0:
+        ro_ledger = receipts.pick_ledger(all_ledgers, ["round"], receipts.ROUNDOFF_LEDGER) or receipts.ROUNDOFF_LEDGER
 
     mode_text = {"Net Banking (NEFT)": "NEFT/RTGS", "Bank Cheque": "Cheque"}.get(req.receipt_mode, req.receipt_mode)
     narration = (f"Received from {customer} ({mode_text})" + (f" Ref/Inst No: {inst_ref}" if inst_ref else "")
                  + (f" [Against Invoice: {invoice['ref']}]" if invoice else " [On Account]")
                  + (f" TDS {req.tds_amount:,.2f}" if req.tds_amount else "")
                  + (f" Written off {req.writeoff_amount:,.2f}" if req.writeoff_amount else "")
+                 + (f" Rounded off {req.roundoff_amount:,.2f}" if req.roundoff_amount else "")
                  + (" " + attachments.narration_note(atts) if atts else ""))
 
     def _post():
-        for name, group in ((tds_ledger, "Current Assets"), (wo_ledger, "Indirect Expenses")):
+        for name, group in ((tds_ledger, "Current Assets"), (wo_ledger, "Indirect Expenses"), (ro_ledger, "Indirect Incomes")):
             if name and name not in all_ledgers:  # never re-file an existing ledger
                 ensure_master_ledger(req.company, name, group, tally_gateway._tally_host(), tally_gateway._tally_port())
         if replace:
@@ -338,7 +345,8 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
         out = post_single_receipt(
             req.company, date_iso, customer, req.amount, account, invoice_ref=invoice["ref"] if invoice else "",
             tds_amount=req.tds_amount, tds_ledger=tds_ledger, writeoff_amount=req.writeoff_amount,
-            writeoff_ledger=wo_ledger, narration=narration, narration_tag=tag,
+            writeoff_ledger=wo_ledger, roundoff_amount=req.roundoff_amount, roundoff_ledger=ro_ledger,
+            narration=narration, narration_tag=tag,
             billwise=customer not in set(masters.get("billwise_off") or []),
             host=tally_gateway._tally_host(), port=tally_gateway._tally_port(),
             **({"instrument_no": inst_ref, "instrument_date": req.instrument_date or "", "payment_mode": req.receipt_mode}
@@ -360,6 +368,7 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
     details = {"company": req.company, "date": date_iso.replace("-", ""), "vendor": customer, "ref": link_ref,
                "mode": mode_text, "account": account, "instrument_ref": inst_ref, "instrument_date": req.instrument_date or "",
                "amount": float(req.amount), "tds": float(req.tds_amount), "writeoff": float(req.writeoff_amount),
+               "roundoff": float(req.roundoff_amount),
                "settled": float(total)}
     rec = voucher_folders.record(db, tag=tag, company=req.company, kind="receipt", details=details, user=user, atts=atts)
     if not replace:   # Receipt_Entry.xlsx: Dr bank / cash (and TDS, write-off), Cr customer

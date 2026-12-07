@@ -293,6 +293,7 @@ class Context:
         low = company.strip().lower()
         self.tds_paid = {d.month for d in db.query(TdsDeposit).all() if d.company.strip().lower() == low}
         self.edu = tally_is_edu(db, company)
+        self.books_from = tally_gateway.fetch_books_from(company)      # Tally refuses a date before this ('Out of Range')
         self.gst_paid = {g.month for g in db.query(GstPayment).all() if g.company.strip().lower() == low}
 
     def resolve(self, name: Any) -> Tuple[str, str]:
@@ -419,6 +420,10 @@ def check_doc(ctx: Context, data: Dict[str, Any], others: List[Dict[str, Any]], 
         P(f"The {word} date is missing.")
     if data.get("date_doubt"):
         C(data["date_doubt"])
+    if data.get("date") and ctx.books_from and data["date"] < ctx.books_from:
+        P(f"{word.capitalize()} date {data['date'][8:10]}-{data['date'][5:7]}-{data['date'][:4]} is before this company's books begin "
+          f"({ctx.books_from[8:10]}-{ctx.books_from[5:7]}-{ctx.books_from[:4]}), so Tally would refuse it ('Out of Range'). "
+          "Change the date here (Edit), or ask your accountant to move 'Books beginning from' in Tally (Company > Alter).")
     if ctx.edu and data.get("date") and not _edu_day_ok(data["date"]):
         C(f"Date {data['date'][8:10]}-{data['date'][5:7]}-{data['date'][:4]}: Tally was in Educational mode last time, which accepts only "
           "the 1st, 2nd and 31st. If it still is, this will be refused (one is tried; the others wait).")

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   IndianRupee,
@@ -78,11 +78,14 @@ export const PayBillPage: React.FC = () => {
   );
   const [vendor, setVendor] = useState(searchParams.get('vendor') || '');
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
-  const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>('UPI');
+  const navigate = useNavigate();
+  const backTo = searchParams.get('back') || '';           // opened from a bank line: back to that reconciliation after Done
+  const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Cheque' | 'Net Banking (NEFT)'>(
+    () => (['UPI', 'Bank Cheque', 'Net Banking (NEFT)'].includes(searchParams.get('mode') || '') ? searchParams.get('mode') : 'UPI') as 'UPI');
   const [bankAccount, setBankAccount] = useState('');   // a real bank of the company, chosen below once its banks are read
   const wantBank = useRef(searchParams.get('bank') || '');   // from bank reconciliation: chosen once the company's banks are read
   const [instrumentRef, setInstrumentRef] = useState(searchParams.get('utr') || '');   // from bank reconciliation
-  const [paymentDate, setPaymentDate] = useState(todayStr);
+  const [paymentDate, setPaymentDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '') ? searchParams.get('date')! : todayStr));   // the day the bank paid
   const [chequeDate, setChequeDate] = useState(todayStr);
 
   // Auto-detection flag
@@ -1616,7 +1619,7 @@ export const PayBillPage: React.FC = () => {
               </div>
               <button
                 data-dialog-close
-                onClick={() => setPaymentResult(null)}
+                onClick={() => { setPaymentResult(null); if (backTo) navigate(`/bank-reconcile?open=${encodeURIComponent(backTo)}`); }}
                 className="text-text-muted hover:text-text p-1 transition-colors rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1662,7 +1665,7 @@ export const PayBillPage: React.FC = () => {
 
             <div className="flex justify-end pt-2">
               <button
-                onClick={() => setPaymentResult(null)}
+                onClick={() => { setPaymentResult(null); if (backTo) navigate(`/bank-reconcile?open=${encodeURIComponent(backTo)}`); }}
                 className="px-6 py-2 bg-primary text-white text-xs font-bold rounded-lg shadow hover:bg-primary-hover transition-colors cursor-pointer"
               >
                 Done

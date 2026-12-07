@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Clock, HandCoins, Search, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -69,8 +69,10 @@ export const ReceivePaymentPage: React.FC = () => {
   const [listOpen, setListOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [invoiceRef, setInvoiceRef] = useState(sp.get('invoice') || '');
-  const [mode, setMode] = useState<Mode>('UPI');
-  const [date, setDate] = useState(today());
+  const navigate = useNavigate();
+  const backTo = sp.get('back') || '';                       // opened from a bank line: back to that reconciliation after posting
+  const [mode, setMode] = useState<Mode>(() => (MODES.find(([m]) => m === sp.get('mode'))?.[0] as Mode) || 'UPI');   // from the bank line: UPI / NEFT / cheque
+  const [date, setDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(sp.get('date') || '') ? sp.get('date')! : today()));   // the day the bank got the money
   const [amount, setAmount] = useState(sp.get('amount') || '');          // amount / utr / bank: from bank reconciliation
   const bankAmount = useRef(sp.get('amount') || '');   // the amount the bank received: picking an invoice does not replace it
   const [bank, setBank] = useState(sp.get('bank') || '');
@@ -195,6 +197,7 @@ export const ReceivePaymentPage: React.FC = () => {
       // keep the customer (and the invoice if something is left) for the next part payment
       if (!r.invoice_balance_after) setInvoiceRef('');
       bankAmount.current = ''; setAmount(''); setInstRef(''); setInstDate(''); setTds(''); setHasTds(false); setWriteOff(false); setFiles([]); setTried(false);
+      if (backTo && !r.queued) navigate(`/bank-reconcile?open=${encodeURIComponent(backTo)}`);
     },
   });
   const submit = (e: React.FormEvent) => {

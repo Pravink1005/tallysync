@@ -1458,6 +1458,34 @@ def create_master_if_new(
     return parse_response_status(send_tally_xml(xml, host, port))
 
 
+def get_books_from(company: str, host: str | None = None, port: int | None = None) -> str:
+    """The date the company's books begin (YYYY-MM-DD), or '' when Tally does not say. Tally refuses a voucher dated before it."""
+    xml = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFBooksFrom</ID></HEADER>'
+           f'<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE>'
+           f'<COLLECTION NAME="TFBooksFrom" ISMODIFY="No"><TYPE>Company</TYPE><FETCH>Name, BooksFrom</FETCH></COLLECTION>'
+           f'</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>').encode("utf-8")
+    raw = send_tally_xml(xml, host, port)
+    root = ET.fromstring(raw.decode("utf-8", "ignore") if isinstance(raw, (bytes, bytearray)) else raw)
+    for c in root.iter("COMPANY"):
+        if (c.get("NAME") or "").strip().lower() == company.strip().lower():
+            d = (c.findtext("BOOKSFROM") or "").strip()
+            return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else ""
+    return ""
+
+
+def create_bank_account(company: str, name: str, opening: float = 0.0, host: str | None = None, port: int | None = None) -> dict:
+    """Create a bank ledger (group Bank Accounts) with its opening balance on the day the books begin. `opening` > 0 is money
+    in the bank (Dr), < 0 an overdraft (Cr). Only ever 'Create': an existing ledger is never changed."""
+    amount = Decimal(str(opening or 0)).quantize(Decimal("0.01"))
+    ob = f"<OPENINGBALANCE>{format(-amount, '.2f')}</OPENINGBALANCE>" if amount != 0 else ""     # Tally writes a Dr opening as a minus
+    xml = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>All Masters</ID></HEADER>'
+           f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></DESC>'
+           f'<DATA><TALLYMESSAGE><LEDGER NAME="{_xml_escape(name, {chr(34): "&quot;"})}" ACTION="Create">'
+           f'<NAME>{_xml_escape(name)}</NAME><PARENT>Bank Accounts</PARENT><ISBILLWISEON>No</ISBILLWISEON>{ob}</LEDGER>'
+           f'</TALLYMESSAGE></DATA></BODY></ENVELOPE>').encode("utf-8")
+    return parse_response_status(send_tally_xml(xml, host, port))
+
+
 def post_sales_invoice(
     company: str,
     date_str: str,
@@ -1571,6 +1599,8 @@ def post_single_receipt(
     instrument_no: str = "",
     instrument_date: str = "",
     payment_mode: str = "",
+    roundoff_amount: float = 0.0,
+    roundoff_ledger: str = "",
 ) -> dict:
     """Post a Receipt: the customer is credited with received + TDS + write-off against the
     invoice (Agst Ref) or On Account; the bank / cash, TDS and write-off ledgers are debited.
@@ -1581,9 +1611,12 @@ def post_single_receipt(
     rec = Decimal(str(received)).quantize(Decimal("0.01"))
     tds = Decimal(str(tds_amount or 0)).quantize(Decimal("0.01"))
     wo = Decimal(str(writeoff_amount or 0)).quantize(Decimal("0.01"))
-    total = rec + tds + wo
-    if rec <= 0 or tds < 0 or wo < 0:
+    ro = Decimal(str(roundoff_amount or 0)).quantize(Decimal("0.01"))
+    total = rec + tds + wo - ro                       # what the customer's account is credited with (the invoice settled)
+    if rec <= 0 or tds < 0 or wo < 0 or ro < 0:
         return {"success": False, "message": "Amounts must be positive."}
+    if ro > 0 and not (roundoff_ledger or "").strip():
+        return {"success": False, "message": "Choose the round-off ledger."}
 
     envelope = ET.Element("ENVELOPE")
     header = ET.SubElement(envelope, "HEADER")
@@ -1616,6 +1649,11 @@ def post_single_receipt(
             ET.SubElement(e, "AMOUNT").text = format(-amt, ".2f")
             if ledger == account_ledger and (instrument_no or "").strip():   # into a bank: the UTR / cheque number in Tally's bank details
                 add_bank_details(e, tally_date, -amt, instrument_no, payment_mode, instrument_date)
+    if ro > 0:                                        # the customer paid a few paise more than the invoice: credited to Round Off
+        e = ET.SubElement(voucher, "ALLLEDGERENTRIES.LIST")
+        ET.SubElement(e, "LEDGERNAME").text = roundoff_ledger
+        ET.SubElement(e, "ISDEEMEDPOSITIVE").text = "No"
+        ET.SubElement(e, "AMOUNT").text = format(ro, ".2f")
     res = parse_response_status(send_tally_xml(ET.tostring(envelope, encoding="utf-8", xml_declaration=True), host, port))
     res["date"] = tally_date
     res["total_settled"] = float(total)

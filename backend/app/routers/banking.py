@@ -46,6 +46,26 @@ def accounts(company: str = Query(...), current_user: User = Depends(PERM), db: 
     return {"company": company, "accounts": rc.accounts(db, company)}
 
 
+class NewBank(BaseModel):
+    company: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=120)
+    opening: float = 0.0
+
+
+@router.post("/accounts", status_code=201)
+def add_account(body: NewBank, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Create the company's bank ledger in Tally (group Bank Accounts) with its opening balance, so a statement can be read against it."""
+    verify_company_scope(body.company, current_user)
+    return rc.add_account(db, current_user, body.company, body.name, body.opening)
+
+
+@router.post("/statement-opening")
+async def statement_opening(company: str = Form(...), file: UploadFile = File(...), current_user: User = Depends(PERM)) -> Dict[str, Any]:
+    """The balance a statement starts from, to suggest as the opening balance of a new bank ledger. Nothing is saved."""
+    verify_company_scope(company, current_user)
+    return rc.statement_opening(await _read(file), file.filename or "")
+
+
 @router.get("/ledgers")
 def ledgers(company: str = Query(...), current_user: User = Depends(PERM)) -> Dict[str, Any]:
     """Ledgers a bank line can be posted to: every ledger, and the bank / cash accounts (for a transfer)."""
@@ -175,6 +195,138 @@ def post_line(recon_id: str, line_id: int, body: PostLine, current_user: User = 
     """Post a bank-only line into Tally (charges, interest, a transfer, another ledger) and match it with the new entry."""
     recon = rc.get(db, current_user, recon_id)
     posted = rc.post_line(db, current_user, recon, line_id, body.kind, body.ledger, body.gst_rate, body.gst_kind, body.date, body.narration)
+    return {**rc.review(db, recon), "posted": posted}
+
+
+class ReceiveLine(BaseModel):
+    customer: str = Field(..., min_length=1)
+    invoice_ref: str = ""
+    date: str = ""
+    writeoff: float = Field(0.0, ge=0)
+    roundoff: float = Field(0.0, ge=0)
+
+
+@router.post("/reconciliations/{recon_id}/lines/{line_id}/receive")
+def receive_line(recon_id: str, line_id: int, body: ReceiveLine, current_user: User = Depends(require_permission("receive_payment")),
+                 db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """A customer's deposit not in Tally: post the Receipt against the invoice (with the bank line's UTR) and match it."""
+    from backend.app.deps import verify_company_scope
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    posted = rc.receive_line(db, current_user, recon, line_id, body.customer, body.invoice_ref, body.date, body.writeoff, body.roundoff)
+    return {**rc.review(db, recon), "posted": posted}
+
+
+def _money_perm(user: User, direction: str) -> None:
+    """Money in settles invoices (needs Receive Payment); money out settles bills (needs Pay Bill)."""
+    perm = "receive_payment" if direction == "in" else "pay_bill"
+    if user.role == "admin" or (user.permissions or "").strip() == "ALL":
+        return
+    if perm not in [p.strip().lower() for p in (user.permissions or "").split(",") if p.strip()]:
+        raise HTTPException(403, f"Access Denied: Account lacks required permission '{perm}'")
+
+
+@router.get("/reconciliations/{recon_id}/settle-plan")
+def settle_plan(recon_id: str, direction: str = Query("in", pattern="^(in|out)$"), current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Each deposit (direction=in) or payment (direction=out) not in Tally, with the open invoice / bill it settles (when sure). Nothing is posted."""
+    _money_perm(current_user, direction)
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    return rc.settle_plan(db, recon) if direction == "in" else rc.pay_plan(db, recon)
+
+
+class Settle(BaseModel):
+    line_ids: List[int] = Field(..., min_length=1)
+    direction: str = Field("in", pattern="^(in|out)$")
+
+
+@router.post("/reconciliations/{recon_id}/settle")
+def settle(recon_id: str, body: Settle, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Post the Receipts (direction=in) or Payments (direction=out) of the chosen lines against their invoices / bills."""
+    _money_perm(current_user, body.direction)
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    out = rc.settle(db, current_user, recon, body.line_ids) if body.direction == "in" else rc.settle_out(db, current_user, recon, body.line_ids)
+    return {**rc.review(db, recon), "settled": out}
+
+
+class SettleLedgers(BaseModel):
+    line_ids: List[int] = Field(..., min_length=1)
+    direction: str = Field("in", pattern="^(in|out)$")
+
+
+@router.post("/reconciliations/{recon_id}/settle-ledgers")
+def settle_ledgers(recon_id: str, body: SettleLedgers, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Post lines to the ledger TallyFlow remembers for their payer / payee (salary, rent, capital...)."""
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    out = rc.settle_ledgers(db, current_user, recon, body.line_ids, body.direction)
+    return {**rc.review(db, recon), "settled": out}
+
+
+class Split(BaseModel):
+    customer: str = Field(..., min_length=1)
+    allocations: List[Dict[str, Any]] = Field(..., min_length=2)
+    date: str = ""
+
+
+@router.post("/reconciliations/{recon_id}/lines/{line_id}/receive-split")
+def receive_split(recon_id: str, line_id: int, body: Split, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """One deposit for several invoices: one Receipt per invoice, the amounts adding up to the deposit."""
+    _money_perm(current_user, "in")
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    posted = rc.receive_split(db, current_user, recon, line_id, body.customer, body.allocations, body.date)
+    return {**rc.review(db, recon), "posted": posted}
+
+
+@router.get("/reconciliations/{recon_id}/batches")
+def batches(recon_id: str, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    return {"batches": rc.batches(db, recon)}
+
+
+@router.post("/reconciliations/{recon_id}/batches/{batch_id}/undo")
+def undo_batch(recon_id: str, batch_id: str, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Delete in Tally every voucher one batch posted (each by its MasterID) and match again."""
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    b = next((x for x in rc.batches(db, recon) if x["id"] == batch_id), None)
+    if b is not None:
+        _money_perm(current_user, b.get("direction") or "in")
+    out = rc.undo_batch(db, current_user, recon, batch_id)
+    return {**rc.review(db, recon), "undone": out}
+
+
+@router.get("/remembered")
+def remembered(company: str = Query(...), current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """What TallyFlow remembers for this company: which payer pays for which customer, which payee goes to which ledger."""
+    verify_company_scope(company, current_user)
+    return rc.remembered(db, company)
+
+
+@router.delete("/remembered")
+def forget(company: str = Query(...), what: str = Query(..., pattern="^(payer|ledger)$"), key: str = Query(...),
+           current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    verify_company_scope(company, current_user)
+    rc.forget(db, current_user, company, what, key)
+    return rc.remembered(db, company)
+
+
+class PayLine(BaseModel):
+    vendor: str = Field(..., min_length=1)
+    bill_ref: str = ""
+    date: str = ""
+
+
+@router.post("/reconciliations/{recon_id}/lines/{line_id}/pay")
+def pay_line(recon_id: str, line_id: int, body: PayLine, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """A supplier payment not in Tally: post the Payment against the bill (with the bank line's UTR) and match it."""
+    _money_perm(current_user, "out")
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    posted = rc.pay_line(db, current_user, recon, line_id, body.vendor, body.bill_ref, body.date)
     return {**rc.review(db, recon), "posted": posted}
 
 

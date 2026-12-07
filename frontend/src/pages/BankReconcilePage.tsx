@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Lock, RefreshCw, Send, ShieldCheck, Trash2, Undo2, Upload, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, BookMarked, CheckCircle2, Download, FileText, History, Landmark, Link2, Lock, Plus, RefreshCw, Send, ShieldCheck, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -9,6 +9,7 @@ import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
 import { StatCard } from '../components/Common/StatCard';
+import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
 import { formatINR } from '../utils/formatters';
@@ -16,7 +17,7 @@ import { formatINR } from '../utils/formatters';
 interface Entry { master_id: string; date: string; type: string; number: string; party: string; direction: 'in' | 'out'; amount: number; refs: string[]; missing?: boolean; days?: number; same_amount?: boolean; age_days?: number; stale?: boolean }
 interface Line {
   id: number; date: string; narration: string; ref: string; out: number; in: number; balance: number | null; status: 'matched' | 'suggested' | 'bank_only' | 'explained';
-  explained: string | null; kind: string | null;
+  explained: string | null; kind: string | null; pay_ref?: string; pay_mode?: string;
   reverses?: { line_id: number; date: string; master_id: string; type: string; number: string; party: string };
   match: null | { id: number; how: string; state: string; others: number; line_ids: number[]; entries: Entry[] };
 }
@@ -74,6 +75,10 @@ export const BankReconcilePage: React.FC = () => {
   const [linking, setLinking] = useState<Line | null>(null);
   const [posting, setPosting] = useState<Line | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [settling, setSettling] = useState<'' | 'in' | 'out'>('');
+  const [memory, setMemory] = useState<'' | 'remembered' | 'batches'>('');
+  const [flow, setFlow] = useState<'all' | 'in' | 'out'>('all');
+  const [addingBank, setAddingBank] = useState(false);
   const [showBrs, setShowBrs] = useState(false);
   const [historyOf, setHistoryOf] = useState('');
   const [checked, setChecked] = useState<CheckResult | null>(null);
@@ -83,10 +88,24 @@ export const BankReconcilePage: React.FC = () => {
   const accts = useQuery<{ accounts: { bank_ledger: string; balance: number | null; reconciled_to: string | null; open: { id: string; period_from: string; period_to: string }[] }[] }>({
     queryKey: ['bank-accounts', company], queryFn: async () => (await api.get('/banking/accounts', { params: { company } })).data, enabled: !!company, retry: false,
   });
-  useEffect(() => { setReview(null); setPreview(null); setFile(null); setBankLedger(''); }, [company]);
   // the only bank is picked once; after that the user's choice (even "none") stays
   const autoPicked = useRef('');
+  useEffect(() => { autoPicked.current = ''; setReview(null); setPreview(null); setFile(null); setBankLedger(''); setFlow('all'); }, [company]);   // a new company: pick its only bank again
   useEffect(() => { const a = accts.data?.accounts || []; if (a.length === 1 && autoPicked.current !== company) { autoPicked.current = company; setBankLedger(a[0].bank_ledger); } }, [accts.data, company]);
+  // back from Receive Payment / Pay Bill (opened from a bank line): the same reconciliation, matched again with Tally
+  const [sp, setSp] = useSearchParams();
+  const backTo = useRef(sp.get('open') || '');
+  useEffect(() => {
+    const id = backTo.current;
+    if (!id || !company) return;
+    backTo.current = ''; setSp({}, { replace: true });
+    run('open', async () => {
+      const r = (await api.get<Review>(`/banking/reconciliations/${id}`)).data;
+      setReview(r); setTab('look');
+      if (r.status !== 'finished') setReview((await api.post<Review>(`/banking/reconciliations/${id}/rematch`)).data);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadFor = (name: string) => { setBankLedger(name); setPreview(null); fileInput.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); fileInput.current?.click(); };
 
@@ -119,12 +138,18 @@ export const BankReconcilePage: React.FC = () => {
     if (!review) return [] as (Line | (Entry & { books: true }))[];
     const q = find.trim().toLowerCase();
     const hit = (s: string) => !q || s.toLowerCase().includes(q);
-    const ls = review.lines.filter((x) => (tab === 'all' || (tab === 'look' ? x.status === 'suggested' || x.status === 'bank_only' : x.status === tab))
+    const way = (x: { in?: number; out?: number }) => flow === 'all' || (flow === 'in' ? !!x.in : !!x.out);          // money in: invoices; money out: bills
+    const ls = review.lines.filter((x) => (tab === 'all' || (tab === 'look' ? x.status === 'suggested' || x.status === 'bank_only' : x.status === tab)) && way(x)
       && hit(`${x.narration} ${x.ref} ${x.out || x.in} ${(x.match?.entries || []).map((e) => `${e.party} ${e.number}`).join(' ')}`));
-    const bs = ['all', 'look', 'books_only'].includes(tab) ? review.books_only.filter((e) => hit(`${e.party} ${e.number} ${e.refs.join(' ')} ${e.amount}`))
+    const bs = ['all', 'look', 'books_only'].includes(tab) ? review.books_only.filter((e) => (flow === 'all' || e.direction === flow) && hit(`${e.party} ${e.number} ${e.refs.join(' ')} ${e.amount}`))
       .map((e) => ({ ...e, books: true as const })) : [];
     return [...ls, ...bs];
-  }, [review, tab, find]);
+  }, [review, tab, find, flow]);
+  // what each side of the statement holds (lines not yet in Tally are what Settle posts)
+  const side = (d: 'in' | 'out') => {
+    const ls = (review?.lines || []).filter((x) => (d === 'in' ? !!x.in : !!x.out));
+    return { n: ls.length, total: ls.reduce((a, x) => a + (d === 'in' ? x.in : x.out), 0), open: ls.filter((x) => x.status === 'bank_only' && x.kind === (d === 'in' ? 'receipt' : 'payment')).length };
+  };
   const suggestedIds = (review?.lines || []).filter((x) => x.status === 'suggested' && x.match).map((x) => x.match!.id);
   const b = review?.bridge;
   const done = review?.status === 'finished';
@@ -139,7 +164,9 @@ export const BankReconcilePage: React.FC = () => {
     act(() => api.delete(`/banking/reconciliations/${review.id}/finish`), 'The month is open again').then(() => qc.invalidateQueries({ queryKey: ['bank-accounts'] })); };
   // a customer receipt / supplier payment not in Tally: entered on its own screen (it settles bills), with the bank line's amount and UTR
   const elsewhere = (x: Line) => {
-    const q = new URLSearchParams({ company, amount: String(x.out || x.in), utr: x.ref || '', bank: review?.bank_ledger || '' });
+    const q = new URLSearchParams({ company, amount: String(x.out || x.in), utr: x.pay_ref || x.ref || '', bank: review?.bank_ledger || '', date: x.date });
+    if (x.pay_mode) q.set('mode', x.pay_mode);
+    if (review?.id) q.set('back', review.id);                    // after posting: back to this reconciliation, matched again
     navigate(x.out ? `/pay-bill?${q}` : `/receive-payment?${q}`);
   };
 
@@ -150,15 +177,20 @@ export const BankReconcilePage: React.FC = () => {
       {finishing && review && <FinishModal review={review} onClose={() => setFinishing(false)}
         onDone={(r) => { setReview(r); setFinishing(false); success('Month finished', 'The reconciliation is locked. The BRS is ready.'); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
       {showBrs && review && <BrsModal id={review.id} onClose={() => setShowBrs(false)} />}
+      {addingBank && <AddBankModal company={company} onClose={() => setAddingBank(false)} onAdded={(name) => { setAddingBank(false); autoPicked.current = company; setBankLedger(name); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
+      {settling && review && <SettleModal review={review} direction={settling} onClose={() => setSettling('')} onDone={(r) => setReview(r)}
+        onOpenLine={(l) => { setSettling(''); setPosting(l); }} />}
+      {memory === 'remembered' && <RememberedModal company={company} onClose={() => setMemory('')} />}
+      {memory === 'batches' && review && <BatchesModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {historyOf && <HistoryModal company={company} bank={historyOf} onClose={() => setHistoryOf('')} onOpen={(id) => { setHistoryOf(''); open(id); }} />}
       {linking && review && <LinkModal review={review} line={linking} onClose={() => setLinking(null)}
         onLink={(mids) => act(() => api.post(`/banking/reconciliations/${review.id}/link`, { line_ids: [linking.id], master_ids: mids }), 'Linked').then(() => setLinking(null))} />}
 
       <PageHeader compact icon={Landmark} title="Bank reconciliation" subtitle="Match the bank statement with the bank's entries in Tally, post what is missing, and finish the month with the BRS."
-        actions={<select value={company} aria-label="Company" onChange={(e) => setCompany(e.target.value)}
+        actions={<><select value={company} aria-label="Company" onChange={(e) => setCompany(e.target.value)}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          <CompanyOptions companies={companies} /></select>} />
+          <CompanyOptions companies={companies} /></select><NewCompanyButton /></>} />
 
       {!review && (
         <>
@@ -180,8 +212,10 @@ export const BankReconcilePage: React.FC = () => {
                         <Upload className="w-3.5 h-3.5" /> Upload statement</button></td>
                   </tr>))}
                 {accts.isError && <tr><td colSpan={4} className="p-4 text-error">{apiError(accts.error, 'Could not read the banks from Tally.')}</td></tr>}
-                {accts.data && accts.data.accounts.length === 0 && <tr><td colSpan={4} className="p-4 text-text-muted">No bank ledger in Tally for {company}.</td></tr>}
+                {accts.data && accts.data.accounts.length === 0 && <tr><td colSpan={4} className="p-4 text-text-muted">No bank ledger in Tally for {company} yet. Add it below: TallyFlow creates it in Tally with the opening balance.</td></tr>}
               </tbody></table>
+            {accts.data && <div className="border-t border-border px-4 py-2.5">
+              <button type="button" onClick={() => setAddingBank(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised" data-testid="add-bank"><Plus className="w-3.5 h-3.5" /> Add a bank account</button></div>}
             {(accts.data?.accounts || []).some((a) => a.reconciled_to) && (
               <div className="border-t border-border px-4 py-2.5 text-xs space-y-1.5">
                 <button type="button" onClick={checkAll} disabled={!!busy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border font-bold disabled:opacity-50">
@@ -211,7 +245,8 @@ export const BankReconcilePage: React.FC = () => {
             </div>
             <p className="text-xs text-text-muted">Download the statement from net banking as Excel or CSV. Nothing goes to Tally.</p>
             {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-error" role="alert">{problem}</div>}
-            {preview && <PreviewBox p={preview} mapping={mapping} setMapping={setMapping} busy={busy} onReread={() => read(true)} onMatch={match} />}
+            {preview && <PreviewBox p={preview} mapping={mapping} setMapping={setMapping} busy={busy} onReread={() => read(true)} onMatch={match} from={from} to={to}
+              onUseFileDates={() => { setPeriod([preview.first_date, preview.last_date]); setPreview(null); }} />}
           </section>
         </>
       )}
@@ -223,6 +258,10 @@ export const BankReconcilePage: React.FC = () => {
               {review.statements.map((s) => <span key={s.id} className="ml-2 text-xs text-text-muted">[{s.file_name}{s.balance_ok === false ? ': running balance breaks!' : ''}
                 {!done && <button type="button" title="Remove this statement" aria-label={`Remove ${s.file_name}`} className="ml-1 text-error" onClick={() => act(() => api.delete(`/banking/reconciliations/${review.id}/statements/${s.id}`))}>×</button>}]</span>)}</div>
             <div className="flex flex-wrap gap-2">
+              {!done && side('in').open > 0 && <button type="button" onClick={() => setSettling('in')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-open"><Send className="w-3.5 h-3.5" /> Settle deposits</button>}
+              {!done && side('out').open > 0 && <button type="button" onClick={() => setSettling('out')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-out-open"><Send className="w-3.5 h-3.5" /> Settle payments</button>}
+              {!done && <button type="button" onClick={() => setMemory('batches')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="batches-open"><Undo2 className="w-3.5 h-3.5" /> Posted batches</button>}
+              <button type="button" onClick={() => setMemory('remembered')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="remembered-open"><BookMarked className="w-3.5 h-3.5" /> Remembered</button>
               {!done && <button type="button" onClick={() => setFinishing(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold"><Lock className="w-3.5 h-3.5" /> Finish month</button>}
               <button type="button" onClick={() => setShowBrs(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><FileText className="w-3.5 h-3.5" /> BRS</button>
               {!done && <button type="button" onClick={() => act(() => api.post(`/banking/reconciliations/${review.id}/rematch`), 'Matched again')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><RefreshCw className="w-3.5 h-3.5" /> Match again</button>}
@@ -256,6 +295,12 @@ export const BankReconcilePage: React.FC = () => {
           {review.missing_in_tally.length > 0 && <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert">{review.missing_in_tally.length} matched Tally entr{review.missing_in_tally.length === 1 ? 'y is' : 'ies are'} no longer in Tally (deleted or changed). Unlink and match again.</div>}
           {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-sm text-error" role="alert">{problem}</div>}
 
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Money">
+            {([['all', 'All money', null], ['in', 'Money in (Invoices)', side('in')], ['out', 'Money out (Bills)', side('out')]] as ['all' | 'in' | 'out', string, ReturnType<typeof side> | null][]).map(([k, t, sd]) => (
+              <button key={k} type="button" aria-pressed={flow === k} onClick={() => setFlow(k)} data-testid={`flow-${k}`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${flow === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>
+                {t}{sd ? ` · ${sd.n} line${sd.n === 1 ? '' : 's'} · ${formatINR(sd.total)}${sd.open ? ` · ${sd.open} not in Tally` : ''}` : ''}</button>))}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
               {([['look', `To look at (${review.counts.suggested + review.counts.bank_only + review.counts.books_only})`], ['all', 'All'], ['matched', 'Matched'], ['suggested', 'Suggested'], ['bank_only', 'Bank only'], ['books_only', 'Books only']] as [Tab, string][]).map(([k, t]) => (
@@ -320,7 +365,7 @@ export const BankReconcilePage: React.FC = () => {
   );
 };
 
-const PreviewBox: React.FC<{ p: Preview; mapping: Record<string, number>; setMapping: (m: Record<string, number>) => void; busy: string; onReread: () => void; onMatch: () => void }> = ({ p, mapping, setMapping, busy, onReread, onMatch }) => (
+const PreviewBox: React.FC<{ p: Preview; mapping: Record<string, number>; setMapping: (m: Record<string, number>) => void; busy: string; onReread: () => void; onMatch: () => void; from: string; to: string; onUseFileDates: () => void }> = ({ p, mapping, setMapping, busy, onReread, onMatch, from, to, onUseFileDates }) => (
   <div className="rounded-lg border border-border p-4 space-y-3" data-testid="statement-preview">
     <div className="font-bold text-text">Columns found (row {p.header_row} of the file). Change one if it is wrong:</div>
     <div className="grid gap-2 sm:grid-cols-3">
@@ -337,6 +382,11 @@ const PreviewBox: React.FC<{ p: Preview; mapping: Record<string, number>; setMap
       {p.repeats > 0 && <span className="text-warn font-semibold">{p.repeats} line(s) were uploaded before: they are skipped</span>}
     </div>
     {p.problems.length > 0 && <ul className="text-xs text-warn space-y-0.5">{p.problems.map((t, i) => <li key={i}>• {t}</li>)}</ul>}
+    {p.first_date && p.last_date && (p.first_date < from || p.last_date > to) && (
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs" data-testid="file-dates">
+        <span>The file runs from <b>{dmy(p.first_date)}</b> to <b>{dmy(p.last_date)}</b>, but the dates chosen above are {dmy(from)} to {dmy(to)}.</span>
+        <button type="button" onClick={onUseFileDates} className="px-3 py-1 rounded-lg bg-primary text-white font-bold">Use the file's dates</button>
+      </div>)}
     <table className="w-full text-xs"><tbody>
       {p.lines.slice(0, 5).map((x, i) => <tr key={i} className="border-t border-border"><td className="py-1 font-mono">{dmy(x.date)}</td><td className="py-1">{x.narration}</td>
         <td className="py-1 font-mono">{x.ref}</td><td className="py-1 text-right font-mono">{money(x.out)}</td><td className="py-1 text-right font-mono">{money(x.in)}</td></tr>)}
@@ -396,13 +446,282 @@ const Modal: React.FC<{ title: string; label: string; onClose: () => void; child
   </div>
 );
 
-type PostKind = 'charges' | 'interest' | 'contra' | 'other';
+/** A company with no bank ledger yet: create it in Tally (Bank Accounts) with its opening balance. */
+const AddBankModal: React.FC<{ company: string; onClose: () => void; onAdded: (name: string) => void }> = ({ company, onClose, onAdded }) => {
+  const [name, setName] = useState('');
+  const [opening, setOpening] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [found, setFound] = useState<{ opening: number | null; first_date: string | null } | null>(null);   // what the chosen statement starts from
+  const readFile = async (f: File | undefined) => {
+    setFound(null); if (!f) return;
+    const form = new FormData(); form.append('company', company); form.append('file', f);
+    try { setFound((await api.post('/banking/statement-opening', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data); }
+    catch (e) { setProblem(apiError(e, 'Could not read that file.')); }
+  };
+  const save = async () => {
+    setBusy(true); setProblem('');
+    try {
+      const r = await api.post<{ bank_ledger: string }>('/banking/accounts', { company, name, opening: Number(opening || 0) });
+      onAdded(r.data.bank_ledger);
+    } catch (e) { setProblem(apiError(e, 'Tally did not create the bank ledger.')); } finally { setBusy(false); }
+  };
+  return (
+    <Modal label="Add a bank account" title={`Add a bank account to ${company}`} onClose={onClose}
+      footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Cancel</button>
+        <button type="button" onClick={save} disabled={busy || !name.trim()} className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">{busy ? 'Creating in Tally...' : 'Create in Tally'}</button></>}>
+      <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Bank name, as you want it in Tally
+        <input aria-label="Bank name" value={name} onChange={(e) => setName(e.target.value)} placeholder="TMB Bank" className={input} /></label>
+      <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Opening balance on the day the books begin (money in the bank; minus for an overdraft)
+        <input aria-label="Opening balance" type="number" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0.00" className={input} /></label>
+      <div className="rounded-lg border border-border p-3 space-y-1.5">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Not sure? Choose your bank statement and TallyFlow reads the balance it starts from (optional)
+          <input aria-label="Statement for the opening balance" type="file" accept=".xlsx,.xls,.csv,.txt,.htm,.html" onChange={(e) => { setProblem(''); readFile(e.target.files?.[0]); }} className="text-sm" /></label>
+        {found && found.opening != null && (
+          <div className="text-xs" data-testid="opening-suggestion">The statement starts {found.first_date ? `on ${dmy(found.first_date)} ` : ''}from <b>{formatINR(found.opening)}</b>.{' '}
+            <button type="button" onClick={() => setOpening(String(found.opening))} className="font-bold text-primary underline">Use {formatINR(found.opening)}</button>
+            <div className="text-text-muted mt-0.5">Right only if your books begin with this statement. If the books began earlier, use the balance on the day before your first entry.</div></div>)}
+        {found && found.opening == null && <div className="text-xs text-warn" data-testid="opening-missing">This file has no balance column, so it cannot tell the opening balance. Type it from the statement.</div>}
+      </div>
+      <p className="text-xs text-text-muted">The ledger goes under Bank Accounts. You can leave the balance empty (0) if the account held no money when your books began.</p>
+      {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-error" role="alert">{problem}</div>}
+    </Modal>
+  );
+};
+
+type Sure = { named?: boolean; line_id: number; date: string; amount: number; narration: string; ref: string; how: string; party: string; doc: string; doc_balance: number; writeoff: number; roundoff: number };
+type Unsure = { line_id: number; date: string; amount: number; narration: string; ref: string; party: string; why: string };
+type Settled = { done: { line_id: number }[]; failed: { line_id: number; message: string; party?: string; doc?: string }[]; batch?: string | null };
+type Plan = { ready: Record<string, any>[]; part?: Record<string, any>[]; split?: Record<string, any>[]; to_ledger?: Record<string, any>[]; needs_you: Record<string, any>[]; open_invoices?: number; open_bills?: number; not_bills?: number };
+
+/** Every deposit (invoices) or payment (bills) not in Tally, with the invoice / bill it settles. The sure ones are posted together;
+ *  for the rest it says why not. */
+const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: () => void; onDone: (r: Review) => void; onOpenLine: (l: Line) => void }> = ({ review, direction, onClose, onDone, onOpenLine }) => {
+  const qc = useQueryClient();
+  const { error } = useToast();
+  const inn = direction === 'in';
+  const word = inn ? { thing: 'deposit', doc: 'invoice', party: 'customer', voucher: 'receipt', title: 'Settle the deposits against invoices' } : { thing: 'payment', doc: 'bill', party: 'supplier', voucher: 'payment', title: 'Settle the payments against bills' };
+  const plan = useQuery<Plan>({
+    queryKey: ['settle-plan', review.id, direction, review.counts.bank_only], retry: false, staleTime: 0, gcTime: 0,
+    queryFn: async () => (await api.get(`/banking/reconciliations/${review.id}/settle-plan`, { params: { direction } })).data });
+  const [off, setOff] = useState<Set<number>>(new Set());          // the sure lines the user switched off
+  const [partOn, setPartOn] = useState<Set<number>>(new Set());    // the part payments the user ticked (none until ticked)
+  const [splitOn, setSplitOn] = useState<Set<number>>(new Set());  // one deposit for several invoices: ticked by the user
+  const [ledgerOff, setLedgerOff] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState('');
+  const [result, setResult] = useState<Settled | null>(null);
+  // one shape for both sides
+  const ready: Sure[] = (plan.data?.ready || []).map((r) => inn
+    ? { named: r.named, line_id: r.line_id, date: r.date, amount: r.amount, narration: r.narration, ref: r.ref, how: r.how, party: r.customer, doc: r.invoice_ref, doc_balance: r.invoice_balance, writeoff: r.writeoff, roundoff: r.roundoff }
+    : { named: r.named, line_id: r.line_id, date: r.date, amount: r.amount, narration: r.narration, ref: r.ref, how: r.how, party: r.vendor, doc: r.bill_ref, doc_balance: r.bill_balance, writeoff: 0, roundoff: 0 });
+  // a match by amount alone (the payer's name is not in the narration) may be somebody else's money: not ticked until the user ticks it
+  const seeded = useRef('');
+  useEffect(() => {
+    const key = `${review.id}|${direction}|${plan.dataUpdatedAt}`;
+    if (!plan.data || seeded.current === key) return;
+    seeded.current = key;
+    setOff(new Set((plan.data.ready || []).filter((r) => r.named === false).map((r) => r.line_id)));
+  }, [plan.data, plan.dataUpdatedAt, review.id, direction]);
+  const parts: (Sure & { left: number })[] = (plan.data?.part || []).map((r) => ({ line_id: r.line_id, date: r.date, amount: r.amount, narration: r.narration, ref: r.ref, how: r.how, party: r.customer, doc: r.invoice_ref, doc_balance: r.invoice_balance, writeoff: 0, roundoff: 0, left: r.left }));
+  const needs: Unsure[] = (plan.data?.needs_you || []).map((u) => ({ line_id: u.line_id, date: u.date, amount: u.amount, narration: u.narration, ref: u.ref, party: (inn ? u.customer : u.vendor) || '', why: u.why }));
+  const splits = plan.data?.split || [];
+  const toLedger = plan.data?.to_ledger || [];
+  const ledgerChosen = toLedger.filter((r) => !ledgerOff.has(r.line_id));
+  const chosen = [...ready.filter((r) => !off.has(r.line_id)), ...parts.filter((r) => partOn.has(r.line_id)), ...splits.filter((r) => splitOn.has(r.line_id)).map((r) => ({ line_id: r.line_id, amount: r.amount as number }))];
+  const total = chosen.reduce((a, r) => a + r.amount, 0);
+  const send = async (path: string, body: unknown, key: string) => {
+    setBusy(key);
+    try {
+      const r = await api.post<Review & { settled?: Settled }>(path, body);
+      onDone(r.data); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] }); await plan.refetch();
+      return r.data;
+    } catch (e) { error('Not posted', apiError(e, 'Tally did not accept it.')); return null; } finally { setBusy(''); }
+  };
+  const settle = async () => {
+    const r = await send(`/banking/reconciliations/${review.id}/settle`, { line_ids: chosen.map((c) => c.line_id), direction }, 'settle');
+    if (r?.settled) setResult(r.settled);
+  };
+  const settleLedgers = async () => {
+    const r = await send(`/banking/reconciliations/${review.id}/settle-ledgers`, { line_ids: ledgerChosen.map((c) => c.line_id), direction }, 'ledgers');
+    if (r?.settled) setResult(r.settled);
+  };
+  const undoBatch = async (id: string) => {
+    if (!window.confirm('Undo this batch? Every voucher it posted is deleted in Tally, and the bank lines are "not in Tally" again.')) return;
+    setBusy('undo');
+    try {
+      const r = await api.post<Review>(`/banking/reconciliations/${review.id}/batches/${id}/undo`);
+      onDone(r.data); setResult(null); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] }); await plan.refetch();
+    } catch (e) { error('Not undone', apiError(e, 'Tally did not delete it.')); } finally { setBusy(''); }
+  };
+  const onAccount = async (u: Unsure) => {
+    if (!window.confirm(`Receive ${formatINR(u.amount)} from ${u.party} on account (not against an invoice), dated ${dmy(u.date)}?`)) return;
+    await send(`/banking/reconciliations/${review.id}/lines/${u.line_id}/receive`, { customer: u.party }, `acc${u.line_id}`);
+  };
+  const findLine = (id: number) => review.lines.find((l) => l.id === id);
+  const openCount = (plan.data?.open_invoices ?? plan.data?.open_bills) ?? 0;
+  return (
+    <Modal wide label={inn ? 'Settle deposits' : 'Settle payments'} title={word.title} onClose={onClose}
+      footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>
+        <button type="button" onClick={settle} disabled={!!busy || chosen.length === 0} data-testid="settle-go" className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">
+          {busy === 'settle' ? 'Posting in Tally...' : `Post ${chosen.length} ${word.thing}${chosen.length === 1 ? '' : 's'} (${formatINR(total)})`}</button></>}>
+      {plan.isLoading && <div className="text-text-muted">Reading the open {word.doc}s from Tally...</div>}
+      {plan.isError && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-error" role="alert">{apiError(plan.error, `Could not read the open ${word.doc}s.`)}</div>}
+      {result && (
+        <div className="rounded-lg border border-success/40 bg-success/10 p-3 space-y-1" data-testid="settle-result">
+          <div><b>{result.done.length}</b> {word.voucher}(s) posted in Tally and matched with the bank lines.</div>
+          {result.failed.map((f) => <div key={f.line_id} className="text-error">Not posted{f.party ? ` (${f.party} ${f.doc || ''})` : ''}: {f.message}</div>)}
+          {result.batch && result.done.length > 0 && <button type="button" disabled={!!busy} onClick={() => undoBatch(result.batch!)} data-testid="undo-batch" className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised"><Undo2 className="w-3 h-3" /> Undo this batch</button>}
+        </div>)}
+      {plan.data && (
+        <>
+          <div className="text-xs text-text-muted">{openCount} open {word.doc}(s) in Tally. Each {word.voucher} carries the bank's date and UTR / cheque number and the way of payment.{inn
+            ? ' A deposit a few paise off its invoice is closed with a small write-off (short) or round-off (extra).' : ' A payment must equal the bill: an advance is not allowed.'}</div>
+          <h4 className="font-bold text-text">Sure ({ready.length}): will be {inn ? 'received against the invoice' : 'paid against the bill'}</h4>
+          {ready.length === 0 && <div className="text-text-muted">No {word.thing} matches one open {word.doc} exactly.</div>}
+          {ready.length > 0 && (
+            <table className="w-full text-xs" data-testid="settle-ready"><thead className="text-text-muted"><tr>
+              <th className="px-2 py-1.5 text-left"><input type="checkbox" aria-label="All" checked={off.size === 0} onChange={(e) => setOff(e.target.checked ? new Set() : new Set(ready.map((r) => r.line_id)))} /></th>
+              <th className="px-2 py-1.5 text-left">Bank date</th><th className="px-2 py-1.5 text-right">{inn ? 'Deposit' : 'Payment'}</th><th className="px-2 py-1.5 text-left">{inn ? 'Customer' : 'Supplier'} / {word.doc}</th><th className="px-2 py-1.5 text-left">Why</th></tr></thead>
+              <tbody>{ready.map((r) => (
+                <tr key={r.line_id} className="border-t border-border align-top">
+                  <td className="px-2 py-1.5"><input type="checkbox" aria-label={`${inn ? 'Receive' : 'Pay'} ${r.party} ${r.doc}`} checked={!off.has(r.line_id)}
+                    onChange={() => setOff((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                  <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
+                  <td className="px-2 py-1.5"><b>{r.party}</b> · {r.doc} <span className="text-text-muted">({formatINR(r.doc_balance)})</span>
+                    {r.writeoff > 0 && <div className="text-warn">written off {formatINR(r.writeoff)}</div>}{r.roundoff > 0 && <div className="text-warn">rounded off {formatINR(r.roundoff)}</div>}</td>
+                  <td className="px-2 py-1.5 text-text-muted">{r.how}{r.named === false && <div className="text-warn">Not ticked: the name is not in the narration, so check it is the same person.</div>}</td></tr>))}</tbody></table>)}
+          {parts.length > 0 && (
+            <>
+              <h4 className="font-bold text-text pt-2">Part payments ({parts.length}): tick the ones that are right</h4>
+              <div className="text-xs text-text-muted">The customer's name is in the narration and the deposit is less than their oldest open invoice (an instalment). Nothing is ticked until you tick it.</div>
+              <table className="w-full text-xs" data-testid="settle-part"><tbody>{parts.map((r) => (
+                <tr key={r.line_id} className="border-t border-border align-top">
+                  <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Part payment ${r.party} ${r.doc} ${r.date}`} checked={partOn.has(r.line_id)}
+                    onChange={() => setPartOn((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                  <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
+                  <td className="px-2 py-1.5"><b>{r.party}</b> · {r.doc} <span className="text-text-muted">({formatINR(r.doc_balance)}, {formatINR(r.left)} stays due)</span></td></tr>))}</tbody></table>
+            </>)}
+          {splits.length > 0 && (
+            <>
+              <h4 className="font-bold text-text pt-2">One deposit, several invoices ({splits.length}): tick the ones that are right</h4>
+              <div className="text-xs text-text-muted">The deposit pays this customer's oldest open invoices in turn. One Receipt is posted for each invoice, all with the same UTR.</div>
+              <table className="w-full text-xs" data-testid="settle-split"><tbody>{splits.map((r) => (
+                <tr key={r.line_id} className="border-t border-border align-top">
+                  <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Split ${r.customer} ${r.date}`} checked={splitOn.has(r.line_id)}
+                    onChange={() => setSplitOn((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                  <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
+                  <td className="px-2 py-1.5"><b>{r.customer}</b>
+                    {(r.allocations as { invoice_ref: string; amount: number; full: boolean }[]).map((a) => <div key={a.invoice_ref}>{a.invoice_ref}: {formatINR(a.amount)} {a.full ? '' : <span className="text-warn">(part)</span>}</div>)}
+                    <div className="text-text-muted">{r.how}</div></td></tr>))}</tbody></table>
+            </>)}
+          {toLedger.length > 0 && (
+            <>
+              <h4 className="font-bold text-text pt-2">Remembered ledgers ({toLedger.length}): the same as last time</h4>
+              <table className="w-full text-xs" data-testid="settle-ledgers"><tbody>{toLedger.map((r) => (
+                <tr key={r.line_id} className="border-t border-border align-top">
+                  <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Post ${r.ledger} ${r.date}`} checked={!ledgerOff.has(r.line_id)}
+                    onChange={() => setLedgerOff((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                  <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
+                  <td className="px-2 py-1.5"><div className="text-text-muted truncate max-w-[260px]" title={r.narration}>{r.narration}</div><b>{r.ledger}</b> <span className="text-text-muted">{r.how}</span></td></tr>))}</tbody></table>
+              <button type="button" onClick={settleLedgers} disabled={!!busy || ledgerChosen.length === 0} data-testid="settle-ledgers-go" className="px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10 disabled:opacity-50">
+                {busy === 'ledgers' ? 'Posting in Tally...' : `Post ${ledgerChosen.length} to their remembered ledgers`}</button>
+            </>)}
+          {needs.length > 0 && (
+            <>
+              <h4 className="font-bold text-text pt-2">Need you ({needs.length}): not sure which {word.doc}</h4>
+              <table className="w-full text-xs" data-testid="settle-needs"><tbody>{needs.map((u) => (
+                <tr key={u.line_id} className="border-t border-border align-top">
+                  <td className="px-2 py-1.5 font-mono whitespace-nowrap">{dmy(u.date)}</td><td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{formatINR(u.amount)}</td>
+                  <td className="px-2 py-1.5"><div className="text-text-muted truncate max-w-[260px]" title={u.narration}>{u.narration}</div><div>{u.why}</div></td>
+                  <td className="px-2 py-1.5 text-right whitespace-nowrap space-x-1">
+                    {inn && u.party && <button type="button" disabled={!!busy} onClick={() => onAccount(u)} className="px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised">On account from {u.party}</button>}
+                    <button type="button" onClick={() => { const l = findLine(u.line_id); if (l) onOpenLine(l); }} className="px-2 py-1 rounded-md border border-primary/40 text-primary font-bold hover:bg-primary/10">Choose...</button></td></tr>))}</tbody></table>
+            </>)}
+          {!inn && (plan.data.not_bills ?? 0) > 0 && <div className="text-xs text-text-muted" data-testid="not-bills">{plan.data.not_bills} other payment(s) are not for a supplier bill (salaries, expenses, transfers): use Post in Tally on each line to post them to their ledger.</div>}
+        </>)}
+    </Modal>
+  );
+};
+
+type Remembered = { payers: Record<string, { customer: string; name?: string; n: number }>; ledgers: Record<string, { ledger: string; name?: string; n: number }> };
+
+/** What TallyFlow has learned for this company: which payer pays for which customer, where recurring money goes. Each can be forgotten. */
+const RememberedModal: React.FC<{ company: string; onClose: () => void }> = ({ company, onClose }) => {
+  const q = useQuery<Remembered>({ queryKey: ['bank-remembered', company], retry: false, staleTime: 0, gcTime: 0,
+    queryFn: async () => (await api.get('/banking/remembered', { params: { company } })).data });
+  const { error } = useToast();
+  const forget = async (what: 'payer' | 'ledger', key: string) => {
+    try { await api.delete('/banking/remembered', { params: { company, what, key } }); await q.refetch(); }
+    catch (e) { error('Not forgotten', apiError(e, 'That did not work.')); }
+  };
+  const payers = Object.entries(q.data?.payers || {});
+  const ledgers = Object.entries(q.data?.ledgers || {});
+  return (
+    <Modal label="Remembered" title="What TallyFlow remembers" onClose={onClose}
+      footer={<button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>}>
+      {q.isLoading && <div className="text-text-muted">Reading...</div>}
+      {q.isError && <div className="text-error" role="alert">{apiError(q.error, 'Could not read it.')}</div>}
+      {q.data && (
+        <>
+          <div className="text-xs text-text-muted">Learned from what you posted. It only helps TallyFlow suggest: nothing is posted without your click. Forget a line if it is wrong.</div>
+          <h4 className="font-bold text-text">Who pays for whom ({payers.length})</h4>
+          {payers.length === 0 && <div className="text-text-muted">Nothing yet. When you post a deposit to a customer whose name is not in the narration, it is remembered here.</div>}
+          <ul className="space-y-1" data-testid="remembered-payers">{payers.map(([k, v]) => (
+            <li key={k} className="flex items-center justify-between gap-2 border-t border-border pt-1"><span><b>{v.name || k}</b> pays for <b>{v.customer}</b> <span className="text-text-muted">({v.n}x)</span></span>
+              <button type="button" onClick={() => forget('payer', k)} aria-label={`Forget ${k}`} className="px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised">Forget</button></li>))}</ul>
+          <h4 className="font-bold text-text pt-2">Where money goes ({ledgers.length})</h4>
+          {ledgers.length === 0 && <div className="text-text-muted">Nothing yet. When you post a line to a ledger such as Rent or Salaries, it is remembered here.</div>}
+          <ul className="space-y-1" data-testid="remembered-ledgers">{ledgers.map(([k, v]) => (
+            <li key={k} className="flex items-center justify-between gap-2 border-t border-border pt-1"><span>{k.startsWith('in|') ? 'Money from' : 'Money to'} <b>{v.name || k.slice(k.indexOf('|') + 1)}</b> goes to <b>{v.ledger}</b> <span className="text-text-muted">({v.n}x)</span></span>
+              <button type="button" onClick={() => forget('ledger', k)} aria-label={`Forget ${k}`} className="px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised">Forget</button></li>))}</ul>
+        </>)}
+    </Modal>
+  );
+};
+
+type Batch = { id: string; at: string; by: string; kind: string; direction: string; undone: boolean; items: { line_id: number; amount: number; party: string; date: string }[] };
+
+/** The batches posted from this reconciliation: one click deletes, in Tally, every voucher a batch posted. */
+const BatchesModal: React.FC<{ review: Review; onClose: () => void; onDone: (r: Review) => void }> = ({ review, onClose, onDone }) => {
+  const q = useQuery<{ batches: Batch[] }>({ queryKey: ['bank-batches', review.id], retry: false, staleTime: 0, gcTime: 0,
+    queryFn: async () => (await api.get(`/banking/reconciliations/${review.id}/batches`)).data });
+  const { error, success } = useToast();
+  const [busy, setBusy] = useState('');
+  const undo = async (b: Batch) => {
+    if (!window.confirm(`Undo this batch of ${b.items.length} ${b.kind}? Each voucher is deleted in Tally, and the bank lines are "not in Tally" again.`)) return;
+    setBusy(b.id);
+    try {
+      const r = await api.post<Review & { undone: { done: unknown[]; failed: { message: string }[] } }>(`/banking/reconciliations/${review.id}/batches/${b.id}/undo`);
+      onDone(r.data); await q.refetch();
+      if (r.data.undone.failed.length) error('Part of it was not undone', r.data.undone.failed.map((f) => f.message).join(' '));
+      else success('Batch undone', `${r.data.undone.done.length} voucher(s) deleted in Tally.`);
+    } catch (e) { error('Not undone', apiError(e, 'Tally did not delete it.')); } finally { setBusy(''); }
+  };
+  const list = q.data?.batches || [];
+  return (
+    <Modal label="Posted batches" title="Posted batches" onClose={onClose}
+      footer={<button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>}>
+      {q.isLoading && <div className="text-text-muted">Reading...</div>}
+      {q.data && list.length === 0 && <div className="text-text-muted">Nothing was posted in a batch from this month yet. Settle deposits, Settle payments and the remembered ledgers make batches.</div>}
+      <ul className="space-y-2" data-testid="batches">{list.map((b) => (
+        <li key={b.id} className="border-t border-border pt-2 flex items-start justify-between gap-2">
+          <span><b>{b.items.length} {b.kind}</b> · {formatINR(b.items.reduce((a, i) => a + i.amount, 0))} · {b.by}, {b.at.replace('T', ' ')}
+            <div className="text-text-muted">{b.items.slice(0, 4).map((i) => i.party).join(', ')}{b.items.length > 4 ? '...' : ''}</div></span>
+          {b.undone ? <span className="text-text-muted font-semibold">Undone</span>
+            : <button type="button" disabled={!!busy} onClick={() => undo(b)} data-testid="undo-batch-list" className="px-2 py-1 rounded-md border border-error/40 text-error font-bold disabled:opacity-50">{busy === b.id ? 'Deleting in Tally...' : 'Undo'}</button>}
+        </li>))}</ul>
+    </Modal>
+  );
+};
+
+type PostKind = 'customer' | 'charges' | 'interest' | 'contra' | 'other';
+type OpenInv = { customer: string; ref: string; date: string; amount: number; original_amount: number };
 
 /** Post a bank-only line in Tally: bank charges (GST split out), interest, a transfer to your own bank / cash, or any ledger. */
 const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose: () => void; onPosted: (r: Review) => void }> = ({ review, line, company, onClose, onPosted }) => {
   const out = line.out > 0;
   const amt = line.out || line.in;
-  const first: PostKind = line.reverses ? 'other' : line.kind === 'charges' && out ? 'charges' : line.kind === 'interest' && !out ? 'interest' : 'other';
+  const first: PostKind = line.reverses ? 'other' : line.kind === 'charges' && out ? 'charges' : line.kind === 'interest' && !out ? 'interest' : line.kind === 'receipt' && !out ? 'customer' : 'other';
   const [kind, setKind] = useState<PostKind>(first);
   const [ledger, setLedger] = useState(line.reverses?.party || '');
   const [rate, setRate] = useState(first === 'charges' ? 18 : 0);
@@ -411,29 +730,72 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
   const [narration, setNarration] = useState(line.reverses ? `Cheque / transfer returned by the bank: ${line.narration}`.slice(0, 200) : line.narration.slice(0, 200));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const qc = useQueryClient();
+  const [pick, setPick] = useState<OpenInv | null>(null);          // customer kind: the invoice this money is for
+  const [findInv, setFindInv] = useState('');
+  const [writeOff, setWriteOff] = useState(true);
+  const open = useQuery<{ items: OpenInv[] }>({ queryKey: ['unpaid-invoices', company, 'all'], enabled: !out,
+    queryFn: async () => (await api.get('/customers/unpaid', { params: { company } })).data, staleTime: 30000, retry: false });
+  const left = pick ? Math.round((pick.amount - amt) * 100) / 100 : 0;      // still due after this money (negative: more than due)
+  const small = pick != null && left > 0 && left <= 5;                      // GST rounding: Rs 0.01 to 5.00 still due
+  const extra = pick != null && left < -0.004 && left >= -5;                // or Rs 0.01 to 5.00 MORE than the invoice
+  const [roundOff, setRoundOff] = useState(true);
+  const invoices = useMemo(() => {
+    const q = findInv.trim().toLowerCase();
+    const words = line.narration.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4);
+    const score = (i: OpenInv) => (Math.abs(i.amount - amt) <= 5 ? 0 : 10) + (words.some((w) => i.customer.toLowerCase().includes(w)) ? 0 : 5) + Math.min(Math.abs(i.amount - amt) / 1000, 4);
+    return (open.data?.items || []).filter((i) => !q || `${i.customer} ${i.ref}`.toLowerCase().includes(q)).sort((a, b) => score(a) - score(b)).slice(0, 12);
+  }, [open.data, findInv, amt, line.narration]);
   const masters = useQuery<{ all_ledgers?: string[]; bank_ledgers?: string[]; cash?: string[] }>({
     queryKey: ['bank-ledgers', company], queryFn: async () => (await api.get('/banking/ledgers', { params: { company } })).data, staleTime: 60000, retry: false,
   });
   const own = [...(masters.data?.bank_ledgers || []), ...(masters.data?.cash || [])].filter((n) => n !== review.bank_ledger);
   const gst = kind === 'charges' && rate ? Math.round((amt - Math.round((amt * 100 / (100 + rate)) * 100) / 100) * 100) / 100 : 0;
-  const kinds: [PostKind, string, boolean][] = [['charges', 'Bank charges', out], ['interest', 'Interest received', !out], ['contra', out ? 'Moved to my other bank / cash' : 'Came from my other bank / cash', true], ['other', 'Another ledger', true]];
+  const kinds: [PostKind, string, boolean][] = [['customer', 'Customer paid an invoice', !out], ['charges', 'Bank charges', out], ['interest', 'Interest received', !out], ['contra', out ? 'Moved to my other bank / cash' : 'Came from my other bank / cash', true], ['other', 'Another ledger', true]];
   const post = async () => {
     setBusy(true); setProblem('');
     try {
-      const r = await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, { kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger, gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind, date, narration });
+      const r = kind === 'customer'
+        ? await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/receive`, { customer: pick!.customer, invoice_ref: pick!.ref, date, writeoff: small && writeOff ? left : 0, roundoff: extra && roundOff ? Math.round(-left * 100) / 100 : 0 })
+        : await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, { kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger, gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind, date, narration });
+      if (kind === 'customer') qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       onPosted(r.data);
     } catch (e) { setProblem(apiError(e, 'Tally did not accept the entry.')); } finally { setBusy(false); }
   };
   return (
     <Modal label="Post in Tally" title={`Post in Tally · ${dmy(line.date)} · ${out ? 'Out' : 'In'} ${formatINR(amt)}`} onClose={onClose}
       footer={<><button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg">Cancel</button>
-        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !ledger)} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${kind === 'contra' ? 'contra' : out ? 'payment' : 'receipt'}`}</button></>}>
+        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !ledger) || (kind === 'customer' && (!pick || left < -5 || (extra && !roundOff)))} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${kind === 'contra' ? 'contra' : out ? 'payment' : 'receipt'}`}</button></>}>
       <div className="text-xs text-text-muted">{line.narration}{line.ref ? ` · ${line.ref}` : ''}</div>
       {line.reverses && <div className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">The bank took back {line.reverses.type} {line.reverses.number}{line.reverses.party ? ` of ${line.reverses.party}` : ''}. Posting it to {line.reverses.party || 'the party'} puts the amount back on their account.</div>}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="What is it">
-        {kinds.filter(([, , ok]) => ok).map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setLedger(k === 'other' && line.reverses ? line.reverses.party : ''); setRate(k === 'charges' ? 18 : 0); }}
+        {kinds.filter(([, , ok]) => ok).map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setProblem(''); setLedger(k === 'other' && line.reverses ? line.reverses.party : ''); setRate(k === 'charges' ? 18 : 0); }}
           className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${kind === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted'}`}>{t}</button>)}
       </div>
+      {kind === 'customer' && (
+        <div className="space-y-2" data-testid="customer-pick">
+          <input aria-label="Find customer or invoice" value={findInv} onChange={(e) => setFindInv(e.target.value)} placeholder="Find the customer or invoice" className={input} />
+          {open.isLoading && <div className="text-xs text-text-muted">Reading the open invoices from Tally...</div>}
+          {!open.isLoading && invoices.length === 0 && <div className="text-xs text-text-muted">No open invoice found. Use "Another ledger" to post it to the customer's ledger without an invoice.</div>}
+          <div className="max-h-52 overflow-auto rounded-lg border border-border divide-y divide-border" role="radiogroup" aria-label="Open invoices">
+            {invoices.map((i) => {
+              const exact = Math.abs(i.amount - amt) < 0.005, near = !exact && Math.abs(i.amount - amt) <= 5, on = pick?.customer === i.customer && pick?.ref === i.ref;
+              return (
+                <label key={`${i.customer}|${i.ref}`} className={`flex items-center gap-2 px-2 py-1.5 text-xs cursor-pointer ${on ? 'bg-primary/10' : ''}`}>
+                  <input type="radio" name="open-invoice" checked={on} onChange={() => setPick(i)} />
+                  <span className="flex-1"><b>{i.customer}</b> · {i.ref} · {dmy(i.date)}</span>
+                  <span className="font-mono">{formatINR(i.amount)}</span>
+                  {exact && <span className="text-success font-bold">same amount</span>}{near && <span className="text-warn font-bold">almost</span>}
+                </label>);
+            })}
+          </div>
+          {pick && left > 0 && !small && <div className="text-xs text-text-muted">Part payment: {formatINR(left)} stays due on {pick.ref}.</div>}
+          {pick && small && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} />
+            Write off the {formatINR(left)} left on {pick.ref} (GST rounding), so the invoice is closed</label>}
+          {pick && extra && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={roundOff} onChange={(e) => setRoundOff(e.target.checked)} />
+            The bank received {formatINR(-left)} more than {pick.ref} needs (GST rounding): take it to Round Off, so the invoice is closed</label>}
+          {pick && left < -5 && <div className="text-xs text-warn">The bank received {formatINR(-left)} more than {pick.ref} needs. Tally will not take more than the invoice: choose another invoice, or "Another ledger".</div>}
+        </div>)}
       {(kind === 'charges' || kind === 'interest') && (
         <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Ledger (made in Tally if it is not there)
           <input aria-label="Ledger" list="bank-post-ledgers" value={ledger} placeholder={kind === 'charges' ? 'Bank Charges' : 'Bank Interest'} onChange={(e) => setLedger(e.target.value)} className={input} /></label>)}
@@ -458,7 +820,8 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
         <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Date<input aria-label="Date" type="date" value={date} min={review.period_from} max={review.period_to} onChange={(e) => setDate(e.target.value)} className={input} /></label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Narration<input aria-label="Narration" value={narration} maxLength={200} onChange={(e) => setNarration(e.target.value)} className={input} /></label>
       </div>
-      <div className="text-xs text-text-muted">Tally gets a {kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}: {out ? `Dr ${ledger || (kind === 'charges' ? 'Bank Charges' : '...')}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${ledger || (kind === 'interest' ? 'Bank Interest' : '...')}`}{line.ref ? `, with the bank reference ${line.ref}` : ''}.</div>
+      {kind === 'customer' ? <div className="text-xs text-text-muted">Tally gets a Receipt: Dr {review.bank_ledger}, Cr {pick ? `${pick.customer} against ${pick.ref}` : 'the customer'}, dated {dmy(date)}, with the bank reference {line.pay_ref || line.ref || '(none)'} as {line.pay_mode === 'UPI' ? 'UPI' : line.pay_mode === 'Bank Cheque' ? 'cheque' : 'NEFT / RTGS'}.</div>
+      : <div className="text-xs text-text-muted">Tally gets a {kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}: {out ? `Dr ${ledger || (kind === 'charges' ? 'Bank Charges' : '...')}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${ledger || (kind === 'interest' ? 'Bank Interest' : '...')}`}{line.ref ? `, with the bank reference ${line.ref}` : ''}.</div>}
       {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-2 text-error text-xs" role="alert">{problem}</div>}
     </Modal>
   );

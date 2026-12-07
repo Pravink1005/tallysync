@@ -71,6 +71,16 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.2.3
+* **Bank reconciliation: settle in bulk.** **Settle deposits** posts the receipts of all deposits that match one open invoice (same amount, and the customer's name in the narration); **Settle payments** does the same for supplier bills. Each receipt / payment carries the bank's date, UTR / cheque number and way of payment. A match by amount alone is not ticked for you. A deposit a few paise off its invoice is closed with a small write-off or round-off. **Money in / Money out** buttons show one side of the statement.
+* **Part payments and one deposit for several invoices.** An instalment goes against the customer's oldest open invoice (what is left stays due); one deposit that covers several invoices is split oldest first, one Receipt per invoice with the same UTR. Both are ticked by you, never automatic.
+* **TallyFlow remembers (per company).** Which payer pays for which customer, and which payer / payee goes to which ledger (Rent, Salaries...). The next time it is a sure match, or one click to post to the remembered ledger. **Remembered** lists everything learned, with **Forget**.
+* **Undo a batch.** Every Settle is a batch; **Posted batches** (or **Undo this batch** in the result) deletes, in Tally, exactly the vouchers it posted (each by its MasterID, never by number) and the bank lines are "not in Tally" again.
+* **Add a bank account from the bank screen** (with an opening balance suggested from the statement), and **Create company** is reachable from Bank reconciliation and Import.
+* **TMB / UPI / NEFT statements:** the UTR in the narration is used when the Chq. No. column holds a short number; "Chrgs" is bank charges; a small spelling slip in a customer's name is only suggested.
+* **Import:** a date before the company's *Books beginning from* date is reported as a problem before anything is sent to Tally. **What to Collect** has one calendar for the date range.
+* **Live-test report:** `TallyFlow_Bank_Reconciliation_Live_Test_Report.pdf` (screenshots of the tests in a licensed Tally Prime).
+
 ### v2.1.7
 * **Launch Tally button.** When Tally Prime is offline the header shows **Launch Tally**: it starts Tally Prime on this PC, then watches until it answers. It starts only the Tally install that served TallyFlow before (or the only one installed), and never when some Tally is already open or when it cannot tell which one to use; it then says why.
 * **The company list follows Tally within a few seconds.** A company closed or opened in Tally shows up (or goes) within about 6 seconds, there is a **Refresh companies** button in the header, and a red notice under the menu says when the company you were working in is closed in Tally (and which company TallyFlow moved to) or when no company is open. While Tally is offline the names say *(last known, Tally offline)*.

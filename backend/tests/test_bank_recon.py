@@ -88,7 +88,7 @@ def test_upload_matches_with_tally_and_the_difference_is_explained(client, super
         (30600.0, 12000.0, 8500.0, 1240.0, 590.0, 34750)
     assert b["unexplained"] == 0
     assert rv["counts"] == {"lines": 4, "matched": 2, "suggested": 0, "bank_only": 2, "explained": 0, "books_only": 2, "entries": 7, "stale": 0}
-    assert "4 lines" in get_audit_logs(company=CO, action="BANK_STATEMENT_UPLOADED", limit=1)[0]["diff_summary"]
+    assert any("4 lines" in x["diff_summary"] for x in get_audit_logs(company=CO, action="BANK_STATEMENT_UPLOADED", limit=10))   # other tests log here too, in the same second
 
 
 def test_money_entered_in_tally_after_the_month_matches_and_stays_in_the_brs(client, superadmin_headers, bank):

@@ -25,6 +25,7 @@ RULES_KEY = "receipt_rules"
 DEFAULT_WRITEOFF = 100.0
 TDS_LEDGER = "TDS Receivable"
 WRITEOFF_LEDGER = "Discount Allowed"
+ROUNDOFF_LEDGER = "Round Off"
 
 
 def get_rules(db: Session) -> Dict[str, Any]:
@@ -63,9 +64,20 @@ def _money(x: float) -> str:
 
 
 def check_amounts(received: float, tds: float, writeoff: float, invoice: Optional[Dict[str, Any]],
-                  invoice_ref: str, rules: Dict[str, Any]) -> float:
-    """Raise 422 when the amounts do not fit the invoice / rules. Returns the total settled."""
-    total = round(received + tds + writeoff, 2)
+                  invoice_ref: str, rules: Dict[str, Any], roundoff: float = 0.0) -> float:
+    """Raise 422 when the amounts do not fit the invoice / rules. Returns the total settled.
+    `roundoff`: a few paise the customer paid MORE than the invoice (GST rounding: Rs 3,000 for Rs 2,999.99); the invoice
+    closes and the extra goes to the Round Off ledger. It counts against the same small-difference limit as a write-off."""
+    total = round(received + tds + writeoff - roundoff, 2)
+    if roundoff > 0:
+        if not invoice_ref:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A small extra can only be rounded off against an invoice.")
+        if writeoff > 0:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose either a write-off or a round-off, not both.")
+        if roundoff > rules["writeoff_limit"] + 0.005:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"Only up to {_money(rules['writeoff_limit'])} can be rounded off (Settings > Rules). "
+                                "Record the extra separately as an advance (no invoice).")
     if writeoff > 0:
         if not invoice_ref:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -80,6 +92,9 @@ def check_amounts(received: float, tds: float, writeoff: float, invoice: Optiona
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"Received + TDS + write-off ({_money(total)}) is more than the invoice balance "
                                 f"{_money(balance)}. Record the extra separately as an advance (no invoice).")
+        if roundoff > 0 and abs(total - balance) > 0.005:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"A round-off can only close the invoice: received - round-off must equal the balance {_money(balance)}.")
         if writeoff > 0 and abs(total - balance) > 0.005:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"A write-off can only clear the last small difference: received + TDS + write-off "
