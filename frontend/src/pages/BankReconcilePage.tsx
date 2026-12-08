@@ -76,7 +76,7 @@ export const BankReconcilePage: React.FC = () => {
   const [posting, setPosting] = useState<Line | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [settling, setSettling] = useState<'' | 'in' | 'out'>('');
-  const [memory, setMemory] = useState<'' | 'remembered' | 'batches'>('');
+  const [memory, setMemory] = useState<'' | 'remembered' | 'batches' | 'import'>('');
   const [flow, setFlow] = useState<'all' | 'in' | 'out'>('all');
   const [addingBank, setAddingBank] = useState(false);
   const [showBrs, setShowBrs] = useState(false);
@@ -181,6 +181,7 @@ export const BankReconcilePage: React.FC = () => {
       {settling && review && <SettleModal review={review} direction={settling} onClose={() => setSettling('')} onDone={(r) => setReview(r)}
         onOpenLine={(l) => { setSettling(''); setPosting(l); }} />}
       {memory === 'remembered' && <RememberedModal company={company} onClose={() => setMemory('')} />}
+      {memory === 'import' && review && <TemplateImportModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {memory === 'batches' && review && <BatchesModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {historyOf && <HistoryModal company={company} bank={historyOf} onClose={() => setHistoryOf('')} onOpen={(id) => { setHistoryOf(''); open(id); }} />}
       {linking && review && <LinkModal review={review} line={linking} onClose={() => setLinking(null)}
@@ -260,6 +261,8 @@ export const BankReconcilePage: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               {!done && side('in').open > 0 && <button type="button" onClick={() => setSettling('in')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-open"><Send className="w-3.5 h-3.5" /> Settle deposits</button>}
               {!done && side('out').open > 0 && <button type="button" onClick={() => setSettling('out')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-out-open"><Send className="w-3.5 h-3.5" /> Settle payments</button>}
+              {!done && (side('in').open > 0 || side('out').open > 0) && <button type="button" onClick={() => downloadFile(`/banking/reconciliations/${review.id}/unmatched-template`, {}, 'TallyFlow_No_Match_lines.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')))} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="template-download"><Download className="w-3.5 h-3.5" /> No-match template</button>}
+              {!done && (side('in').open > 0 || side('out').open > 0) && <button type="button" onClick={() => setMemory('import')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="template-import-open"><Upload className="w-3.5 h-3.5" /> Import filled template</button>}
               {!done && <button type="button" onClick={() => setMemory('batches')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="batches-open"><Undo2 className="w-3.5 h-3.5" /> Posted batches</button>}
               <button type="button" onClick={() => setMemory('remembered')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="remembered-open"><BookMarked className="w-3.5 h-3.5" /> Remembered</button>
               {!done && <button type="button" onClick={() => setFinishing(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold"><Lock className="w-3.5 h-3.5" /> Finish month</button>}
@@ -525,6 +528,26 @@ const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: 
   const parts: (Sure & { left: number })[] = (plan.data?.part || []).map((r) => ({ line_id: r.line_id, date: r.date, amount: r.amount, narration: r.narration, ref: r.ref, how: r.how, party: r.customer, doc: r.invoice_ref, doc_balance: r.invoice_balance, writeoff: 0, roundoff: 0, left: r.left }));
   const needs: Unsure[] = (plan.data?.needs_you || []).map((u) => ({ line_id: u.line_id, date: u.date, amount: u.amount, narration: u.narration, ref: u.ref, party: (inn ? u.customer : u.vendor) || '', why: u.why }));
   const splits = plan.data?.split || [];
+  // A part payment / split can be planned against what an earlier unposted one leaves on the invoice (`after`): ticking it ticks the earlier
+  // line too, and unticking the earlier line unticks the ones that follow.
+  const deps: Record<number, number[]> = {};
+  for (const r of [...(plan.data?.part || []), ...splits]) deps[r.line_id as number] = (r.after as number[]) || [];
+  const flip = (id: number) => {
+    const turnOn = !(partOn.has(id) || splitOn.has(id));
+    const ids = new Set<number>([id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [k, v] of Object.entries(deps)) {
+        const kid = Number(k);
+        const hit = turnOn ? ids.has(kid) && v.some((x) => !ids.has(x)) : v.some((x) => ids.has(x)) && !ids.has(kid);
+        if (!hit) continue;
+        if (turnOn) v.forEach((x) => ids.add(x)); else ids.add(kid);
+        grew = true;
+      }
+    }
+    const upd = (o: Set<number>) => { const n = new Set(o); ids.forEach((i) => (turnOn ? n.add(i) : n.delete(i))); return n; };
+    setPartOn(upd); setSplitOn(upd);
+  };
   const toLedger = plan.data?.to_ledger || [];
   const ledgerChosen = toLedger.filter((r) => !ledgerOff.has(r.line_id));
   const chosen = [...ready.filter((r) => !off.has(r.line_id)), ...parts.filter((r) => partOn.has(r.line_id)), ...splits.filter((r) => splitOn.has(r.line_id)).map((r) => ({ line_id: r.line_id, amount: r.amount as number }))];
@@ -533,7 +556,9 @@ const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: 
     setBusy(key);
     try {
       const r = await api.post<Review & { settled?: Settled }>(path, body);
-      onDone(r.data); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] }); await plan.refetch();
+      const same = r.data.counts.bank_only === review.counts.bank_only;
+      onDone(r.data); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] });
+      if (same) await plan.refetch();      // the plan's query key holds the count: when it changed, the plan is fetched again by itself
       return r.data;
     } catch (e) { error('Not posted', apiError(e, 'Tally did not accept it.')); return null; } finally { setBusy(''); }
   };
@@ -550,7 +575,9 @@ const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: 
     setBusy('undo');
     try {
       const r = await api.post<Review>(`/banking/reconciliations/${review.id}/batches/${id}/undo`);
-      onDone(r.data); setResult(null); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] }); await plan.refetch();
+      const same = r.data.counts.bank_only === review.counts.bank_only;
+      onDone(r.data); setResult(null); qc.invalidateQueries({ queryKey: [inn ? 'unpaid-invoices' : 'unpaid-bills'] });
+      if (same) await plan.refetch();
     } catch (e) { error('Not undone', apiError(e, 'Tally did not delete it.')); } finally { setBusy(''); }
   };
   const onAccount = async (u: Unsure) => {
@@ -597,7 +624,7 @@ const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: 
               <table className="w-full text-xs" data-testid="settle-part"><tbody>{parts.map((r) => (
                 <tr key={r.line_id} className="border-t border-border align-top">
                   <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Part payment ${r.party} ${r.doc} ${r.date}`} checked={partOn.has(r.line_id)}
-                    onChange={() => setPartOn((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                    onChange={() => flip(r.line_id)} /></td>
                   <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
                   <td className="px-2 py-1.5"><b>{r.party}</b> · {r.doc} <span className="text-text-muted">({formatINR(r.doc_balance)}, {formatINR(r.left)} stays due)</span></td></tr>))}</tbody></table>
             </>)}
@@ -608,7 +635,7 @@ const SettleModal: React.FC<{ review: Review; direction: 'in' | 'out'; onClose: 
               <table className="w-full text-xs" data-testid="settle-split"><tbody>{splits.map((r) => (
                 <tr key={r.line_id} className="border-t border-border align-top">
                   <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Split ${r.customer} ${r.date}`} checked={splitOn.has(r.line_id)}
-                    onChange={() => setSplitOn((o) => { const n = new Set(o); if (n.has(r.line_id)) n.delete(r.line_id); else n.add(r.line_id); return n; })} /></td>
+                    onChange={() => flip(r.line_id)} /></td>
                   <td className="px-2 py-1.5 font-mono">{dmy(r.date)}</td><td className="px-2 py-1.5 text-right font-mono">{formatINR(r.amount)}</td>
                   <td className="px-2 py-1.5"><b>{r.customer}</b>
                     {(r.allocations as { invoice_ref: string; amount: number; full: boolean }[]).map((a) => <div key={a.invoice_ref}>{a.invoice_ref}: {formatINR(a.amount)} {a.full ? '' : <span className="text-warn">(part)</span>}</div>)}
@@ -675,6 +702,69 @@ const RememberedModal: React.FC<{ company: string; onClose: () => void }> = ({ c
             <li key={k} className="flex items-center justify-between gap-2 border-t border-border pt-1"><span>{k.startsWith('in|') ? 'Money from' : 'Money to'} <b>{v.name || k.slice(k.indexOf('|') + 1)}</b> goes to <b>{v.ledger}</b> <span className="text-text-muted">({v.n}x)</span></span>
               <button type="button" onClick={() => forget('ledger', k)} aria-label={`Forget ${k}`} className="px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised">Forget</button></li>))}</ul>
         </>)}
+    </Modal>
+  );
+};
+
+type TplRow = { row: number; direction: 'in' | 'out'; sheet: string; line_id: number | null; ok: boolean; skipped?: boolean; message: string; party: string; ref: string; amount: number | null; date: string };
+type TplCheck = { rows: TplRow[]; counts: { ok: number; problems: number; skipped: number; in: number; out: number } };
+type TplPosted = { done: { line_id: number; direction: 'in' | 'out'; party: string; doc: string; amount: number }[]; failed: { line_id: number; direction: string; party: string; doc: string; message: string }[] };
+
+/** The filled "no match" template: every row is checked first (nothing posted), then each ready row's invoice / bill and its Receipt / Payment are posted. */
+const TemplateImportModal: React.FC<{ review: Review; onClose: () => void; onDone: (r: Review) => void }> = ({ review, onClose, onDone }) => {
+  const { error, success } = useToast();
+  const qc = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [check, setCheck] = useState<TplCheck | null>(null);
+  const [result, setResult] = useState<TplPosted | null>(null);
+  const [busy, setBusy] = useState('');
+  const send = async (f: File, post: boolean) => {
+    const form = new FormData(); form.append('file', f); form.append('post', post ? 'true' : 'false');
+    return (await api.post(`/banking/reconciliations/${review.id}/unmatched-import`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 })).data;
+  };
+  const pickFile = async (f: File | undefined) => {
+    if (!f) return;
+    setFile(f); setCheck(null); setResult(null); setBusy('check');
+    try { setCheck(await send(f, false)); } catch (e) { error('The file was not read', apiError(e, 'Use the template downloaded from this screen.')); setFile(null); } finally { setBusy(''); }
+  };
+  const post = async () => {
+    if (!file || !check) return;
+    if (!window.confirm(`Post ${check.counts.ok} row(s)? For each one the invoice or bill is posted in Tally, then the Receipt or Payment of its bank line.`)) return;
+    setBusy('post');
+    try {
+      const r = await send(file, true) as Review & { imported: TplPosted };
+      onDone(r); setResult(r.imported); setCheck(null); setFile(null);
+      qc.invalidateQueries({ queryKey: ['unpaid-invoices'] }); qc.invalidateQueries({ queryKey: ['unpaid-bills'] });
+      if (r.imported.failed.length) error('Some rows were not fully posted', `${r.imported.failed.length} row(s): see the list.`);
+      else success('Posted', `${r.imported.done.length} row(s): invoice / bill and Receipt / Payment.`);
+    } catch (e) { error('Not posted', apiError(e, 'Tally did not accept it.')); } finally { setBusy(''); }
+  };
+  const shown = (check?.rows || []).filter((r) => !r.skipped);
+  return (
+    <Modal label="Import filled template" title="Import the filled no-match template" wide onClose={onClose}
+      footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>
+        {check && check.counts.ok > 0 && <button type="button" disabled={!!busy} onClick={post} data-testid="template-post" className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">{busy === 'post' ? 'Posting in Tally...' : `Post ${check.counts.ok} ready row${check.counts.ok === 1 ? '' : 's'}`}</button>}</>}>
+      <div className="text-text-muted">Download the template with <b>No-match template</b>, fill the customer / supplier (and bill number, ledger) of the lines you want, save it and choose it here. Nothing is posted until you click Post.</div>
+      <input type="file" accept=".xlsx" aria-label="Filled template" data-testid="template-file" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} className="mt-2 text-xs" />
+      {busy === 'check' && <div className="mt-2 text-text-muted">Checking every row against Tally...</div>}
+      {check && (
+        <div className="mt-3" data-testid="template-check">
+          <div className="font-semibold">{check.counts.ok} ready ({check.counts.in} invoice(s) + receipt(s), {check.counts.out} bill(s) + payment(s)){check.counts.problems ? `, ${check.counts.problems} to correct` : ''}{check.counts.skipped ? `, ${check.counts.skipped} not filled in (left for later)` : ''}</div>
+          <table className="w-full text-xs mt-1"><tbody>{shown.map((r) => (
+            <tr key={`${r.direction}${r.row}`} className="border-t border-border align-top">
+              <td className="px-2 py-1.5 whitespace-nowrap">{r.direction === 'in' ? 'Invoice' : 'Bill'} · row {r.row}</td>
+              <td className="px-2 py-1.5 font-mono">{r.date ? dmy(r.date) : ''}</td><td className="px-2 py-1.5 text-right font-mono">{r.amount != null ? formatINR(r.amount) : ''}</td>
+              <td className="px-2 py-1.5"><b>{r.party}</b>{r.ref ? ` · ${r.ref}` : ''}</td>
+              <td className={`px-2 py-1.5 ${r.ok ? 'text-success' : 'text-error'}`}>{r.message}</td></tr>))}</tbody></table>
+        </div>)}
+      {result && (
+        <div className="mt-3" data-testid="template-result">
+          <div className="font-semibold">{result.done.length} row(s) posted{result.failed.length ? `, ${result.failed.length} not fully posted` : ''}.</div>
+          <ul className="mt-1 space-y-1">
+            {result.done.map((d) => <li key={d.line_id} className="text-success">{formatINR(d.amount)} · {d.party} · {d.doc}: {d.direction === 'in' ? 'invoice and Receipt' : 'bill and Payment'} posted.</li>)}
+            {result.failed.map((d) => <li key={d.line_id} className="text-error">{d.party} · {d.doc}: {d.message}</li>)}
+          </ul>
+        </div>)}
     </Modal>
   );
 };

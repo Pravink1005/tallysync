@@ -89,17 +89,54 @@ def _days(a: str, b: str) -> int:
     return (date.fromisoformat(a) - date.fromisoformat(b)).days
 
 
+GENERIC_WORDS = {"traders", "private", "limited", "enterprises", "stores", "company", "industries", "agencies", "agency", "sons", "and"}
+WEAK_WORDS = {"kumar", "devi", "singh", "kaur", "raja", "begum", "mohammed", "mohamed", "muhammad", "mohd"}   # too common to name a person alone
+
+
+def _party_words(party: str) -> List[str]:
+    return [w.upper() for w in re.findall(r"[A-Za-z]{4,}", party or "") if w.lower() not in GENERIC_WORDS]
+
+
+def _word_tokens(narration: str) -> Set[str]:
+    return set(re.findall(r"[A-Za-z]{3,}", (narration or "").upper()))
+
+
+def _whole_word(w: str, toks: Set[str]) -> bool:
+    """The word is a whole word of the narration (or glued to a business word: SELVAMSTORES), never a piece of a longer name."""
+    gens = [g.upper() for g in GENERIC_WORDS]
+    return w in toks or any(t == w + g or t == g + w for t in toks for g in gens)
+
+
+def _enough(words: List[str], hits: List[str], min_len: int) -> bool:
+    """Every word of a one-word name; for a longer name two of its words, or one distinctive word (not Kumar / Devi...)."""
+    if not hits:
+        return False
+    if len(words) == 1:
+        return True
+    return len(hits) >= 2 or any(h.lower() not in WEAK_WORDS and len(h) >= min_len for h in hits)
+
+
 def _name_in(party: str, narration: str) -> bool:
-    words = [w for w in re.findall(r"[A-Za-z]{4,}", party or "") if w.lower() not in ("traders", "private", "limited", "enterprises", "stores")]
-    up = (narration or "").upper()
-    return bool(words) and any(w.upper() in up for w in words)
+    """The party's name is in the narration: whole words, not pieces of other words (PRIYA is not in PRIYADHARSHINI, KUMAR is not in
+    SIVAKUMAR). A name of several words needs two of them, or one long distinctive word (Kumar / Devi / Singh alone never count)."""
+    words = _party_words(party)
+    toks = _word_tokens(narration)
+    return _enough(words, [w for w in words if _whole_word(w, toks)], 7)
 
 
 def name_like(party: str, narration: str) -> bool:
-    """A word of the name is nearly a word of the narration (a spelling slip: JOYPHINE in Tally, 'Ms JOPHINE' in the bank line)."""
-    words = [w.upper() for w in re.findall(r"[A-Za-z]{4,}", party or "") if w.lower() not in ("traders", "private", "limited", "enterprises", "stores")]
-    toks = set(re.findall(r"[A-Za-z]{4,}", (narration or "").upper()))
-    return any(difflib.get_close_matches(w, toks, n=1, cutoff=0.82) for w in words)
+    """The name is nearly in the narration (a spelling slip: JOYPHINE in Tally, 'Ms JOPHINE' in the bank line). Only a suggestion.
+    A one-word name must be very close (0.9); a longer one needs two near words, or one long distinctive word."""
+    words = _party_words(party)
+    toks = _word_tokens(narration)
+    cut = 0.9 if len(words) == 1 else 0.82
+    hits = []
+    for w in words:
+        if _whole_word(w, toks):
+            hits.append(w)
+        elif any(t[0] == w[0] and abs(len(t) - len(w)) <= 1 and difflib.SequenceMatcher(None, w, t).ratio() >= cut for t in toks if len(t) >= 4):
+            hits.append(w)
+    return _enough(words, hits, 8)
 
 
 def match(lines: List[Dict[str, Any]], entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

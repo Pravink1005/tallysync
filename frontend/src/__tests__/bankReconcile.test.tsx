@@ -52,7 +52,7 @@ vi.mock('../services/api', () => {
       { line_id: 6, date: '2026-11-11', amount: 3000, narration: 'UPI/632834396780/ABDUL', ref: '632834396780', customer: 'Abdul Kadhar', invoice_ref: 'INV1124', invoice_balance: 2999.99, invoice_date: '2026-11-24', writeoff: 0, roundoff: 0.01, how: 'Same amount', named: true },
       { line_id: 12, date: '2026-11-17', amount: 1500, narration: 'UPI/77/SOMEBODY', ref: '77', customer: 'Rani Stores', invoice_ref: 'INV-R', invoice_balance: 1500, invoice_date: '2026-11-01', writeoff: 0, roundoff: 0, how: 'The only open invoice of exactly this amount', named: false }],
       part: [{ line_id: 11, date: '2026-11-16', amount: 6000, narration: 'UPI/9/BALA', ref: '', customer: 'Bala Dinisha B', invoice_ref: 'INV-OLD', invoice_balance: 18000, invoice_date: '2026-09-01', writeoff: 0, roundoff: 0, left: 12000, how: 'Part payment' }],
-      split: [{ line_id: 13, date: '2026-11-18', amount: 6000, narration: 'UPI/5/RANI', ref: '', customer: 'Rani Stores', named: true, how: 'One deposit for 2 invoices, the oldest first',
+      split: [{ line_id: 13, date: '2026-11-18', amount: 6000, narration: 'UPI/5/RANI', ref: '', customer: 'Rani Stores', named: true, after: [11], how: 'One deposit for 2 invoices, the oldest first',
         allocations: [{ invoice_ref: 'INV-1', invoice_date: '2026-09-01', balance: 2000, amount: 2000, full: true }, { invoice_ref: 'INV-2', invoice_date: '2026-09-15', balance: 5000, amount: 4000, full: false }] }],
       to_ledger: [{ line_id: 14, date: '2026-11-19', amount: 15000, narration: 'UPI/6/LANDLORD', ref: '', ledger: 'Rent', payer: 'LANDLORD', how: 'Remembered' }],
       needs_you: [{ line_id: 7, date: '2026-11-12', amount: 777, narration: 'UPI/1/NEW PERSON', ref: '', customer: 'Lavanya', why: 'Lavanya has no other open invoice.' }] }
@@ -243,9 +243,13 @@ describe('Bank reconciliation', () => {
     expect(split.textContent).toMatch(/INV-2: .?4,000\.00/);
     expect(split.textContent).toContain('(part)');
     expect(screen.getByTestId('settle-go').textContent).toContain('Post 2 deposits');
+    // this split is planned against what the part payment of 16 Nov leaves: ticking it ticks that one too; unticking that one unticks it
     fireEvent.click(screen.getByLabelText('Split Rani Stores 2026-11-18'));
-    expect(screen.getByTestId('settle-go').textContent).toContain('Post 3 deposits');
-    fireEvent.click(screen.getByLabelText('Split Rani Stores 2026-11-18'));
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 4 deposits');
+    expect((screen.getByLabelText('Part payment Bala Dinisha B INV-OLD 2026-11-16') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText('Part payment Bala Dinisha B INV-OLD 2026-11-16'));
+    expect(screen.getByTestId('settle-go').textContent).toContain('Post 2 deposits');
+    expect((screen.getByLabelText('Split Rani Stores 2026-11-18') as HTMLInputElement).checked).toBe(false);
     // the remembered ledger: its own button
     expect(screen.getByTestId('settle-ledgers').textContent).toContain('Rent');
     vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, settled: { done: [{ line_id: 14 }], failed: [], batch: 'b9' } } });
@@ -258,6 +262,36 @@ describe('Bank reconciliation', () => {
     fireEvent.click(screen.getByTestId('undo-batch'));
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/batches/b9/undo'));
     await waitFor(() => expect(screen.queryByTestId('settle-result')).toBeNull());
+  });
+
+  it('the filled no-match template is checked first, then each ready row posts its invoice / bill and Receipt / Payment', async () => {
+    const dep = (id: number, d: string, amt: number) => ({ id, date: d, narration: 'UPI', ref: '', pay_ref: '', pay_mode: 'UPI', out: 0, in: amt, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null });
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep(5, '2026-11-10', 6000)] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    expect(screen.getByTestId('template-download')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('template-import-open'));
+    const CHECK = { rows: [
+      { row: 2, direction: 'in', sheet: 'Invoices (money in)', line_id: 5, ok: true, message: 'Ready: the invoice and its Receipt are posted.', party: 'Rani Stores', ref: 'INV-77', amount: 1180, date: '2026-11-02' },
+      { row: 3, direction: 'in', sheet: 'Invoices (money in)', line_id: 6, ok: false, message: "'Newperson' is not a customer in Tally. To create a new customer, type Yes in the New column.", party: 'Newperson', ref: '', amount: 3000, date: '2026-11-03' },
+      { row: 4, direction: 'out', sheet: 'Bills (money out)', line_id: 7, ok: false, skipped: true, message: 'Not filled in: left for later.', party: '', ref: '', amount: 2000, date: '2026-11-05' }],
+      counts: { ok: 1, problems: 1, skipped: 1, in: 1, out: 0 } };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECK });
+    fireEvent.change(screen.getByTestId('template-file'), { target: { files: [new File(['x'], 'filled.xlsx')] } });
+    const check = await screen.findByTestId('template-check');
+    expect(check.textContent).toContain('1 ready');
+    expect(check.textContent).toContain('1 to correct');
+    expect(check.textContent).toContain('1 not filled in');
+    expect(check.textContent).toContain('type Yes in the New column');
+    expect(check.textContent).not.toContain('Not filled in: left for later');          // skipped rows are counted, not listed
+    expect((vi.mocked(api.post).mock.calls.at(-1)![1] as FormData).get('post')).toBe('false');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, imported: { done: [{ line_id: 5, direction: 'in', party: 'Rani Stores', doc: 'INV-77', amount: 1180 }], failed: [] } } });
+    fireEvent.click(screen.getByTestId('template-post'));
+    const res = await screen.findByTestId('template-result');
+    expect((vi.mocked(api.post).mock.calls.at(-1)![1] as FormData).get('post')).toBe('true');
+    expect(res.textContent).toContain('1 row(s) posted');
+    expect(res.textContent).toContain('Rani Stores · INV-77: invoice and Receipt posted');
   });
 
   it('Remembered lists what TallyFlow learned and forgets a line; Posted batches undoes a batch', async () => {

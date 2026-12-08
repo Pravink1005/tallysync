@@ -1464,13 +1464,15 @@ def get_books_from(company: str, host: str | None = None, port: int | None = Non
            f'<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE>'
            f'<COLLECTION NAME="TFBooksFrom" ISMODIFY="No"><TYPE>Company</TYPE><FETCH>Name, BooksFrom</FETCH></COLLECTION>'
            f'</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>').encode("utf-8")
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is not reachable.")        # not an answer: the caller must not cache it as 'unknown'
     raw = send_tally_xml(xml, host, port)
     root = ET.fromstring(raw.decode("utf-8", "ignore") if isinstance(raw, (bytes, bytearray)) else raw)
     for c in root.iter("COMPANY"):
-        if (c.get("NAME") or "").strip().lower() == company.strip().lower():
+        if ((c.get("NAME") or c.findtext("NAME") or "").strip().lower()) == company.strip().lower():
             d = (c.findtext("BOOKSFROM") or "").strip()
             return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else ""
-    return ""
+    raise LookupError(f"{company} was not in Tally's answer.")        # not found: do not remember '' for five minutes
 
 
 def create_bank_account(company: str, name: str, opening: float = 0.0, host: str | None = None, port: int | None = None) -> dict:

@@ -538,7 +538,7 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
         gst_lines = bill_gst.lines(gst, "inter" if gst_kind == "inter" else "intra")
     from src.tally_service import post_bank_entry
     res = tally_gateway.execute_tally_write(
-        post_bank_entry, recon.company, on, recon.bank_ledger, d, amt, ledger, gst_lines=gst_lines, reference=(x.ref or "").strip(),
+        post_bank_entry, recon.company, on, recon.bank_ledger, d, amt, ledger, gst_lines=gst_lines, reference=bm.reference_of(_line_dict(x)),
         narration=(narration or x.narration or "").strip()[:200], contra=kind == "contra", new_ledger_group=new_group,
         host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
     if not res.get("success") or not res.get("master_id"):
@@ -706,8 +706,24 @@ def _master_ids_of(db: Session, recon: BankRecon, line_id: int) -> List[str]:
 
 def _record_batch(db: Session, user: User, recon: BankRecon, kind: str, direction: str, items: List[Dict[str, Any]]) -> Optional[str]:
     """Remember what was posted (with the Tally MasterIDs found after matching) so the whole batch can be undone."""
-    items = [{**it, "master_ids": _master_ids_of(db, recon, it["line_id"])} for it in items]
-    items = [it for it in items if it["master_ids"]]
+    # The MasterIDs: the ones the posting returned, else the entries the bank line was matched with, else (matching missed it, e.g. a
+    # deposit split over four or more invoices) the vouchers found in Tally by their number, type and date. Never guessed.
+    looked: Optional[List[Dict[str, Any]]] = None
+    out_items: List[Dict[str, Any]] = []
+    for it in items:
+        mids = [str(m) for m in (it.get("master_ids") or [])] or _master_ids_of(db, recon, it["line_id"])
+        if not mids and (it.get("voucher_nos") or it.get("voucher_no")):
+            if looked is None:
+                try:
+                    looked = entries(recon, start_of(db, recon))
+                except Exception:  # noqa: BLE001 - Tally not reachable: the batch is simply not recorded
+                    looked = []
+            nos = {str(n).strip() for n in (it.get("voucher_nos") or [it.get("voucher_no")]) if str(n or "").strip()}
+            vt = str(it.get("vch_type") or "").lower()
+            mids = [str(e["master_id"]) for e in looked if str(e.get("number") or "").strip() in nos and e.get("date") == (it.get("date") or e.get("date"))
+                    and (not vt or str(e.get("type") or "").lower().startswith(vt[:4]))]
+        out_items.append({**it, "master_ids": list(dict.fromkeys(mids))})
+    items = [it for it in out_items if it["master_ids"]]
     if not items:
         return None
     key = f"bank_batch|{recon.id}"
@@ -784,13 +800,21 @@ def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = No
                   key=lambda i: i["date"])
     mem = remembered(db, recon.company)
     names = {_key(n): n for n in (tally_gateway.fetch_masters(recon.company).get("all_ledgers") or [])} if mem["ledgers"] else {}
-    taken: set = set()
+    taken: set = set()                       # invoices a `ready` line will settle in full
+    # What a part payment / split of an EARLIER line would leave on an invoice. It is used only to plan the NEXT instalment of the same
+    # customer, never to find a `ready` match (that earlier line is not ticked for you, so it may never be posted): each such line
+    # says which earlier line it depends on (`after`), and settle() refuses it unless that line is posted with it.
+    spec: Dict[Tuple[str, str], float] = {}
+    staken: set = set()                      # invoices a split would settle in full
+    touched: Dict[Tuple[str, str], int] = {}
     ready: List[Dict[str, Any]] = []
     part: List[Dict[str, Any]] = []
     split: List[Dict[str, Any]] = []
     to_ledger: List[Dict[str, Any]] = []
     needs: List[Dict[str, Any]] = []
     free = lambda: [i for i in invs if (i["customer"], i["ref"]) not in taken]  # noqa: E731
+    k_of = lambda i: (i["customer"], i["ref"])  # noqa: E731
+    bal = lambda i: spec.get(k_of(i), i["balance"])  # noqa: E731
     for x in sorted((x for x in rv["lines"] if _is_deposit(x)), key=lambda x: (x["date"], x["id"])):
         dep, nar = bm.paise(x["in"]), x["narration"] or ""
         base = {"line_id": x["id"], "date": x["date"], "amount": round(x["in"], 2), "narration": nar, "ref": x.get("pay_ref") or x.get("ref") or ""}
@@ -809,41 +833,51 @@ def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = No
         elif len(same) == 1:
             pick, how = same[0], "The only open invoice of exactly this amount"
         elif len(same) > 1:
-            needs.append({**base, "customer": "", "why": f"{len(same)} open invoices have exactly this amount ({', '.join(sorted({i['customer'] for i in same})[:4])}). Open the line and choose."})
+            who = sorted({i["customer"] for i in same if i in like})           # several invoices of this amount: say which customer the name points to
+            needs.append({**base, "customer": who[0] if len(who) == 1 else "",
+                          "why": f"{len(same)} open invoices have exactly this amount ({', '.join(sorted({i['customer'] for i in same})[:4])}). Open the line and choose."})
             continue
         else:
             near = [i for i in named if 0 < abs(bm.paise(i["balance"]) - dep) <= limit * 100]
+            chain = sorted((i for i in (named or like) if k_of(i) not in staken), key=lambda i: i["date"])
             if len(near) == 1:
                 pick, how = near[0], "The customer's name is in the narration and the amount differs by a few paise or rupees"
-            elif len({i["customer"] for i in (named or like)}) == 1:
+            elif len({i["customer"] for i in (named or like)}) == 1 and chain:
                 # one customer's name (or nearly: a spelling slip) is in the narration and the deposit is less than their oldest open
                 # invoice: an instalment
-                cands = sorted(named or like, key=lambda i: i["date"])
+                cands = chain
                 whose = ("remembered from before: " + payer_name + " pays for them") if (named and by_memory(cands[0]["customer"])) else \
                         f"the customer's name{'' if named else ' (spelt a little differently)'} is in the narration"
-                if bm.paise(cands[0]["balance"]) > dep:
+                if bm.paise(bal(cands[0])) >= dep:      # (equal: the last instalment, which an earlier unposted one left exactly)
                     tgt = cands[0]
-                    left = round(tgt["balance"] - x["in"], 2)
-                    part.append({**base, "customer": tgt["customer"], "invoice_ref": tgt["ref"], "invoice_balance": tgt["balance"], "invoice_date": tgt["date"],
+                    cur = bal(tgt)
+                    left = round(cur - x["in"], 2)
+                    part.append({**base, "customer": tgt["customer"], "invoice_ref": tgt["ref"], "invoice_balance": cur, "invoice_date": tgt["date"],
                                  "writeoff": 0.0, "roundoff": 0.0, "left": left, "named": bool(named),
-                                 "how": f"Part payment: {whose}; {_rs(left)} stays due on the oldest open invoice"})
-                    tgt["balance"] = left                      # the next instalment of this customer goes against what is left
+                                 "after": [touched[k_of(tgt)]] if k_of(tgt) in touched else [],
+                                 "how": (f"Part payment: {whose}; {_rs(left)} stays due on the oldest open invoice" if left > 0 else f"Last instalment: {whose}; it settles the invoice after the earlier part payment")})
+                    spec[k_of(tgt)] = left                     # only the next instalment of this customer is planned against what is left
+                    touched[k_of(tgt)] = x["id"]
                     continue
-                if dep <= sum(bm.paise(i["balance"]) for i in cands):
+                if dep <= sum(bm.paise(bal(i)) for i in cands):
                     # one deposit for several invoices: the oldest first, the last one maybe in part
-                    left_p, allocs = dep, []
+                    left_p, allocs, after = dep, [], set()
                     for i in cands:
                         if left_p <= 0:
                             break
-                        take = min(left_p, bm.paise(i["balance"]))
-                        allocs.append({"invoice_ref": i["ref"], "invoice_date": i["date"], "balance": i["balance"], "amount": round(take / 100, 2),
-                                       "full": take == bm.paise(i["balance"])})
+                        cur_p = bm.paise(bal(i))
+                        take = min(left_p, cur_p)
+                        allocs.append({"invoice_ref": i["ref"], "invoice_date": i["date"], "balance": round(cur_p / 100, 2), "amount": round(take / 100, 2),
+                                       "full": take == cur_p})
                         left_p -= take
-                        if take == bm.paise(i["balance"]):
-                            taken.add((i["customer"], i["ref"]))
+                        if k_of(i) in touched:
+                            after.add(touched[k_of(i)])
+                        if take == cur_p:
+                            staken.add(k_of(i))
                         else:
-                            i["balance"] = round((bm.paise(i["balance"]) - take) / 100, 2)
-                    split.append({**base, "customer": cands[0]["customer"], "allocations": allocs, "named": bool(named),
+                            spec[k_of(i)] = round((cur_p - take) / 100, 2)
+                        touched[k_of(i)] = x["id"]
+                    split.append({**base, "customer": cands[0]["customer"], "allocations": allocs, "named": bool(named), "after": sorted(after),
                                   "how": f"One deposit for {len(allocs)} invoices, the oldest first: {whose}"})
                     continue
         if pick:
@@ -880,20 +914,35 @@ def settle(db: Session, user: User, recon: BankRecon, line_ids: List[int]) -> Di
     done: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
     items: List[Dict[str, Any]] = []
-    for lid in line_ids:
-        p = plan.get(lid)
-        if p is None and lid in splits:
+    # oldest first: a part payment is planned against what the earlier instalment of the same customer leaves
+    order = {p["line_id"]: n for n, p in enumerate(sorted(sp["ready"] + sp["part"] + sp["split"], key=lambda p: (p["date"], p["line_id"])))}
+    chosen = set(line_ids)
+    bad: set = set()
+    for lid in sorted(dict.fromkeys(line_ids), key=lambda l: order.get(l, 10 ** 9)):
+        p = plan.get(lid) or splits.get(lid)
+        miss = [a for a in ((p or {}).get("after") or []) if a not in chosen or a in bad]
+        if p is not None and miss:
+            # planned against what an earlier part payment / split would leave on the invoice, and that line is not being posted with it
+            failed.append({"line_id": lid, "customer": p["customer"], "invoice": p.get("invoice_ref") or "",
+                           "message": "This deposit is planned against what an earlier part payment of the same customer leaves on the invoice, and that "
+                                      "earlier line is not posted. Tick it too (it comes first), or post it first and match again."})
+            bad.add(lid)
+            continue
+        if p is None:
+            failed.append({"line_id": lid, "message": "This deposit is no longer a sure match (it was posted, or the invoice changed). Match again and look at it."})
+            bad.add(lid)
+            continue
+        if lid in splits and lid not in plan:
             s = splits[lid]
             try:
                 r = receive_split(db, user, recon, lid, s["customer"], [{"invoice_ref": a["invoice_ref"], "amount": a["amount"]} for a in s["allocations"]])
                 done.append({"line_id": lid, "customer": s["customer"], "invoice": ", ".join(a["invoice_ref"] for a in s["allocations"]), "amount": s["amount"],
                              "voucher_no": ", ".join(r["voucher_nos"])})
-                items.append({"line_id": lid, "vch_type": r["vch_type"], "amount": s["amount"], "party": s["customer"], "date": s["date"], "voucher_no": r["voucher_nos"][0] if r["voucher_nos"] else ""})
+                items.append({"line_id": lid, "vch_type": r["vch_type"], "amount": s["amount"], "party": s["customer"], "date": s["date"],
+                              "voucher_no": r["voucher_nos"][0] if r["voucher_nos"] else "", "voucher_nos": r["voucher_nos"]})
             except HTTPException as exc:
                 failed.append({"line_id": lid, "customer": s["customer"], "invoice": "", "message": str(exc.detail)})
-            continue
-        if p is None:
-            failed.append({"line_id": lid, "message": "This deposit is no longer a sure match (it was posted, or the invoice changed). Match again and look at it."})
+                bad.add(lid)
             continue
         try:
             r = receive_line(db, user, recon, lid, p["customer"], p["invoice_ref"], "", p["writeoff"], p["roundoff"])
@@ -901,6 +950,7 @@ def settle(db: Session, user: User, recon: BankRecon, line_ids: List[int]) -> Di
             items.append({"line_id": lid, "vch_type": r.get("vch_type") or "Receipt", "amount": p["amount"], "party": p["customer"], "date": p["date"], "voucher_no": r.get("voucher_no") or ""})
         except HTTPException as exc:
             failed.append({"line_id": lid, "customer": p["customer"], "invoice": p["invoice_ref"], "message": str(exc.detail)})
+            bad.add(lid)
     batch = _record_batch(db, user, recon, "receipts", "in", items) if items else None
     return {"done": done, "failed": failed, "batch": batch}
 
@@ -967,7 +1017,7 @@ def settle_ledgers(db: Session, user: User, recon: BankRecon, line_ids: List[int
             r = post_line(db, user, recon, lid, "other", ledger=p["ledger"])
             done.append({"line_id": lid, "ledger": p["ledger"], "amount": p["amount"]})
             items.append({"line_id": lid, "vch_type": r.get("vch_type") or ("Receipt" if direction == "in" else "Payment"), "amount": p["amount"],
-                          "party": p["ledger"], "date": p["date"], "voucher_no": ""})
+                          "party": p["ledger"], "date": p["date"], "voucher_no": "", "master_ids": [r["master_id"]] if r.get("master_id") else []})
         except HTTPException as exc:
             failed.append({"line_id": lid, "ledger": p["ledger"], "message": str(exc.detail)})
     batch = _record_batch(db, user, recon, "ledger postings", direction, items) if items else None
@@ -1054,7 +1104,9 @@ def pay_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = None)
         elif len(same) == 1:
             pick, how = same[0], "The only open bill of exactly this amount"
         elif len(same) > 1:
-            needs.append({**base, "vendor": "", "why": f"{len(same)} open bills have exactly this amount ({', '.join(sorted({b['vendor'] for b in same})[:4])}). Open the line and choose."})
+            who = sorted({b["vendor"] for b in same if bm.name_like(b["vendor"], nar)})
+            needs.append({**base, "vendor": who[0] if len(who) == 1 else "",
+                          "why": f"{len(same)} open bills have exactly this amount ({', '.join(sorted({b['vendor'] for b in same})[:4])}). Open the line and choose."})
             continue
         if pick:
             bad = ref_problem(mode, ref)
@@ -1064,7 +1116,7 @@ def pay_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = None)
             taken.add((pick["vendor"], pick["ref"]))
             ready.append({**base, "vendor": pick["vendor"], "bill_ref": pick["ref"], "bill_balance": pick["balance"], "bill_date": pick["date"], "how": how, "named": pick in named})
             continue
-        guess = next((b["vendor"] for b in bills if bm._name_in(b["vendor"], nar)), "")
+        guess = next((b["vendor"] for b in bills if bm._name_in(b["vendor"], nar)), "") or next((b["vendor"] for b in bills if bm.name_like(b["vendor"], nar)), "")
         if guess:
             left = round(sum(b["balance"] for b in free() if b["vendor"] == guess), 2)
             needs.append({**base, "vendor": guess, "why": (f"{guess} has open bills of {_rs(left)} in all, none of {_rs(x['out'])}. A part payment or one payment for several bills: open the line and choose."

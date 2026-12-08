@@ -55,6 +55,8 @@ class NewBank(BaseModel):
 @router.post("/accounts", status_code=201)
 def add_account(body: NewBank, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Create the company's bank ledger in Tally (group Bank Accounts) with its opening balance, so a statement can be read against it."""
+    if current_user.role != "admin" and (current_user.permissions or "").strip() != "ALL":
+        raise HTTPException(403, "Only an administrator can create a bank account (a new ledger) in Tally.")
     verify_company_scope(body.company, current_user)
     return rc.add_account(db, current_user, body.company, body.name, body.opening)
 
@@ -208,7 +210,7 @@ class ReceiveLine(BaseModel):
 
 @router.post("/reconciliations/{recon_id}/lines/{line_id}/receive")
 def receive_line(recon_id: str, line_id: int, body: ReceiveLine, current_user: User = Depends(require_permission("receive_payment")),
-                 db: Session = Depends(get_db)) -> Dict[str, Any]:
+                 _bank: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
     """A customer's deposit not in Tally: post the Receipt against the invoice (with the bank line's UTR) and match it."""
     from backend.app.deps import verify_company_scope
     recon = rc.get(db, current_user, recon_id)
@@ -248,6 +250,35 @@ def settle(recon_id: str, body: Settle, current_user: User = Depends(PERM), db: 
     verify_company_scope(recon.company, current_user)
     out = rc.settle(db, current_user, recon, body.line_ids) if body.direction == "in" else rc.settle_out(db, current_user, recon, body.line_ids)
     return {**rc.review(db, recon), "settled": out}
+
+
+@router.get("/reconciliations/{recon_id}/unmatched-template")
+def unmatched_template(recon_id: str, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Response:
+    """An Excel file of the bank lines with no match (deposits and payments) to fill in with who they are for, then import."""
+    from backend.app.services import bank_import
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    body, counts = bank_import.template_bytes(db, recon)
+    safe = "".join(ch if ch.isalnum() else "_" for ch in recon.bank_ledger)[:40] or "bank"
+    return Response(content=body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="TallyFlow_No_Match_{safe}_{recon.period_from}_{recon.period_to}.xlsx"',
+                             "X-In-Rows": str(counts["in"]), "X-Out-Rows": str(counts["out"]),
+                             "Access-Control-Expose-Headers": "Content-Disposition, X-In-Rows, X-Out-Rows"})
+
+
+@router.post("/reconciliations/{recon_id}/unmatched-import")
+async def unmatched_import(recon_id: str, file: UploadFile = File(...), post: bool = Form(False), current_user: User = Depends(PERM),
+                           db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """The filled template. post=false: every row checked, nothing posted. post=true: each ready row's invoice / bill and then its Receipt /
+    Payment are posted, and the bank line is matched."""
+    from backend.app.services import bank_import
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    content = await _read(file)
+    if not post:
+        return {**bank_import.check(db, current_user, recon, content), "id": recon.id}
+    out = bank_import.post(db, current_user, recon, content)
+    return {**rc.review(db, recon), "imported": out}
 
 
 class SettleLedgers(BaseModel):

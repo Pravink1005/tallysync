@@ -71,6 +71,13 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.2.4
+* **No-match template (bank reconciliation).** **No-match template** downloads one Excel file of every bank line not in Tally: *Invoices (money in)* and *Bills (money out)*, with the bank's date, amount, UTR and narration already filled in (grey) and a guess of who it is. You add the customer / supplier (pick from the list, or type *Yes* for a new one), the ledger and the bill number. **Import filled template** checks every row first (nothing is posted), then each ready row posts the invoice (or bill) in Tally and the Receipt (or Payment) from the bank line against it, with the bank's date and UTR; the bank line is matched. Each import is a batch in **Posted batches** (Undo deletes the Receipts / Payments by MasterID; the invoices and bills stay).
+* **Names are matched as whole words.** PRIYA is no longer found inside PRIYADHARSHINI, and Kumar / Devi / Singh alone never name a person. A spelling slip is still suggested, more carefully.
+* **Part payments no longer lean on an unposted line.** A part payment planned against what an earlier, unticked instalment would leave on the invoice says so, ticking it ticks the earlier line too, and it is refused unless that line is posted with it.
+* Smaller fixes: the local Receipt register keeps the Round Off credit; ledger postings carry the UTR from the narration and are undone by the MasterID Tally returned; the books-start date is not cached when Tally is offline; Receive from a bank line needs the bank-reconcile permission too, and only an administrator creates a bank account.
+* **Guide and test report:** `TallyFlow_Bank_Reconciliation_Guide_and_Test_Report.pdf` (how bank reconciliation works, with screenshots, and every test).
+
 ### v2.2.3
 * **Bank reconciliation: settle in bulk.** **Settle deposits** posts the receipts of all deposits that match one open invoice (same amount, and the customer's name in the narration); **Settle payments** does the same for supplier bills. Each receipt / payment carries the bank's date, UTR / cheque number and way of payment. A match by amount alone is not ticked for you. A deposit a few paise off its invoice is closed with a small write-off or round-off. **Money in / Money out** buttons show one side of the statement.
 * **Part payments and one deposit for several invoices.** An instalment goes against the customer's oldest open invoice (what is left stays due); one deposit that covers several invoices is split oldest first, one Receipt per invoice with the same UTR. Both are ticked by you, never automatic.

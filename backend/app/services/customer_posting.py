@@ -375,7 +375,8 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
         _register(req.company, "receipt", date_iso, [(account, float(req.amount), None)]
                   + ([(tds_ledger, float(req.tds_amount), None)] if req.tds_amount else [])
                   + ([(wo_ledger, float(req.writeoff_amount), None)] if req.writeoff_amount else [])
-                  + [(customer, None, float(total))])
+                  + [(customer, None, float(total))]
+                  + ([(ro_ledger, None, float(req.roundoff_amount))] if req.roundoff_amount else []))   # the Round Off credit that balances the voucher
     try:
         log_activity(username=user.username, role=user.role, action="RECEIPT_EDITED" if replace else "RECEIPT_POSTED",
                      company=req.company, target_ref=link_ref, old_values=(replace or {}).get("old"), new_values=details, status="SUCCESS",
