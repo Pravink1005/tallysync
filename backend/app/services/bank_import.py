@@ -22,7 +22,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy.orm import Session
 
-from backend.app.models import BankRecon, User
+from backend.app.models import BankRecon, TdsSection, User
+from backend.app.services import import_templates as tpl
 from backend.app.services import bank_match as bm
 from backend.app.services import bank_recon as rc
 from backend.app.services import tally_gateway
@@ -30,7 +31,7 @@ from backend.app.services import tally_gateway
 IN_SHEET, OUT_SHEET = "Invoices (money in)", "Bills (money out)"
 MAX_ROWS = 500
 GST_TYPES = ["CGST + SGST", "IGST"]
-TDS_MODES = ["Not applicable", "Exempt"]        # 'Deduct' is not offered: the bank paid less than the bill, so it is posted with Add Bill
+TDS_MODES = ["Not applicable", "Exempt", "Deduct"]
 
 # (key, heading, width, kind: bank = filled from the bank line (grey), req = must fill, opt = may fill, note)
 IN_COLS: List[Tuple[str, str, int, str, str]] = [
@@ -64,10 +65,13 @@ OUT_COLS: List[Tuple[str, str, int, str, str]] = [
     ("group", "Goes to (Tally group)", 20, "opt", "Where the bill is posted. Empty = Indirect Expenses."),
     ("gst_amount", "GST in the bill (Rs.)", 14, "opt", "The GST included in the amount paid, if you want it shown separately."),
     ("gst_kind", "GST type", 14, "opt", "CGST + SGST or IGST. Needed with a GST amount."),
-    ("tds", "TDS", 15, "opt", "Not applicable or Exempt. Needed when TDS is on for the company."),
-    ("tds_section", "TDS section code", 22, "opt", "For Exempt: the section code from TallyFlow's TDS sections."),
+    ("tds", "TDS", 15, "opt", "Not applicable, Exempt or Deduct. Needed when TDS is on for the company. Deduct: the bank paid the bill less the TDS (fill the bill amount)."),
+    ("tds_section", "TDS section code", 22, "opt", "For Deduct and Exempt: the section code from TallyFlow's TDS sections."),
     ("tds_reason", "Why TDS does not apply", 30, "opt", "Needed when TDS is Not applicable and TDS is on for the company."),
+    ("bill_amount", "Bill amount before TDS (Rs.)", 16, "opt", "Only for TDS = Deduct: the full amount of the supplier's bill, GST included. The bank paid this less the TDS."),
+    ("tds_rate", "TDS rate % (rates in force only)", 14, "opt", "Only for a section marked 'rate in force' in TallyFlow's TDS sections."),
 ]
+NEW_OUT_HEADINGS = {"Bill amount before TDS (Rs.)", "TDS rate % (rates in force only)"}   # columns added later: an older template without them is still read
 GROUPS = ["Indirect Expenses", "Direct Expenses", "Purchase Accounts", "Fixed Assets", "Duties & Taxes", "Current Assets"]
 COLS = {"in": IN_COLS, "out": OUT_COLS}
 SHEET = {"in": IN_SHEET, "out": OUT_SHEET}
@@ -126,11 +130,11 @@ def template_bytes(db: Session, recon: BankRecon) -> Tuple[bytes, Dict[str, int]
         ("3. TallyFlow checks every row first and shows what is ready and what is wrong. Nothing is posted yet.", None),
         ("4. Click Post. For each ready row TallyFlow posts the invoice (or bill) in Tally and then the Receipt (or Payment) from the bank line "
          "against it, with the bank date and UTR. The bank line is matched.", None),
-        ("5. 'Undo' in 'Posted batches' deletes the Receipts / Payments again. The invoices / bills stay in Tally.", None), ("", None),
+        ("5. 'Undo' in 'Posted batches' deletes the Receipts / Payments and the invoices / bills this import posted (each only while nothing else is paid against it).", None), ("", None),
         ("Good to know", Font(bold=True, size=12)),
         ("- The deposit is the invoice total. If you give a GST rate, the amount before GST is worked out from the deposit.", None),
         ("- A few paise of difference are written off / rounded off, as in Settle deposits.", None),
-        ("- A bill with TDS deducted is not posted here (the bank paid less than the bill): use Add Bill.", None),
+        ("- A bill with TDS deducted: choose Deduct, the section, and the full bill amount. TallyFlow works out the TDS and checks that bill amount less TDS is what the bank paid.", None),
         ("- Names are picked from lists. A name not in Tally is created only when you type Yes in the 'New' column.", None),
     ]:
         how.append([line[0]])
@@ -253,12 +257,13 @@ def _read(content: bytes) -> Dict[str, List[Dict[str, Any]]]:
         ws = wb[SHEET[direction]]
         cols = COLS[direction]
         heads = [str(c.value or "").replace(" *", "").strip() for c in ws[1]]
-        want = [h for _k, h, *_ in cols]
-        if heads[:len(want)] != want:
+        want = [h for _k, h, *_ in cols if h not in NEW_OUT_HEADINGS]
+        if any(h not in heads for h in want):
             raise _err(422, f"The headings of the '{SHEET[direction]}' sheet were changed. Download the template again and copy your rows into it.")
+        pos = {h: i + 1 for i, h in enumerate(heads)}
         rows = []
         for r in range(2, min(ws.max_row, MAX_ROWS + 1) + 1):
-            vals = {k: ws.cell(row=r, column=i).value for i, (k, *_x) in enumerate(cols, start=1)}
+            vals = {k: (ws.cell(row=r, column=pos[h]).value if h in pos else None) for k, h, *_x in cols}
             # what the user typed: the columns TallyFlow pre-fills (a Sales ledger, a group) do not count
             filled = any(vals.get(k) not in (None, "") for k, *_x in cols if _x[2] in ("req", "opt") and k not in ("ledger", "group"))
             if vals.get("line") in (None, "") and not filled:
@@ -280,6 +285,22 @@ def _perm(user: User, perms: List[str]) -> Optional[str]:
 
 
 # ----------------------------------------------------------------------------- checking
+
+def tds_sections(db: Session) -> List[Any]:
+    return db.query(TdsSection).all()
+
+
+def tds_net(db: Session, company: str, vendor: str, date_iso: str, gross: float, gst: Optional[float], choice: Dict[str, Any]) -> Tuple[float, float]:
+    """(net payable, TDS) TallyFlow would work out for this bill, exactly as Add Bill does. Nothing is saved."""
+    from backend.app.routers.bills import _tds_decision
+    from backend.app.schemas import TdsChoice
+    from backend.app.services import tds_register
+    dec = _tds_decision(db, company, vendor, date_iso, gross, gst, TdsChoice(**{k: v for k, v in choice.items() if v is not None}))
+    if not dec:
+        return round(gross, 2), 0.0
+    sm = tds_register.summary(dec)
+    return float(sm["net_payable"]), float(sm["tds_amount"])
+
 
 def _closest(name: str, names: List[str]) -> str:
     m = difflib.get_close_matches(name, names, n=1, cutoff=0.7)
@@ -417,28 +438,57 @@ def check(db: Session, user: User, recon: BankRecon, content: bytes) -> Dict[str
                 if gst and gk_raw == "":
                     gst_kind = "intra"
                 mode = _key(r.get("tds"))
-                if mode in ("deduct", "deduction"):
-                    res["message"] = "TDS deducted: the bank paid less than the bill. Post this bill with Add Bill, then use Settle payments."
+                gross = round(float(amt), 2)
+                sec = None
+                if mode in ("deduct", "exempt") and tds_on:
+                    code = str(r.get("tds_section") or "").strip()
+                    sec = next((t for t in tds_sections(db) if tpl.section_code(t.schedule, t.serial).lower() == code.lower()), None) if code else None
+                if mode == "deduct":
+                    if not tds_on:
+                        res["message"] = "TDS is not switched on for this company, so a bill cannot be posted with TDS deducted. Leave the TDS column empty."
+                        continue
+                    if sec is None:
+                        res["message"] = "TDS Deduct needs the TDS section code (see the 'TDS sections' list in TallyFlow)."
+                        continue
+                    bill_amt, bad = _num(r.get("bill_amount"))
+                    if bad or bill_amt is None or bill_amt <= float(amt):
+                        res["message"] = "TDS Deduct needs the full bill amount (GST included) in 'Bill amount before TDS': it must be more than the amount the bank paid."
+                        continue
+                    rate, bad = _num(r.get("tds_rate"))
+                    choice = {"mode": "DEDUCT", "section_id": sec.id, "gst_kind": gst_kind if gst else None}
+                    if sec.rate_type == "IN_FORCE" and rate is not None:
+                        choice["typed_rate"] = rate
+                    try:
+                        net, tds_amt = tds_net(db, recon.company, res["party"], doc_date, float(bill_amt), gst or None, choice)
+                    except HTTPException as exc:
+                        res["message"] = "TDS: " + (exc.detail if isinstance(exc.detail, str) else str((exc.detail or {}).get("message") or exc.detail))
+                        continue
+                    if bm.paise(net) != bm.paise(amt):
+                        res["message"] = (f"Bill {rc._rs(bill_amt)} less TDS {rc._rs(tds_amt)} is {rc._rs(net)}, but the bank paid {rc._rs(amt)}. "
+                                          "Check the bill amount, the section and the rate.")
+                        continue
+                    gross, res["tds_amount"] = round(float(bill_amt), 2), round(tds_amt, 2)
+                    res["message_extra"] = f" TDS {rc._rs(tds_amt)} is deducted."
+                elif tds_on and mode not in ("not applicable", "exempt"):
+                    res["message"] = "TDS is on for this company: choose Not applicable (with the reason), Exempt (with the section) or Deduct (with the section and the bill amount)."
                     continue
-                if tds_on and mode not in ("not applicable", "exempt"):
-                    res["message"] = "TDS is on for this company: choose Not applicable (with the reason) or Exempt (with the section) in the TDS columns."
-                    continue
-                if tds_on and mode == "not applicable" and not str(r.get("tds_reason") or "").strip():
+                elif tds_on and mode == "not applicable" and not str(r.get("tds_reason") or "").strip():
                     res["message"] = "Say why TDS does not apply (the 'Why TDS does not apply' column)."
                     continue
-                if tds_on and mode == "exempt" and not str(r.get("tds_section") or "").strip():
+                elif tds_on and mode == "exempt" and sec is None:
                     res["message"] = "Exempt needs the TDS section code."
                     continue
                 bad2 = rc.ref_problem(x.get("pay_mode") or "", x.get("pay_ref") or "")
                 if bad2:
                     res["message"] = bad2
                     continue
-                res.update(total=round(float(amt), 2), item=str(r.get("item") or "").strip() or "Goods/Services",
+                res.update(total=gross, item=str(r.get("item") or "").strip() or "Goods/Services",
                            group=str(r.get("group") or "").strip() or "Indirect Expenses", gst_amount=gst or 0.0, gst_kind=gst_kind,
-                           tds=mode, tds_section=str(r.get("tds_section") or "").strip(), tds_reason=str(r.get("tds_reason") or "").strip())
+                           tds=(mode if tds_on else ""), tds_section=str(r.get("tds_section") or "").strip(), tds_reason=str(r.get("tds_reason") or "").strip(),
+                           tds_rate=_num(r.get("tds_rate"))[0])
             res["ok"] = True
-            res["message"] = ("Ready: a new " + word + " is created, then the " if res["new_party"] else "Ready: the ") + \
-                             ("invoice and its Receipt are posted." if direction == "in" else "bill and its Payment are posted.")
+            res["message"] = (("Ready: a new " + word + " is created, then the " if res["new_party"] else "Ready: the ") +
+                              ("invoice and its Receipt are posted." if direction == "in" else "bill and its Payment are posted.") + res.pop("message_extra", ""))
     ok = [x for x in rows if x["ok"]]
     return {"rows": rows, "counts": {"ok": len(ok), "problems": sum(1 for x in rows if not x["ok"] and not x.get("skipped")),
                                      "skipped": sum(1 for x in rows if x.get("skipped")), "in": sum(1 for x in ok if x["direction"] == "in"),
@@ -473,21 +523,25 @@ def post(db: Session, user: User, recon: BankRecon, content: bytes) -> Dict[str,
                 rec = rc.receive_line(db, user, recon, lid, out.get("customer") or r["party"], posted_doc, "", r["writeoff"], r["roundoff"])
                 done.append({"line_id": lid, "direction": "in", "party": r["party"], "doc": posted_doc, "amount": r["amount"], "voucher_no": rec.get("voucher_no")})
                 items["in"].append({"line_id": lid, "vch_type": rec.get("vch_type") or "Receipt", "amount": r["amount"], "party": r["party"], "date": r["date"],
-                                    "voucher_no": rec.get("voucher_no") or "", "document": f"Invoice {posted_doc}"})
+                                    "voucher_no": rec.get("voucher_no") or "", "document": f"Invoice {posted_doc}",
+                                    "doc": {"kind": "invoice", "party": out.get("customer") or r["party"], "ref": posted_doc}})
             else:
-                body: Dict[str, Any] = {"company": recon.company, "vendor": r["party"], "ref": r["ref"], "date": r["doc_date"], "amount": r["amount"],
+                body: Dict[str, Any] = {"company": recon.company, "vendor": r["party"], "ref": r["ref"], "date": r["doc_date"], "amount": r["total"],
                                         "item": r["item"], "group": r["group"]}
                 if r["gst_amount"]:
                     body.update(gst_amount=r["gst_amount"], gst_kind=r["gst_kind"])
                 if r["new_party"]:
                     body["vendor_group"] = "Sundry Creditors"
-                if r["tds"] in ("not applicable", "exempt"):
-                    t: Dict[str, Any] = {"mode": "NOT_APPLICABLE" if r["tds"] == "not applicable" else "EXEMPT", "reference": r["tds_reason"]}
-                    if r["tds"] == "exempt":
-                        from backend.app.models import TdsSection
-                        from backend.app.services import import_templates as tpl
-                        sec = next((s for s in db.query(TdsSection).all() if tpl.section_code(s.schedule, s.serial).lower() == r["tds_section"].lower()), None)
+                if r["tds"] in ("not applicable", "exempt", "deduct"):
+                    mode = {"not applicable": "NOT_APPLICABLE", "exempt": "EXEMPT", "deduct": "DEDUCT"}[r["tds"]]
+                    t: Dict[str, Any] = {"mode": mode, "reference": r["tds_reason"]}
+                    if mode in ("EXEMPT", "DEDUCT"):
+                        sec = next((x for x in tds_sections(db) if tpl.section_code(x.schedule, x.serial).lower() == r["tds_section"].lower()), None)
                         t["section_id"] = sec.id if sec else None
+                        if mode == "DEDUCT" and r.get("tds_rate") is not None and sec is not None and sec.rate_type == "IN_FORCE":
+                            t["typed_rate"] = r["tds_rate"]
+                        if r["gst_amount"]:
+                            t["gst_kind"] = r["gst_kind"]
                     body["tds"] = t
                 out = post_bill(db, user, BillCreateRequest.model_validate(body))
                 if out.get("queued"):
@@ -496,7 +550,8 @@ def post(db: Session, user: User, recon: BankRecon, content: bytes) -> Dict[str,
                 rec = rc.pay_line(db, user, recon, lid, r["party"], posted_doc, "")
                 done.append({"line_id": lid, "direction": "out", "party": r["party"], "doc": posted_doc, "amount": r["amount"], "voucher_no": rec.get("voucher_no")})
                 items["out"].append({"line_id": lid, "vch_type": rec.get("vch_type") or "Payment", "amount": r["amount"], "party": r["party"], "date": r["date"],
-                                     "voucher_no": rec.get("voucher_no") or "", "document": f"Bill {posted_doc}"})
+                                     "voucher_no": rec.get("voucher_no") or "", "document": f"Bill {posted_doc}",
+                                     "doc": {"kind": "bill", "party": r["party"], "ref": posted_doc, "tag": out.get("tally_id")}})
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message") or str(exc.detail)
             failed.append({"line_id": lid, "direction": direction, "party": r["party"], "doc": posted_doc or r["ref"], "message":

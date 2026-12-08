@@ -266,6 +266,27 @@ def _changed(before, after) -> bool:
     return changed_pixels > (before.size[0] * before.size[1]) * 0.002
 
 
+def _wait_screen(hwnd, ref, timeout: float):
+    """The Tally screen once it has changed from `ref` and stopped changing (two equal pictures in a row). When it never changes the
+    last picture is returned (the caller sees 'not changed'). When pictures cannot be taken, the old fixed wait is used."""
+    end = time.time() + timeout
+    prev = None
+    while True:
+        time.sleep(0.4)
+        img = _capture(hwnd)
+        if img is None or ref is None:
+            time.sleep(1.2)
+            return img
+        if _changed(ref, img):
+            if prev is not None and not _changed(prev, img):
+                return img
+            prev = img
+        else:
+            prev = None
+        if time.time() > end:
+            return img
+
+
 def _save_failure_picture(hwnd, company_name: str) -> str:
     """Save what the Tally window shows now; returns a short hint for the message."""
     img = _capture(hwnd)
@@ -344,20 +365,29 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
     use_state = bool(state) and state.lower() != "not applicable"
     _show_without_focus(hwnd)
 
-    # Company > Create, checking that Tally reacts before typing anything
-    before = _capture(hwnd)
-    post_combo(hwnd, "alt", "K")
-    menu = _capture(hwnd)
-    if not _changed(before, menu):
+    # Company > Create, checking that Tally reacts before typing anything. Tally can be slow to draw the Company menu and the Company
+    # Creation screen (a busy PC, a big company list): each step waits until the screen has changed AND stopped changing, and the whole
+    # thing is tried twice, so a key is never sent into a screen that has not appeared yet.
+    form = menu = before = None
+    for attempt in (1, 2):
+        before = _capture(hwnd)
+        post_combo(hwnd, "alt", "K", pause=0.3)
+        menu = _wait_screen(hwnd, before, 6.0)
+        if not _changed(before, menu):
+            post_key(hwnd, VK_ESCAPE, pause=0.6)
+            continue
+        post_text(hwnd, "C", pause=0.3)
+        form = _wait_screen(hwnd, menu, 8.0)
+        if _changed(menu, form):
+            break
+        post_key(hwnd, VK_ESCAPE, pause=0.6)   # close the menu again, then try once more
+        post_key(hwnd, VK_ESCAPE, pause=0.6)
+    else:
         hint = _save_failure_picture(hwnd, company_name)
-        return False, ("Tally Prime did not react to TallyFlow (its Company menu did not open). Nothing was typed. "
-                       "If Tally runs as administrator, open it normally; otherwise close any message shown in "
-                       "Tally and try again." + hint)
-    post_text(hwnd, "C", pause=1.5)
-    form = _capture(hwnd)
-    if not _changed(menu, form):
-        post_key(hwnd, VK_ESCAPE, pause=0.5)  # close the menu again
-        hint = _save_failure_picture(hwnd, company_name)
+        if form is None:
+            return False, ("Tally Prime did not react to TallyFlow (its Company menu did not open). Nothing was typed. "
+                           "If Tally runs as administrator, open it normally; otherwise close any message shown in "
+                           "Tally and try again." + hint)
         return False, ("Tally Prime did not open the Company Creation screen. Nothing was typed." + hint)
 
     # Name, then Mailing Name (Tally fills it with the name)

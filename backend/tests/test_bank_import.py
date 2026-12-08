@@ -29,7 +29,7 @@ def tally(monkeypatch, bank):
         "bank_ledgers": ["Canara Bank"], "bank_balances": {"Canara Bank": 30600.0}, "cash": ["Cash"],
         "customers": ["Rani Stores", "Bala Dinisha B"], "vendors": ["Kumar And Co", "Ganesh Traders"], "income_ledgers": ["Sales", "Service Income"],
         "all_ledgers": ["Canara Bank", "Cash", "Rani Stores", "Sales", "Kumar And Co"]})
-    posted = {"invoices": [], "bills": [], "payments": [], "receipts": fake_receipts(monkeypatch, bank)}
+    posted = {"invoices": [], "bills": [], "bill_tds": [], "payments": [], "receipts": fake_receipts(monkeypatch, bank)}
 
     def inv(db, user, req):
         no = req.invoice_no or f"INV/2026-27/{len(posted['invoices']) + 1:03d}"
@@ -38,6 +38,7 @@ def tally(monkeypatch, bank):
 
     def bill(db, user, req):
         posted["bills"].append((req.vendor, req.ref, req.date, req.amount, req.item, req.group, req.gst_amount))
+        posted["bill_tds"].append(req.tds.model_dump() if req.tds else None)
         return {"success": True, "ref": req.ref}
 
     def pay(req, user, db):
@@ -195,3 +196,147 @@ def test_not_an_excel_file_and_a_template_with_changed_headings_are_refused(clie
     wb.save(buf)
     bad = _send(client, superadmin_headers, rv["id"], buf.getvalue())
     assert bad.status_code == 422 and "headings" in bad.json()["detail"]
+
+
+# ----------------------------------------------------------------------------- undo deletes the invoices and bills too
+
+def _posted_batches(client, headers, tally, monkeypatch):
+    rv = _recon(client, headers)
+
+    def edit(wi, wo):
+        _set(wi, 2, party="Rani Stores", ledger="Sales", gst_rate=18, ref="INV-77")
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+    out = _send(client, headers, rv["id"], _filled(client, headers, rv["id"], edit), post=True).json()["imported"]
+    assert out["failed"] == [] and set(out["batches"]) == {"in", "out"}
+    return rv, out["batches"]
+
+
+def test_undo_deletes_the_invoice_and_the_bill_after_their_receipt_and_payment(client, superadmin_headers, tally, bank, monkeypatch):
+    from backend.app.services import excel_import
+    rv, batches = _posted_batches(client, superadmin_headers, tally, monkeypatch)
+    order = []
+
+    def delete_voucher(company, raw, t):
+        order.append(("voucher", t, raw["master_id"]))
+        bank["entries"] = [e for e in bank["entries"] if e["master_id"] != raw["master_id"]]
+    monkeypatch.setattr(customer_changes, "delete_voucher", delete_voucher)
+    monkeypatch.setattr(customer_changes, "delete_invoice", lambda db, user, co, cust, ref, reason: order.append(("invoice", cust, ref)))
+    monkeypatch.setattr(excel_import, "_undo_bill", lambda db, user, co, vendor, ref, tag, reason: order.append(("bill", vendor, ref)))
+    r = client.post(url(rv["id"], f"/batches/{batches['in']}/undo"), headers=superadmin_headers)
+    assert r.status_code == 200, r.text
+    assert [o[0] for o in order] == ["voucher", "invoice"] and order[1] == ("invoice", "Rani Stores", "INV-77")      # the Receipt first, then the invoice
+    assert r.json()["undone"]["failed"] == []
+    r = client.post(url(rv["id"], f"/batches/{batches['out']}/undo"), headers=superadmin_headers)
+    assert r.status_code == 200 and order[-1] == ("bill", "Kumar And Co", "K-77")
+    assert all(b["undone"] for b in client.get(url(rv["id"], "/batches"), headers=superadmin_headers).json()["batches"])
+    assert [x["status"] for x in lines_by_date(r.json()).values()][:4] == ["bank_only"] * 4
+
+
+def test_an_invoice_that_cannot_be_deleted_stays_and_the_undo_can_be_finished_later(client, superadmin_headers, tally, bank, monkeypatch):
+    from fastapi import HTTPException
+    rv, batches = _posted_batches(client, superadmin_headers, tally, monkeypatch)
+    calls = {"n": 0, "deleted": []}
+    monkeypatch.setattr(customer_changes, "delete_voucher", lambda company, raw, t: bank.update(entries=[e for e in bank["entries"] if e["master_id"] != raw["master_id"]]))
+
+    def delete_invoice(db, user, co, cust, ref, reason):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise HTTPException(409, "1 receipt is against invoice INV-77.")
+        calls["deleted"].append(ref)
+    monkeypatch.setattr(customer_changes, "delete_invoice", delete_invoice)
+    first = client.post(url(rv["id"], f"/batches/{batches['in']}/undo"), headers=superadmin_headers).json()["undone"]
+    assert "stays in Tally" in first["failed"][0]["message"] and calls["deleted"] == []
+    b = next(x for x in client.get(url(rv["id"], "/batches"), headers=superadmin_headers).json()["batches"] if x["id"] == batches["in"])
+    assert b["undone"] is False and b["items"][0]["doc"]["ref"] == "INV-77"                       # the batch remembers what is left
+    second = client.post(url(rv["id"], f"/batches/{batches['in']}/undo"), headers=superadmin_headers).json()["undone"]
+    assert second["failed"] == [] and calls["deleted"] == ["INV-77"]
+
+
+# ----------------------------------------------------------------------------- a bill with TDS deducted
+
+SEC = SimpleNamespace(id=7, schedule="393(1)", serial="Sl. 2(ii)(a)", rate_type="FIXED")
+
+
+@pytest.fixture
+def tds(monkeypatch):
+    from backend.app.services import tds_master
+    monkeypatch.setattr(tds_master, "is_enabled", lambda db, company: True)
+    monkeypatch.setattr(bi, "tds_sections", lambda db: [SEC])
+    seen = []
+
+    def net(db, company, vendor, date_iso, gross, gst, choice):
+        seen.append((vendor, gross, gst, choice))
+        return round(gross - round(gross * 0.02, 2), 2), round(gross * 0.02, 2)           # 2 % of the bill
+    monkeypatch.setattr(bi, "tds_net", net)
+    return seen
+
+
+def _tds_row(wo, **kv):
+    heads = {str(c.value).replace(" *", ""): c.column for c in wo[1]}
+    names = {"tds": "TDS", "section": "TDS section code", "bill_amount": "Bill amount before TDS (Rs.)", "rate": "TDS rate % (rates in force only)"}
+    for k, v in kv.items():
+        wo.cell(row=2, column=heads[names[k]], value=v)
+
+
+def test_a_bill_with_tds_deducted_is_checked_against_what_the_bank_paid(client, superadmin_headers, tally, tds):
+    rv = _recon(client, superadmin_headers)                                                   # the bank paid 11,800.00
+
+    def good(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", section="393(1) Sl. 2(ii)(a)", bill_amount=12040.82)         # 12,040.82 - 2% (240.82) = 11,800.00
+    r = _send(client, superadmin_headers, rv["id"], _filled(client, superadmin_headers, rv["id"], good)).json()
+    row = next(x for x in r["rows"] if x["direction"] == "out")
+    assert row["ok"] and "TDS" in row["message"] and row["tds_amount"] == 240.82 and row["total"] == 12040.82
+
+    def wrong(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", section="393(1) Sl. 2(ii)(a)", bill_amount=13000)
+    row = next(x for x in _send(client, superadmin_headers, rv["id"], _filled(client, superadmin_headers, rv["id"], wrong)).json()["rows"] if x["direction"] == "out")
+    assert not row["ok"] and "less TDS" in row["message"] and "but the bank paid" in row["message"]
+
+    def no_amount(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", section="393(1) Sl. 2(ii)(a)")
+    row = next(x for x in _send(client, superadmin_headers, rv["id"], _filled(client, superadmin_headers, rv["id"], no_amount)).json()["rows"] if x["direction"] == "out")
+    assert not row["ok"] and "full bill amount" in row["message"]
+
+    def no_section(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", bill_amount=12040.82)
+    row = next(x for x in _send(client, superadmin_headers, rv["id"], _filled(client, superadmin_headers, rv["id"], no_section)).json()["rows"] if x["direction"] == "out")
+    assert not row["ok"] and "section code" in row["message"]
+
+
+def test_the_bill_is_posted_with_the_tds_and_the_payment_is_what_the_bank_paid(client, superadmin_headers, tally, tds):
+    rv = _recon(client, superadmin_headers)
+
+    def edit(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", section="393(1) Sl. 2(ii)(a)", bill_amount=12040.82)
+    out = _send(client, superadmin_headers, rv["id"], _filled(client, superadmin_headers, rv["id"], edit), post=True).json()["imported"]
+    assert out["failed"] == [] and out["done"][0]["doc"] == "K-77"
+    assert tally["bills"][0][3] == 12040.82                                                       # the bill is the full amount
+    assert tally["bill_tds"][0]["mode"] == "DEDUCT" and tally["bill_tds"][0]["section_id"] == 7
+    assert tally["payments"] == [("Kumar And Co", "K-77", 11800.0, "UPI", "2026-11-04", "300498026003")]      # the payment is what the bank paid
+
+
+def test_deduct_is_refused_when_tds_is_not_switched_on_and_an_older_template_is_still_read(client, superadmin_headers, tally, monkeypatch):
+    from backend.app.services import tds_master
+    monkeypatch.setattr(tds_master, "is_enabled", lambda db, company: False)
+    rv = _recon(client, superadmin_headers)
+
+    def edit(wi, wo):
+        _set(wo, 2, party="Kumar And Co", ref="K-77")
+        _tds_row(wo, tds="Deduct", section="x", bill_amount=12040.82)
+    content = _filled(client, superadmin_headers, rv["id"], edit)
+    row = next(x for x in _send(client, superadmin_headers, rv["id"], content).json()["rows"] if x["direction"] == "out")
+    assert not row["ok"] and "not switched on" in row["message"]
+    # a template downloaded before the two TDS columns existed has no such columns: it is still read
+    wb = load_workbook(io.BytesIO(content))
+    ws = wb[bi.OUT_SHEET]
+    for col in sorted((c.column for c in ws[1] if str(c.value).startswith(("Bill amount before TDS", "TDS rate %"))), reverse=True):
+        ws.delete_cols(col)
+    buf = io.BytesIO()
+    wb.save(buf)
+    ok = _send(client, superadmin_headers, rv["id"], buf.getvalue())
+    assert ok.status_code == 200 and any(x["direction"] == "out" for x in ok.json()["rows"])

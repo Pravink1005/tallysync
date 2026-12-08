@@ -766,6 +766,18 @@ def undo_batch(db: Session, user: User, recon: BankRecon, batch_id: str) -> Dict
                     pass
             except HTTPException as exc:
                 failed.append({"line_id": it["line_id"], "party": it.get("party") or "", "message": str(exc.detail)})
+        # the invoice / bill that was posted only for this line (a no-match template import): deleted once its Receipt / Payment is gone
+        doc = it.get("doc")
+        if doc and not doc.get("deleted") and all(m in gone for m in it["master_ids"]) and not any(f["line_id"] == it["line_id"] for f in failed):
+            try:
+                tally_gateway.forget_company_reads(recon.company)
+                _delete_document(db, user, recon, doc)
+                doc["deleted"] = True
+                done.append({"line_id": it["line_id"], "party": doc.get("party") or "", "amount": None, "voucher_no": doc.get("ref") or "",
+                             "document": f"{doc['kind']} {doc.get('ref') or ''}".strip()})
+            except HTTPException as exc:
+                failed.append({"line_id": it["line_id"], "party": doc.get("party") or "",
+                               "message": f"The {doc['kind']} {doc.get('ref') or ''} stays in Tally: {exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get('message') or exc.detail}"})
     for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all():
         if set(json.loads(mt.master_ids)) & set(gone):
             db.delete(mt)
@@ -777,11 +789,22 @@ def undo_batch(db: Session, user: User, recon: BankRecon, batch_id: str) -> Dict
     else:
         for it in b["items"]:
             it["master_ids"] = [m for m in it["master_ids"] if m not in gone]
-        b["items"] = [it for it in b["items"] if it["master_ids"]]
+        b["items"] = [it for it in b["items"] if it["master_ids"] or (it.get("doc") and not it["doc"].get("deleted"))]
     _kv_set(db, user, key, bl)
     _audit(user, "BANK_BATCH_UNDONE", recon, f"{len(done)} voucher(s) of the {b['kind']} batch {b['id']} deleted from Tally (by MasterID)"
            + (f"; {len(failed)} could not be deleted" if failed else ""))
     return {"done": done, "failed": failed}
+
+
+def _delete_document(db: Session, user: User, recon: BankRecon, doc: Dict[str, Any]) -> None:
+    """Delete the invoice / bill a template import posted (each by its MasterID, only while nothing else is paid against it)."""
+    reason = "Undo of a bank reconciliation batch"
+    if doc["kind"] == "invoice":
+        from backend.app.services import customer_changes
+        customer_changes.delete_invoice(db, user, recon.company, doc["party"], doc["ref"], reason)
+    else:
+        from backend.app.services import excel_import
+        excel_import._undo_bill(db, user, recon.company, doc["party"], doc["ref"], doc.get("tag"), reason)
 
 
 def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
