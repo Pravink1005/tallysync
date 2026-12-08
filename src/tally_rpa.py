@@ -369,6 +369,7 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
     # Creation screen (a busy PC, a big company list): each step waits until the screen has changed AND stopped changing, and the whole
     # thing is tried twice, so a key is never sent into a screen that has not appeared yet.
     form = menu = before = None
+    menu_opened = False
     for attempt in (1, 2):
         before = _capture(hwnd)
         post_combo(hwnd, "alt", "K", pause=0.3)
@@ -376,6 +377,7 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
         if not _changed(before, menu):
             post_key(hwnd, VK_ESCAPE, pause=0.6)
             continue
+        menu_opened = True
         post_text(hwnd, "C", pause=0.3)
         form = _wait_screen(hwnd, menu, 8.0)
         if _changed(menu, form):
@@ -384,7 +386,7 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
         post_key(hwnd, VK_ESCAPE, pause=0.6)
     else:
         hint = _save_failure_picture(hwnd, company_name)
-        if form is None:
+        if not menu_opened:
             return False, ("Tally Prime did not react to TallyFlow (its Company menu did not open). Nothing was typed. "
                            "If Tally runs as administrator, open it normally; otherwise close any message shown in "
                            "Tally and try again." + hint)

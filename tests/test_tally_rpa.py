@@ -1,5 +1,6 @@
 """Create Company in Tally Prime (window input mocked: nothing is sent to a real Tally)."""
 
+import itertools
 from unittest.mock import patch
 
 import pytest
@@ -106,13 +107,15 @@ def test_create_company_stops_if_tally_does_not_react(local_tally, monkeypatch):
     with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
         success, msg = create_company_via_rpa("Test Co")
     assert success is False and "did not react" in msg and "picture saved" in msg
-    assert [s[2:] for s in local_tally] == [("alt", "K")]  # nothing typed after that
+    # tried twice (Alt+K, then Esc to close whatever opened), and nothing was typed
+    assert [s[2:] for s in local_tally] == [("alt", "K"), (rpa.VK_ESCAPE,)] * 2
 
 
 def test_create_company_stops_if_creation_screen_does_not_open(local_tally, monkeypatch):
-    calls = iter([True, False])
+    calls = itertools.cycle([True, False])   # the menu opens, the Company Creation screen never does
     monkeypatch.setattr(rpa, "_changed", lambda a, b: next(calls))
     with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
         success, msg = create_company_via_rpa("Test Co")
     assert success is False and "Company Creation screen" in msg
-    assert [s[2:] for s in local_tally] == [("alt", "K"), ("C",), (rpa.VK_ESCAPE,)]
+    # tried twice; each time the menu is closed again and nothing but "C" was typed
+    assert [s[2:] for s in local_tally] == [("alt", "K"), ("C",), (rpa.VK_ESCAPE,), (rpa.VK_ESCAPE,)] * 2
