@@ -123,6 +123,9 @@ describe('Bank reconciliation', () => {
     expect(screen.getAllByTestId('bank-row')).toHaveLength(3);
     fireEvent.click(screen.getByTestId('more-open'));
     expect(screen.getByRole('menu', { name: 'More' })).toBeTruthy();
+    fireEvent.click(screen.getByTestId('more-open'));                                 // the same button closes it again
+    expect(screen.queryByRole('menu', { name: 'More' })).toBeNull();
+    fireEvent.click(screen.getByTestId('more-open'));
     fireEvent.click(screen.getByRole('menuitem', { name: /Close/ }));               // Close leaves the reconciliation
     expect(screen.queryByTestId('bridge')).toBeNull();
   });

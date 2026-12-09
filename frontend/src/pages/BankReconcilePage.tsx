@@ -271,12 +271,12 @@ export const BankReconcilePage: React.FC = () => {
               {!done && side('out').open > 0 && <button type="button" onClick={() => setSettling('out')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-out-open"><Send className="w-3.5 h-3.5" /> Settle payments ({side('out').open})</button>}
               {!done && <button type="button" onClick={() => setFinishing(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Lock className="w-3.5 h-3.5" /> Finish month</button>}
               {done && user?.role === 'admin' && <button type="button" onClick={undo} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Undo2 className="w-3.5 h-3.5" /> Undo finish</button>}
-              <div className="relative">
+              <div className="relative z-50">
                 <button type="button" onClick={() => setMore(!more)} aria-haspopup="menu" aria-expanded={more} data-testid="more-open"
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold ${more ? 'bg-surface-raised' : ''}`}>More {more ? '▴' : '▾'}</button>
+                  className={`relative z-50 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold ${more ? 'bg-surface-raised' : ''}`}>More {more ? '▴' : '▾'}</button>
                 {more && <>
-                  <div className="fixed inset-0 z-10" onClick={() => setMore(false)} aria-hidden="true" />
-                  <div role="menu" aria-label="More" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-surface shadow-lg p-1.5 text-xs">
+                  <div className="fixed inset-0 z-40" onClick={() => setMore(false)} aria-hidden="true" />
+                  <div role="menu" aria-label="More" className="absolute right-0 z-50 mt-1 w-72 rounded-lg border border-border bg-surface shadow-lg p-1.5 text-xs">
                     {!done && (side('in').open > 0 || side('out').open > 0) && <>
                       <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Bring in work (no-match template)</div>
                       <MenuItem testId="template-download-in" disabled={side('in').open === 0} onClick={() => { setMore(false); download('in'); }}><Download className="w-3.5 h-3.5" /> Download invoices - money in (Excel)</MenuItem>
