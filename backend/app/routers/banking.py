@@ -253,15 +253,16 @@ def settle(recon_id: str, body: Settle, current_user: User = Depends(PERM), db: 
 
 
 @router.get("/reconciliations/{recon_id}/unmatched-template")
-def unmatched_template(recon_id: str, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Response:
+def unmatched_template(recon_id: str, kind: str = Query("both", pattern="^(in|out|both)$"), current_user: User = Depends(PERM),
+                       db: Session = Depends(get_db)) -> Response:
     """An Excel file of the bank lines with no match (deposits and payments) to fill in with who they are for, then import."""
     from backend.app.services import bank_import
     recon = rc.get(db, current_user, recon_id)
     verify_company_scope(recon.company, current_user)
-    body, counts = bank_import.template_bytes(db, recon)
+    body, counts = bank_import.template_bytes(db, recon, kind)
     safe = "".join(ch if ch.isalnum() else "_" for ch in recon.bank_ledger)[:40] or "bank"
     return Response(content=body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="TallyFlow_No_Match_{safe}_{recon.period_from}_{recon.period_to}.xlsx"',
+                    headers={"Content-Disposition": f'attachment; filename="TallyFlow_{ {'in': 'Invoices_Money_In', 'out': 'Bills_Money_Out'}.get(kind, 'No_Match') }_{safe}_{recon.period_from}_{recon.period_to}.xlsx"',
                              "X-In-Rows": str(counts["in"]), "X-Out-Rows": str(counts["out"]),
                              "Access-Control-Expose-Headers": "Content-Disposition, X-In-Rows, X-Out-Rows"})
 

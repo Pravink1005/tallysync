@@ -71,6 +71,12 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.2.6
+
+* **Bank reconciliation is simpler.** The top of the screen is now one sentence (for example *93 entries are not in Tally yet. 2 suggestions are waiting for you. nothing unexplained*), four buttons (**Settle deposits**, **Settle payments**, **Finish month** and **More ▾**) and four boxes that are also the filters: click **Not in Tally**, **Suggested**, **Matched** or **Not in the bank** to show only those lines, click it again to go back. The books / bank / difference figures are one click away under *Show the full figures*. The six filter buttons are gone; *To look at* and *All lines* remain beside the search box. **Bank only** and **Books only** are now called *Not in Tally* and *Not in the bank*.
+* **More ▾** holds everything used less often, in groups: *Bring in work* (the Excel downloads, Import filled template, Add a statement), *Look back* (Posted batches, Remembered, BRS, Excel) and *Match again*, *Close* and *Delete this reconciliation* (red).
+* **Invoices (money in) and Bills (money out) as separate Excel files.** From **More ▾** download *invoices - money in*, *bills - money out* or both in one file. Each file is imported on its own with **Import filled template**; the import reads whichever sheet is in the file.
+
 ### v2.2.5
 
 * **Undo of a no-match import now removes the invoices and bills too.** Undo in **Posted batches** deletes the Receipts / Payments and the invoice or bill that import posted (each by its MasterID, and only while nothing else is paid against it). If one cannot be deleted, it says so, stays in Tally, and Undo can be tried again. Checked live: invoice, bill, receipt and payment all gone from Tally.

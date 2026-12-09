@@ -104,8 +104,27 @@ describe('Bank reconciliation', () => {
     vi.mocked(api.post).mockResolvedValueOnce({ data: REVIEW });
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/accept', { match_ids: [12] }));
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All lines' }));
     expect(screen.getAllByTestId('bank-row')).toHaveLength(4);
+  });
+
+  it('the screen is simple: one sentence, four boxes that filter, four main buttons, the rest in More', async () => {
+    const box = await toReview();
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    expect(screen.getByTestId('bridge').textContent).toMatch(/not in Tally yet\./);
+    expect(within(screen.getByTestId('toolbar')).getAllByRole('button').map((b) => b.textContent)).toEqual(expect.arrayContaining(['More ▾']));
+    expect(screen.queryByTestId('template-import-open')).toBeNull();                 // closed menu: its items are not on the screen
+    expect(screen.queryByRole('button', { name: /^Excel/ })).toBeNull();
+    fireEvent.click(screen.getByTestId('box-suggested'));                            // a box filters the list
+    expect(screen.getByTestId('box-suggested').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('box-suggested'));                            // click it again: back to "to look at"
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(3);
+    fireEvent.click(screen.getByTestId('more-open'));
+    expect(screen.getByRole('menu', { name: 'More' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Close/ }));               // Close leaves the reconciliation
+    expect(screen.queryByTestId('bridge')).toBeNull();
   });
 
   it('linking by hand needs the ticked entries to add up to the bank line', async () => {
@@ -269,7 +288,10 @@ describe('Bank reconciliation', () => {
     const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep(5, '2026-11-10', 6000)] });
     fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
     await screen.findByTestId('bridge');
-    expect(screen.getByTestId('template-download')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('more-open'));      // the Excel downloads and the import sit in the More menu
+    expect((screen.getByTestId('template-download-in') as HTMLButtonElement).disabled).toBe(false);     // invoices (money in): a deposit is waiting
+    expect(screen.getByTestId('template-download-out')).toBeTruthy();                                    // bills (money out): its own file
+    expect(screen.getByTestId('template-download')).toBeTruthy();                                        // or both in one
     fireEvent.click(screen.getByTestId('template-import-open'));
     const CHECK = { rows: [
       { row: 2, direction: 'in', sheet: 'Invoices (money in)', line_id: 5, ok: true, message: 'Ready: the invoice and its Receipt are posted.', party: 'Rani Stores', ref: 'INV-77', amount: 1180, date: '2026-11-02' },
@@ -298,6 +320,7 @@ describe('Bank reconciliation', () => {
     const box = await toReview();
     fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
     await screen.findByTestId('bridge');
+    fireEvent.click(screen.getByTestId('more-open'));
     fireEvent.click(screen.getByTestId('remembered-open'));
     expect((await screen.findByTestId('remembered-payers')).textContent).toContain('KUMARJR pays for Rani Stores');
     expect(screen.getByTestId('remembered-ledgers').textContent).toContain('Money to LANDLORD goes to Rent');
@@ -305,6 +328,7 @@ describe('Bank reconciliation', () => {
     fireEvent.click(screen.getByLabelText('Forget KUMARJR'));
     await waitFor(() => expect(api.delete).toHaveBeenLastCalledWith('/banking/remembered', { params: { company: 'QA Co', what: 'payer', key: 'KUMARJR' } }));
     fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    fireEvent.click(screen.getByTestId('more-open'));
     fireEvent.click(screen.getByTestId('batches-open'));
     await waitFor(() => expect(screen.getByTestId('batches').textContent).toContain('1 receipts'));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -384,8 +408,9 @@ describe('Bank reconciliation', () => {
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/finish', { note: 'ok', bank_closing: null }));
     expect((await screen.findByTestId('finished-banner')).textContent).toContain('Finished by asha on 02-12-2026');
     expect(screen.queryByRole('button', { name: /Post in Tally/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Match again/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /BRS/ }));
+    fireEvent.click(screen.getByTestId('more-open'));
+    expect(screen.queryByRole('menuitem', { name: /Match again/ })).toBeNull();                          // a finished month is locked
+    fireEvent.click(screen.getByRole('menuitem', { name: /BRS/ }));
     const brs = await screen.findByTestId('brs');
     expect(brs.textContent).toContain('Kumar & Co');
     expect(brs.textContent).toContain('stale');

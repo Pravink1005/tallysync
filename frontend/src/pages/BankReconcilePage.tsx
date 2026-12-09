@@ -8,7 +8,6 @@ import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
-import { StatCard } from '../components/Common/StatCard';
 import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
@@ -41,6 +40,12 @@ interface Brs {
 }
 interface HistoryRow { id: string; period_from: string; period_to: string; status: string; lines: number; finished_by: string | null; finished_at: string | null; note: string; books: number | null; bank_closing: number | null; unexplained: number | null }
 interface CheckResult { checked: number; problems: { id: string; bank_ledger: string; period_from: string; period_to: string; problems: { what: string; text: string }[] }[] }
+/** One line of the "More" menu. */
+const MenuItem: React.FC<{ onClick: () => void; children: React.ReactNode; testId?: string; disabled?: boolean; danger?: boolean; label?: string }> = ({ onClick, children, testId, disabled, danger }) => (
+  <button type="button" role="menuitem" onClick={onClick} disabled={disabled} data-testid={testId}
+    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left font-semibold disabled:opacity-40 ${danger ? 'text-error hover:bg-error/10' : 'hover:bg-surface-raised'}`}>{children}</button>
+);
+
 type Tab = 'look' | 'all' | 'matched' | 'suggested' | 'bank_only' | 'books_only';
 
 const MEANING: [string, string][] = [['date', 'Date'], ['narration', 'Narration'], ['ref', 'Reference (UTR / cheque)'], ['out', 'Money out (debit)'],
@@ -77,6 +82,7 @@ export const BankReconcilePage: React.FC = () => {
   const [finishing, setFinishing] = useState(false);
   const [settling, setSettling] = useState<'' | 'in' | 'out'>('');
   const [memory, setMemory] = useState<'' | 'remembered' | 'batches' | 'import'>('');
+  const [more, setMore] = useState(false);
   const [flow, setFlow] = useState<'all' | 'in' | 'out'>('all');
   const [addingBank, setAddingBank] = useState(false);
   const [showBrs, setShowBrs] = useState(false);
@@ -152,6 +158,8 @@ export const BankReconcilePage: React.FC = () => {
   };
   const suggestedIds = (review?.lines || []).filter((x) => x.status === 'suggested' && x.match).map((x) => x.match!.id);
   const b = review?.bridge;
+  const download = (kind: 'in' | 'out' | 'both') => downloadFile(`/banking/reconciliations/${review!.id}/unmatched-template`, { kind },
+    kind === 'in' ? 'TallyFlow_Invoices_Money_In.xlsx' : kind === 'out' ? 'TallyFlow_Bills_Money_Out.xlsx' : 'TallyFlow_No_Match_lines.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')));
   const done = review?.status === 'finished';
   const checkAll = () => run('check', async () => { setChecked((await api.get<CheckResult>('/banking/check', { params: { company } })).data); });
   const remove = () => { if (review && window.confirm(`Delete this reconciliation of ${review.bank_ledger} (${dmy(review.period_from)} to ${dmy(review.period_to)})? Its statements and matches go; Tally is not changed.`))
@@ -258,42 +266,71 @@ export const BankReconcilePage: React.FC = () => {
             <div><b className="text-text">{review.bank_ledger}</b> · {dmy(review.period_from)} to {dmy(review.period_to)} · {review.counts.lines} bank lines, {review.counts.entries} entries in Tally
               {review.statements.map((s) => <span key={s.id} className="ml-2 text-xs text-text-muted">[{s.file_name}{s.balance_ok === false ? ': running balance breaks!' : ''}
                 {!done && <button type="button" title="Remove this statement" aria-label={`Remove ${s.file_name}`} className="ml-1 text-error" onClick={() => act(() => api.delete(`/banking/reconciliations/${review.id}/statements/${s.id}`))}>×</button>}]</span>)}</div>
-            <div className="flex flex-wrap gap-2">
-              {!done && side('in').open > 0 && <button type="button" onClick={() => setSettling('in')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-open"><Send className="w-3.5 h-3.5" /> Settle deposits</button>}
-              {!done && side('out').open > 0 && <button type="button" onClick={() => setSettling('out')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-out-open"><Send className="w-3.5 h-3.5" /> Settle payments</button>}
-              {!done && (side('in').open > 0 || side('out').open > 0) && <button type="button" onClick={() => downloadFile(`/banking/reconciliations/${review.id}/unmatched-template`, {}, 'TallyFlow_No_Match_lines.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')))} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="template-download"><Download className="w-3.5 h-3.5" /> No-match template</button>}
-              {!done && (side('in').open > 0 || side('out').open > 0) && <button type="button" onClick={() => setMemory('import')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="template-import-open"><Upload className="w-3.5 h-3.5" /> Import filled template</button>}
-              {!done && <button type="button" onClick={() => setMemory('batches')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="batches-open"><Undo2 className="w-3.5 h-3.5" /> Posted batches</button>}
-              <button type="button" onClick={() => setMemory('remembered')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold" data-testid="remembered-open"><BookMarked className="w-3.5 h-3.5" /> Remembered</button>
-              {!done && <button type="button" onClick={() => setFinishing(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold"><Lock className="w-3.5 h-3.5" /> Finish month</button>}
-              <button type="button" onClick={() => setShowBrs(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><FileText className="w-3.5 h-3.5" /> BRS</button>
-              {!done && <button type="button" onClick={() => act(() => api.post(`/banking/reconciliations/${review.id}/rematch`), 'Matched again')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><RefreshCw className="w-3.5 h-3.5" /> Match again</button>}
-              <button type="button" onClick={() => downloadFile(`/banking/reconciliations/${review.id}/excel`, {}, 'Bank_reconciliation.xlsx').catch(async (e) => error('Download failed', await downloadError(e, '')))} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Download className="w-3.5 h-3.5" /> Excel</button>
-              {!done && <button type="button" onClick={() => { setBankLedger(review.bank_ledger); setPeriod([review.period_from, review.period_to]); setReview(null); }} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Upload className="w-3.5 h-3.5" /> Add a statement</button>}
-              {!done && <button type="button" onClick={remove} aria-label="Delete this reconciliation" className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-error/40 text-error text-xs font-bold"><Trash2 className="w-3.5 h-3.5" /></button>}
+            <div className="flex flex-wrap items-center gap-2" data-testid="toolbar">
+              {!done && side('in').open > 0 && <button type="button" onClick={() => setSettling('in')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-hover" data-testid="settle-open"><Send className="w-3.5 h-3.5" /> Settle deposits ({side('in').open})</button>}
+              {!done && side('out').open > 0 && <button type="button" onClick={() => setSettling('out')} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-bold hover:bg-primary/10" data-testid="settle-out-open"><Send className="w-3.5 h-3.5" /> Settle payments ({side('out').open})</button>}
+              {!done && <button type="button" onClick={() => setFinishing(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Lock className="w-3.5 h-3.5" /> Finish month</button>}
               {done && user?.role === 'admin' && <button type="button" onClick={undo} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold"><Undo2 className="w-3.5 h-3.5" /> Undo finish</button>}
-              <button type="button" onClick={() => setReview(null)} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-text-muted"><X className="w-3.5 h-3.5" /> Close</button>
+              <div className="relative">
+                <button type="button" onClick={() => setMore(!more)} aria-haspopup="menu" aria-expanded={more} data-testid="more-open"
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold ${more ? 'bg-surface-raised' : ''}`}>More {more ? '▴' : '▾'}</button>
+                {more && <>
+                  <div className="fixed inset-0 z-10" onClick={() => setMore(false)} aria-hidden="true" />
+                  <div role="menu" aria-label="More" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-surface shadow-lg p-1.5 text-xs">
+                    {!done && (side('in').open > 0 || side('out').open > 0) && <>
+                      <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Bring in work (no-match template)</div>
+                      <MenuItem testId="template-download-in" disabled={side('in').open === 0} onClick={() => { setMore(false); download('in'); }}><Download className="w-3.5 h-3.5" /> Download invoices - money in (Excel)</MenuItem>
+                      <MenuItem testId="template-download-out" disabled={side('out').open === 0} onClick={() => { setMore(false); download('out'); }}><Download className="w-3.5 h-3.5" /> Download bills - money out (Excel)</MenuItem>
+                      <MenuItem testId="template-download" onClick={() => { setMore(false); download('both'); }}><Download className="w-3.5 h-3.5" /> Download both in one file</MenuItem>
+                      <MenuItem testId="template-import-open" onClick={() => { setMore(false); setMemory('import'); }}><Upload className="w-3.5 h-3.5" /> Import filled template</MenuItem>
+                      <hr className="my-1 border-border" /></>}
+                    {!done && <MenuItem onClick={() => { setMore(false); setBankLedger(review.bank_ledger); setPeriod([review.period_from, review.period_to]); setReview(null); }}><Upload className="w-3.5 h-3.5" /> Add a statement</MenuItem>}
+                    <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Look back</div>
+                    {!done && <MenuItem testId="batches-open" onClick={() => { setMore(false); setMemory('batches'); }}><Undo2 className="w-3.5 h-3.5" /> Posted batches (undo)</MenuItem>}
+                    <MenuItem testId="remembered-open" onClick={() => { setMore(false); setMemory('remembered'); }}><BookMarked className="w-3.5 h-3.5" /> Remembered payers and ledgers</MenuItem>
+                    <MenuItem onClick={() => { setMore(false); setShowBrs(true); }}><FileText className="w-3.5 h-3.5" /> BRS statement</MenuItem>
+                    <MenuItem onClick={() => { setMore(false); downloadFile(`/banking/reconciliations/${review.id}/excel`, {}, 'Bank_reconciliation.xlsx').catch(async (e) => error('Download failed', await downloadError(e, ''))); }}><Download className="w-3.5 h-3.5" /> Excel</MenuItem>
+                    <hr className="my-1 border-border" />
+                    {!done && <MenuItem onClick={() => { setMore(false); act(() => api.post(`/banking/reconciliations/${review.id}/rematch`), 'Matched again'); }}><RefreshCw className="w-3.5 h-3.5" /> Match again</MenuItem>}
+                    <MenuItem onClick={() => { setMore(false); setReview(null); }}><X className="w-3.5 h-3.5" /> Close</MenuItem>
+                    {!done && <MenuItem danger label="Delete this reconciliation" onClick={() => { setMore(false); remove(); }}><Trash2 className="w-3.5 h-3.5" /> Delete this reconciliation</MenuItem>}
+                  </div></>}
+              </div>
             </div>
           </div>
 
           {done && <div className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm flex items-center gap-2" data-testid="finished-banner">
             <Lock className="w-4 h-4 text-success" /> Finished by {review.finished_by} on {dmy((review.finished_at || '').slice(0, 10))}. Locked: nothing can be changed{user?.role === 'admin' ? ' unless you undo it' : ' (an admin can undo it)'}.{review.note ? ` Note: ${review.note}` : ''}</div>}
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-            <StatCard label="Matched" value={review.counts.matched} tone="success" sub="Same money in bank and Tally" />
-            <StatCard label="Suggested" value={review.counts.suggested} tone="warn" sub="Probably right: accept or change" />
-            <StatCard label="Bank only" value={review.counts.bank_only} tone={review.counts.bank_only ? 'error' : 'success'} sub={`Not in Tally${review.counts.explained ? ` · ${review.counts.explained} explained` : ''}`} />
-            <StatCard label="Books only" value={review.counts.books_only} tone="info" sub={`In Tally, not in the bank yet${review.counts.stale ? ` · ${review.counts.stale} stale cheque(s)` : ''}`} />
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3" role="group" aria-label="Show">
+            {([['bank_only', 'Not in Tally', review.counts.bank_only, review.counts.bank_only ? 'text-error' : 'text-success', `Bank entries to post or explain${review.counts.explained ? ` · ${review.counts.explained} explained` : ''}`],
+               ['suggested', 'Suggested', review.counts.suggested, 'text-warn', 'Probably right: accept or change'],
+               ['matched', 'Matched', review.counts.matched, 'text-success', 'Same money in bank and Tally'],
+               ['books_only', 'Not in the bank', review.counts.books_only, 'text-info', `In Tally, not in the bank yet${review.counts.stale ? ` · ${review.counts.stale} stale cheque(s)` : ''}`]] as [Tab, string, number, string, string][]).map(([k, t, n, tone, sub]) => (
+              <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(tab === k ? 'look' : k)} data-testid={`box-${k}`}
+                className={`text-left rounded-xl border bg-surface p-4 min-w-0 ${tab === k ? 'border-primary ring-2 ring-primary/30' : 'border-border hover:border-primary/40'}`}>
+                <div className="text-sm font-semibold text-text-muted">{t}</div>
+                <div className={`text-2xl font-bold font-mono mt-1 ${tone}`}>{n}</div>
+                <div className="text-xs mt-1 text-text-muted">{sub}</div></button>))}
           </div>
 
           {b && (
-            <div className="rounded-xl border border-border bg-surface p-3 text-sm flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="bridge">
-              <span>Books {b.books == null ? '?' : formatINR(b.books)}</span><span>+ issued, not presented {formatINR(b.issued_not_presented)}</span>
-              <span>− deposits not credited {formatINR(b.deposits_not_credited)}</span><span>+ bank only in {formatINR(b.bank_only_in)}</span>
-              <span>− bank only out {formatINR(b.bank_only_out)}</span><span>= <b>{b.expected_bank == null ? '?' : formatINR(b.expected_bank)}</b></span>
-              <span>Bank statement <b>{b.bank_closing == null ? '?' : formatINR(b.bank_closing)}</b></span>
-              {b.unexplained != null && (Math.abs(b.unexplained) < 0.005
-                ? <span className="inline-flex items-center gap-1 font-bold text-success"><CheckCircle2 className="w-4 h-4" /> nothing unexplained</span>
-                : <span className="inline-flex items-center gap-1 font-bold text-error"><AlertTriangle className="w-4 h-4" /> {formatINR(b.unexplained)} not explained</span>)}
+            <div data-testid="bridge" className="space-y-1.5">
+              <div className={`rounded-xl border p-3 text-sm ${b.unexplained != null && Math.abs(b.unexplained) >= 0.005 ? 'border-error/40 bg-error/5' : 'border-success/40 bg-success/10'}`}>
+                <b>{review.counts.bank_only} {review.counts.bank_only === 1 ? 'entry is' : 'entries are'} not in Tally yet.</b>{' '}
+                {review.counts.suggested} suggestion{review.counts.suggested === 1 ? ' is' : 's are'} waiting for you.{' '}
+                {b.unexplained != null && (Math.abs(b.unexplained) < 0.005
+                  ? <span className="inline-flex items-center gap-1 font-bold text-success"><CheckCircle2 className="w-4 h-4" /> nothing unexplained</span>
+                  : <span className="inline-flex items-center gap-1 font-bold text-error"><AlertTriangle className="w-4 h-4" /> {formatINR(b.unexplained)} not explained</span>)}
+              </div>
+              <details className="text-sm rounded-xl border border-border bg-surface px-3 py-2">
+                <summary className="cursor-pointer text-primary text-xs font-bold">Show the full figures (books, bank, difference)</summary>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>Books {b.books == null ? '?' : formatINR(b.books)}</span><span>+ issued, not presented {formatINR(b.issued_not_presented)}</span>
+                  <span>− deposits not credited {formatINR(b.deposits_not_credited)}</span><span>+ bank only in {formatINR(b.bank_only_in)}</span>
+                  <span>− bank only out {formatINR(b.bank_only_out)}</span><span>= <b>{b.expected_bank == null ? '?' : formatINR(b.expected_bank)}</b></span>
+                  <span>Bank statement <b>{b.bank_closing == null ? '?' : formatINR(b.bank_closing)}</b></span>
+                </div>
+              </details>
             </div>)}
           {review.missing_in_tally.length > 0 && <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert">{review.missing_in_tally.length} matched Tally entr{review.missing_in_tally.length === 1 ? 'y is' : 'ies are'} no longer in Tally (deleted or changed). Unlink and match again.</div>}
           {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-sm text-error" role="alert">{problem}</div>}
@@ -305,8 +342,8 @@ export const BankReconcilePage: React.FC = () => {
                 {t}{sd ? ` · ${sd.n} line${sd.n === 1 ? '' : 's'} · ${formatINR(sd.total)}${sd.open ? ` · ${sd.open} not in Tally` : ''}` : ''}</button>))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
-              {([['look', `To look at (${review.counts.suggested + review.counts.bank_only + review.counts.books_only})`], ['all', 'All'], ['matched', 'Matched'], ['suggested', 'Suggested'], ['bank_only', 'Bank only'], ['books_only', 'Books only']] as [Tab, string][]).map(([k, t]) => (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lines to show">
+              {([['look', `To look at (${review.counts.suggested + review.counts.bank_only + review.counts.books_only})`], ['all', 'All lines']] as [Tab, string][]).map(([k, t]) => (
                 <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${tab === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>))}
             </div>
@@ -744,7 +781,7 @@ const TemplateImportModal: React.FC<{ review: Review; onClose: () => void; onDon
     <Modal label="Import filled template" title="Import the filled no-match template" wide onClose={onClose}
       footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>
         {check && check.counts.ok > 0 && <button type="button" disabled={!!busy} onClick={post} data-testid="template-post" className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">{busy === 'post' ? 'Posting in Tally...' : `Post ${check.counts.ok} ready row${check.counts.ok === 1 ? '' : 's'}`}</button>}</>}>
-      <div className="text-text-muted">Download the template with <b>No-match template</b>, fill the customer / supplier (and bill number, ledger) of the lines you want, save it and choose it here. Nothing is posted until you click Post.</div>
+      <div className="text-text-muted">Download the invoices (money in) and / or the bills (money out) Excel from <b>More ▾</b>, fill the customer / supplier (and bill number, ledger) of the lines you want, save it and choose it here. Nothing is posted until you click Post.</div>
       <input type="file" accept=".xlsx" aria-label="Filled template" data-testid="template-file" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} className="mt-2 text-xs" />
       {busy === 'check' && <div className="mt-2 text-text-muted">Checking every row against Tally...</div>}
       {check && (

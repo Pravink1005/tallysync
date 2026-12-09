@@ -95,6 +95,32 @@ def test_the_template_lists_every_no_match_line_with_the_bank_facts_filled_in(cl
     assert [(x[2], x[3], x[5]) for x in outs] == [(11800.0, "300498026003", "Kumar And Co"), (2000.0, "300498026004", "Ganesh Traders")]   # the guesses
 
 
+def test_invoices_and_bills_can_be_downloaded_as_two_separate_excel_files_and_each_is_imported_alone(client, superadmin_headers, tally):
+    rv = _recon(client, superadmin_headers)
+    ri = client.get(url(rv["id"], "/unmatched-template"), params={"kind": "in"}, headers=superadmin_headers)
+    ro = client.get(url(rv["id"], "/unmatched-template"), params={"kind": "out"}, headers=superadmin_headers)
+    assert ri.status_code == ro.status_code == 200
+    assert "Invoices_Money_In" in ri.headers["content-disposition"] and "Bills_Money_Out" in ro.headers["content-disposition"]
+    assert (ri.headers["x-in-rows"], ri.headers["x-out-rows"]) == ("2", "0") and (ro.headers["x-in-rows"], ro.headers["x-out-rows"]) == ("0", "2")
+    wi, wo = load_workbook(io.BytesIO(ri.content)), load_workbook(io.BytesIO(ro.content))
+    assert wi.sheetnames == ["How to fill", bi.IN_SHEET, "Lists"] and wo.sheetnames == ["How to fill", bi.OUT_SHEET, "Lists"]
+    assert wi["Lists"].sheet_state == wo["Lists"].sheet_state == "hidden"
+    # the bills file alone is checked: its rows are read, and no invoice row is reported
+    _set(wo[bi.OUT_SHEET], 2, party="Kumar And Co", ref="K-77")
+    buf = io.BytesIO()
+    wo.save(buf)
+    out = _send(client, superadmin_headers, rv["id"], buf.getvalue())
+    assert out.status_code == 200, out.text
+    assert [(r["direction"], r["ok"]) for r in out.json()["rows"] if r["party"]] == [("out", True)] and out.json()["counts"]["in"] == 0
+    # and the invoices file alone
+    _set(wi[bi.IN_SHEET], 2, party="Rani Stores", ledger="Sales", gst_rate=18)
+    buf = io.BytesIO()
+    wi.save(buf)
+    out = _send(client, superadmin_headers, rv["id"], buf.getvalue())
+    assert [(r["direction"], r["ok"]) for r in out.json()["rows"] if r["party"]] == [("in", True)]
+    assert client.get(url(rv["id"], "/unmatched-template"), params={"kind": "other"}, headers=superadmin_headers).status_code == 422
+
+
 def test_the_check_says_what_is_ready_and_what_is_wrong_and_posts_nothing(client, superadmin_headers, tally):
     rv = _recon(client, superadmin_headers)
 

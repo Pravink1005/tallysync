@@ -107,7 +107,10 @@ def _suggest(party_names: List[str], alias: str, narration: str) -> str:
     return hits[0] if len(hits) == 1 else ""
 
 
-def template_bytes(db: Session, recon: BankRecon) -> Tuple[bytes, Dict[str, int]]:
+def template_bytes(db: Session, recon: BankRecon, kind: str = "both") -> Tuple[bytes, Dict[str, int]]:
+    """The Excel file. kind: "in" = only the invoices (money in) sheet, "out" = only the bills (money out) sheet, "both" = the two sheets."""
+    if kind not in ("in", "out", "both"):
+        raise _err(422, "Choose the invoices (money in), the bills (money out) or both.")
     rv = rc.review(db, recon)
     masters = tally_gateway.fetch_masters(recon.company)
     customers, vendors = list(masters.get("customers") or []), list(masters.get("vendors") or [])
@@ -116,12 +119,16 @@ def template_bytes(db: Session, recon: BankRecon) -> Tuple[bytes, Dict[str, int]
     wb = Workbook()
     how = wb.active
     how.title = "How to fill"
-    ins, outs = _unmatched(rv, "in"), _unmatched(rv, "out")
+    ins = _unmatched(rv, "in") if kind in ("in", "both") else []
+    outs = _unmatched(rv, "out") if kind in ("out", "both") else []
+    what = (f"'{IN_SHEET}' lists the {len(ins)} deposit(s) that are not in Tally." if kind == "in" else
+            f"'{OUT_SHEET}' lists the {len(outs)} payment(s) that are not in Tally." if kind == "out" else
+            f"'{IN_SHEET}' lists the {len(ins)} deposit(s) that are not in Tally. '{OUT_SHEET}' lists the {len(outs)} payment(s) that are not in Tally.")
     for line in [
         ("TallyFlow - bank lines with no match", Font(bold=True, size=14)),
         (f"{recon.bank_ledger} - {recon.period_from} to {recon.period_to} - company {recon.company}", None), ("", None),
         ("What this file is", Font(bold=True, size=12)),
-        (f"'{IN_SHEET}' lists the {len(ins)} deposit(s) that are not in Tally. '{OUT_SHEET}' lists the {len(outs)} payment(s) that are not in Tally.", None),
+        (what, None),
         ("The grey columns come from the bank statement. Do not change them. You fill the other columns, one row per bank line.", None), ("", None),
         ("How to use it", Font(bold=True, size=12)),
         ("1. For each row you want to post, fill the red columns (customer / supplier, ledger, bill number). The guess column is only a hint: copy it into "
@@ -206,9 +213,11 @@ def template_bytes(db: Session, recon: BankRecon) -> Tuple[bytes, Dict[str, int]
         dv("group", "Groups", sizes["Groups"])
         dv("gst_kind", "GST type", 2, allow_other=False)
         dv("tds", "TDS", 2, allow_other=False)
-    sheet("in", ins)
-    sheet("out", outs)
-    wb.move_sheet("Lists", offset=2)
+    if kind in ("in", "both"):
+        sheet("in", ins)
+    if kind in ("out", "both"):
+        sheet("out", outs)
+    wb.move_sheet("Lists", offset=2 if kind == "both" else 1)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue(), {"in": len(ins), "out": len(outs)}
