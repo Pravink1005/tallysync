@@ -131,18 +131,9 @@ def template_bytes(db: Session, recon: BankRecon, kind: str = "both") -> Tuple[b
         (what, None),
         ("The grey columns come from the bank statement. Do not change them. You fill the other columns, one row per bank line.", None), ("", None),
         ("How to use it", Font(bold=True, size=12)),
-        ("1. For each row you want to post, fill the red columns (customer / supplier, ledger, bill number). The guess column is only a hint: copy it into "
-         "the name column if it is right. A row with no name is skipped.", None),
-        ("2. Save the file. In TallyFlow open the bank reconciliation and click 'Import filled template'.", None),
-        ("3. TallyFlow checks every row first and shows what is ready and what is wrong. Nothing is posted yet.", None),
-        ("4. Click Post. For each ready row TallyFlow posts the invoice (or bill) in Tally and then the Receipt (or Payment) from the bank line "
-         "against it, with the bank date and UTR. The bank line is matched.", None),
-        ("5. 'Undo' in 'Posted batches' deletes the Receipts / Payments and the invoices / bills this import posted (each only while nothing else is paid against it).", None), ("", None),
-        ("Good to know", Font(bold=True, size=12)),
-        ("- The deposit is the invoice total. If you give a GST rate, the amount before GST is worked out from the deposit.", None),
-        ("- A few paise of difference are written off / rounded off, as in Settle deposits.", None),
-        ("- A bill with TDS deducted: choose Deduct, the section, and the full bill amount. TallyFlow works out the TDS and checks that bill amount less TDS is what the bank paid.", None),
-        ("- Names are picked from lists. A name not in Tally is created only when you type Yes in the 'New' column.", None),
+        ("Use it as a working list: for each row, note the customer / supplier, the ledger and the bill number, then enter them in TallyFlow "
+         "(Settle deposits / Settle payments, or the Invoice, Bill, Receipt and Payment screens) and click 'Match again'. The guess column is only a hint.", None),
+        ("", None),
     ]:
         how.append([line[0]])
         if line[1]:

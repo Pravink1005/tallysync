@@ -74,8 +74,10 @@ flowchart TD
 ### v2.2.6
 
 * **Bank reconciliation is simpler.** The top of the screen is now one sentence (for example *93 entries are not in Tally yet. 2 suggestions are waiting for you. nothing unexplained*), four buttons (**Settle deposits**, **Settle payments**, **Finish month** and **More ▾**) and four boxes that are also the filters: click **Not in Tally**, **Suggested**, **Matched** or **Not in the bank** to show only those lines, click it again to go back. The books / bank / difference figures are one click away under *Show the full figures*. The six filter buttons are gone; *To look at* and *All lines* remain beside the search box. **Bank only** and **Books only** are now called *Not in Tally* and *Not in the bank*.
-* **More ▾** holds everything used less often, in groups: *Bring in work* (the Excel downloads, Import filled template, Add a statement), *Look back* (Posted batches, Remembered, BRS, Excel) and *Match again*, *Close* and *Delete this reconciliation* (red).
-* **Invoices (money in) and Bills (money out) as separate Excel files.** From **More ▾** download *invoices - money in*, *bills - money out* or both in one file. Each file is imported on its own with **Import filled template**; the import reads whichever sheet is in the file.
+* **More ▾** holds everything used less often, in groups: *Not in Tally (Excel lists)* and *Add a statement*, *Look back* (Posted batches, Remembered, BRS, Excel) and *Match again*, *Close* and *Delete this reconciliation* (red).
+* **Invoices (money in) and Bills (money out) as separate Excel files.** From **More ▾** download *invoices - money in*, *bills - money out* or both in one file: a working list of the bank lines not in Tally. **Import filled template** has been removed from the screen.
+* **New company** is now only on **Today**, **Add Bill** and **Add Invoice** (removed from Bank reconciliation and Import from Excel).
+* **Numbered pages.** The list shows 10 lines a page (or 25 / 50) with page numbers 1 2 3 ... at the bottom. The search box looks through every line, not only the page on screen, and starts again at page 1.
 
 ### v2.2.5
 

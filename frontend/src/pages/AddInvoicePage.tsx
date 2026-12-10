@@ -10,6 +10,7 @@ import { formatINR } from '../utils/formatters';
 import { dmy } from './ReceivePaymentPage';
 import { apiError } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { PageHeader } from '../components/Common/PageHeader';
 
 interface Setup {
@@ -220,7 +221,7 @@ export const AddInvoicePage: React.FC = () => {
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select></>} />
+        </select>{!editMode && <NewCompanyButton />}</>} />
 
       {editMode && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm" role="status">

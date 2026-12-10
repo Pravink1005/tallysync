@@ -8,7 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
-import { NewCompanyButton } from '../components/Common/NewCompanyButton';
+import { pageOf } from '../components/Common/Pager';
 import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
 import { formatINR } from '../utils/formatters';
@@ -46,6 +46,35 @@ const MenuItem: React.FC<{ onClick: () => void; children: React.ReactNode; testI
     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left font-semibold disabled:opacity-40 ${danger ? 'text-error hover:bg-error/10' : 'hover:bg-surface-raised'}`}>{children}</button>
 );
 
+const LINE_SIZES = [10, 25, 50];
+
+/** "Showing 11-20 of 40 lines" with numbered pages (1 2 3 ... ) and the lines per page. Hidden when everything fits on one page. */
+const LinePages: React.FC<{ total: number; page: number; pages: number; from: number; to: number; size: number; onPage: (p: number) => void; onSize: (s: number) => void }> = (
+  { total, page, pages, from, to, size, onPage, onSize }) => {
+  if (total <= LINE_SIZES[0]) return null;
+  // the first, the last and the pages around this one; a gap is shown as ...
+  const nums = Array.from({ length: pages }, (_, i) => i + 1).filter((n) => pages <= 7 || n === 1 || n === pages || Math.abs(n - page) <= 1);
+  const btn = 'min-w-8 px-2 py-1 rounded-lg border text-xs font-bold disabled:opacity-40';
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-border text-xs text-text-muted" role="navigation" aria-label="Line pages">
+      <span>Showing {from}-{to} of {total} lines</span>
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" className={`${btn} border-border text-text`} disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">‹ Prev</button>
+        {nums.map((n, i) => (
+          <React.Fragment key={n}>
+            {i > 0 && n - nums[i - 1] > 1 && <span aria-hidden="true">...</span>}
+            <button type="button" onClick={() => onPage(n)} aria-label={`Page ${n}`} aria-current={n === page ? 'page' : undefined}
+              className={`${btn} ${n === page ? 'bg-primary text-white border-primary' : 'border-border text-text hover:bg-surface-raised'}`}>{n}</button>
+          </React.Fragment>))}
+        <button type="button" className={`${btn} border-border text-text`} disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page">Next ›</button>
+      </div>
+      <label className="flex items-center gap-1.5">Lines per page
+        <select aria-label="Lines per page" value={size} onChange={(e) => onSize(Number(e.target.value))} className="bg-background border border-border rounded px-1.5 py-1 text-text">
+          {LINE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+    </div>
+  );
+};
+
 type Tab = 'look' | 'all' | 'matched' | 'suggested' | 'bank_only' | 'books_only';
 
 const MEANING: [string, string][] = [['date', 'Date'], ['narration', 'Narration'], ['ref', 'Reference (UTR / cheque)'], ['out', 'Money out (debit)'],
@@ -77,11 +106,13 @@ export const BankReconcilePage: React.FC = () => {
   const [problem, setProblem] = useState('');
   const [tab, setTab] = useState<Tab>('look');
   const [find, setFind] = useState('');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(LINE_SIZES[0]);
   const [linking, setLinking] = useState<Line | null>(null);
   const [posting, setPosting] = useState<Line | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [settling, setSettling] = useState<'' | 'in' | 'out'>('');
-  const [memory, setMemory] = useState<'' | 'remembered' | 'batches' | 'import'>('');
+  const [memory, setMemory] = useState<'' | 'remembered' | 'batches'>('');
   const [more, setMore] = useState(false);
   const [flow, setFlow] = useState<'all' | 'in' | 'out'>('all');
   const [addingBank, setAddingBank] = useState(false);
@@ -151,6 +182,9 @@ export const BankReconcilePage: React.FC = () => {
       .map((e) => ({ ...e, books: true as const })) : [];
     return [...ls, ...bs];
   }, [review, tab, find, flow]);
+  // a new filter or search starts at page 1 (search looks through every line, not only the page on screen)
+  useEffect(() => setPage(1), [tab, find, flow, size, review?.id]);
+  const view = pageOf(rows, page, size);
   // what each side of the statement holds (lines not yet in Tally are what Settle posts)
   const side = (d: 'in' | 'out') => {
     const ls = (review?.lines || []).filter((x) => (d === 'in' ? !!x.in : !!x.out));
@@ -189,7 +223,6 @@ export const BankReconcilePage: React.FC = () => {
       {settling && review && <SettleModal review={review} direction={settling} onClose={() => setSettling('')} onDone={(r) => setReview(r)}
         onOpenLine={(l) => { setSettling(''); setPosting(l); }} />}
       {memory === 'remembered' && <RememberedModal company={company} onClose={() => setMemory('')} />}
-      {memory === 'import' && review && <TemplateImportModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {memory === 'batches' && review && <BatchesModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {historyOf && <HistoryModal company={company} bank={historyOf} onClose={() => setHistoryOf('')} onOpen={(id) => { setHistoryOf(''); open(id); }} />}
       {linking && review && <LinkModal review={review} line={linking} onClose={() => setLinking(null)}
@@ -199,7 +232,7 @@ export const BankReconcilePage: React.FC = () => {
         actions={<><select value={company} aria-label="Company" onChange={(e) => setCompany(e.target.value)}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
-          <CompanyOptions companies={companies} /></select><NewCompanyButton /></>} />
+          <CompanyOptions companies={companies} /></select></>} />
 
       {!review && (
         <>
@@ -278,11 +311,10 @@ export const BankReconcilePage: React.FC = () => {
                   <div className="fixed inset-0 z-40" onClick={() => setMore(false)} aria-hidden="true" />
                   <div role="menu" aria-label="More" className="absolute right-0 z-50 mt-1 w-72 rounded-lg border border-border bg-surface shadow-lg p-1.5 text-xs">
                     {!done && (side('in').open > 0 || side('out').open > 0) && <>
-                      <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Bring in work (no-match template)</div>
+                      <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Not in Tally (Excel lists)</div>
                       <MenuItem testId="template-download-in" disabled={side('in').open === 0} onClick={() => { setMore(false); download('in'); }}><Download className="w-3.5 h-3.5" /> Download invoices - money in (Excel)</MenuItem>
                       <MenuItem testId="template-download-out" disabled={side('out').open === 0} onClick={() => { setMore(false); download('out'); }}><Download className="w-3.5 h-3.5" /> Download bills - money out (Excel)</MenuItem>
                       <MenuItem testId="template-download" onClick={() => { setMore(false); download('both'); }}><Download className="w-3.5 h-3.5" /> Download both in one file</MenuItem>
-                      <MenuItem testId="template-import-open" onClick={() => { setMore(false); setMemory('import'); }}><Upload className="w-3.5 h-3.5" /> Import filled template</MenuItem>
                       <hr className="my-1 border-border" /></>}
                     {!done && <MenuItem onClick={() => { setMore(false); setBankLedger(review.bank_ledger); setPeriod([review.period_from, review.period_to]); setReview(null); }}><Upload className="w-3.5 h-3.5" /> Add a statement</MenuItem>}
                     <div className="px-2.5 pt-1.5 pb-1 text-3xs font-bold uppercase tracking-wide text-text-muted">Look back</div>
@@ -361,7 +393,7 @@ export const BankReconcilePage: React.FC = () => {
                 <th className="px-3 py-2.5 text-right font-semibold">Out</th><th className="px-3 py-2.5 text-right font-semibold">In</th>
                 <th className="px-3 py-2.5 text-left font-semibold">Tally entry</th><th className="px-3 py-2.5 text-left font-semibold">Status</th></tr></thead>
               <tbody>
-                {rows.map((x) => 'books' in x ? (
+                {view.rows.map((x) => 'books' in x ? (
                   <tr key={`b${x.master_id}`} className="border-t border-border align-top" data-testid="books-row">
                     <td className="px-3 py-2 text-text-muted">-</td><td className="px-3 py-2 text-text-muted">not in the bank</td><td /><td />
                     <td className="px-3 py-2">{x.type} {x.number} · {dmy(x.date)} · {x.party} · {formatINR(x.amount)} {x.direction === 'out' ? 'out' : 'in'}{x.refs.length ? <div className="text-2xs text-text-muted font-mono">{x.refs.join(', ')}</div> : null}</td>
@@ -397,6 +429,7 @@ export const BankReconcilePage: React.FC = () => {
                   </tr>))}
                 {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-text-muted">{tab === 'look' ? 'Nothing to look at: every bank line is matched.' : 'Nothing here.'}</td></tr>}
               </tbody></table>
+            <LinePages total={rows.length} page={view.page} pages={view.pages} from={view.from} to={view.to} size={size} onPage={setPage} onSize={setSize} />
           </section>
           {!done && <p className="text-xs text-text-muted">Bank only: post it in Tally (charges, interest, a transfer, any ledger), enter a customer receipt or supplier payment on its own screen and click Match again, or explain why it stays out. When nothing is left to look at, finish the month.</p>}
         </>
@@ -739,69 +772,6 @@ const RememberedModal: React.FC<{ company: string; onClose: () => void }> = ({ c
             <li key={k} className="flex items-center justify-between gap-2 border-t border-border pt-1"><span>{k.startsWith('in|') ? 'Money from' : 'Money to'} <b>{v.name || k.slice(k.indexOf('|') + 1)}</b> goes to <b>{v.ledger}</b> <span className="text-text-muted">({v.n}x)</span></span>
               <button type="button" onClick={() => forget('ledger', k)} aria-label={`Forget ${k}`} className="px-2 py-1 rounded-md border border-border font-bold hover:bg-surface-raised">Forget</button></li>))}</ul>
         </>)}
-    </Modal>
-  );
-};
-
-type TplRow = { row: number; direction: 'in' | 'out'; sheet: string; line_id: number | null; ok: boolean; skipped?: boolean; message: string; party: string; ref: string; amount: number | null; date: string };
-type TplCheck = { rows: TplRow[]; counts: { ok: number; problems: number; skipped: number; in: number; out: number } };
-type TplPosted = { done: { line_id: number; direction: 'in' | 'out'; party: string; doc: string; amount: number }[]; failed: { line_id: number; direction: string; party: string; doc: string; message: string }[] };
-
-/** The filled "no match" template: every row is checked first (nothing posted), then each ready row's invoice / bill and its Receipt / Payment are posted. */
-const TemplateImportModal: React.FC<{ review: Review; onClose: () => void; onDone: (r: Review) => void }> = ({ review, onClose, onDone }) => {
-  const { error, success } = useToast();
-  const qc = useQueryClient();
-  const [file, setFile] = useState<File | null>(null);
-  const [check, setCheck] = useState<TplCheck | null>(null);
-  const [result, setResult] = useState<TplPosted | null>(null);
-  const [busy, setBusy] = useState('');
-  const send = async (f: File, post: boolean) => {
-    const form = new FormData(); form.append('file', f); form.append('post', post ? 'true' : 'false');
-    return (await api.post(`/banking/reconciliations/${review.id}/unmatched-import`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 })).data;
-  };
-  const pickFile = async (f: File | undefined) => {
-    if (!f) return;
-    setFile(f); setCheck(null); setResult(null); setBusy('check');
-    try { setCheck(await send(f, false)); } catch (e) { error('The file was not read', apiError(e, 'Use the template downloaded from this screen.')); setFile(null); } finally { setBusy(''); }
-  };
-  const post = async () => {
-    if (!file || !check) return;
-    if (!window.confirm(`Post ${check.counts.ok} row(s)? For each one the invoice or bill is posted in Tally, then the Receipt or Payment of its bank line.`)) return;
-    setBusy('post');
-    try {
-      const r = await send(file, true) as Review & { imported: TplPosted };
-      onDone(r); setResult(r.imported); setCheck(null); setFile(null);
-      qc.invalidateQueries({ queryKey: ['unpaid-invoices'] }); qc.invalidateQueries({ queryKey: ['unpaid-bills'] });
-      if (r.imported.failed.length) error('Some rows were not fully posted', `${r.imported.failed.length} row(s): see the list.`);
-      else success('Posted', `${r.imported.done.length} row(s): invoice / bill and Receipt / Payment.`);
-    } catch (e) { error('Not posted', apiError(e, 'Tally did not accept it.')); } finally { setBusy(''); }
-  };
-  const shown = (check?.rows || []).filter((r) => !r.skipped);
-  return (
-    <Modal label="Import filled template" title="Import the filled no-match template" wide onClose={onClose}
-      footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Close</button>
-        {check && check.counts.ok > 0 && <button type="button" disabled={!!busy} onClick={post} data-testid="template-post" className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">{busy === 'post' ? 'Posting in Tally...' : `Post ${check.counts.ok} ready row${check.counts.ok === 1 ? '' : 's'}`}</button>}</>}>
-      <div className="text-text-muted">Download the invoices (money in) and / or the bills (money out) Excel from <b>More ▾</b>, fill the customer / supplier (and bill number, ledger) of the lines you want, save it and choose it here. Nothing is posted until you click Post.</div>
-      <input type="file" accept=".xlsx" aria-label="Filled template" data-testid="template-file" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} className="mt-2 text-xs" />
-      {busy === 'check' && <div className="mt-2 text-text-muted">Checking every row against Tally...</div>}
-      {check && (
-        <div className="mt-3" data-testid="template-check">
-          <div className="font-semibold">{check.counts.ok} ready ({check.counts.in} invoice(s) + receipt(s), {check.counts.out} bill(s) + payment(s)){check.counts.problems ? `, ${check.counts.problems} to correct` : ''}{check.counts.skipped ? `, ${check.counts.skipped} not filled in (left for later)` : ''}</div>
-          <table className="w-full text-xs mt-1"><tbody>{shown.map((r) => (
-            <tr key={`${r.direction}${r.row}`} className="border-t border-border align-top">
-              <td className="px-2 py-1.5 whitespace-nowrap">{r.direction === 'in' ? 'Invoice' : 'Bill'} · row {r.row}</td>
-              <td className="px-2 py-1.5 font-mono">{r.date ? dmy(r.date) : ''}</td><td className="px-2 py-1.5 text-right font-mono">{r.amount != null ? formatINR(r.amount) : ''}</td>
-              <td className="px-2 py-1.5"><b>{r.party}</b>{r.ref ? ` · ${r.ref}` : ''}</td>
-              <td className={`px-2 py-1.5 ${r.ok ? 'text-success' : 'text-error'}`}>{r.message}</td></tr>))}</tbody></table>
-        </div>)}
-      {result && (
-        <div className="mt-3" data-testid="template-result">
-          <div className="font-semibold">{result.done.length} row(s) posted{result.failed.length ? `, ${result.failed.length} not fully posted` : ''}.</div>
-          <ul className="mt-1 space-y-1">
-            {result.done.map((d) => <li key={d.line_id} className="text-success">{formatINR(d.amount)} · {d.party} · {d.doc}: {d.direction === 'in' ? 'invoice and Receipt' : 'bill and Payment'} posted.</li>)}
-            {result.failed.map((d) => <li key={d.line_id} className="text-error">{d.party} · {d.doc}: {d.message}</li>)}
-          </ul>
-        </div>)}
     </Modal>
   );
 };

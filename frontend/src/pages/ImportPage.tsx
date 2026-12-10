@@ -8,7 +8,6 @@ import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
-import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { StatCard } from '../components/Common/StatCard';
 import { ConfirmDeleteModal } from '../components/Customers/ConfirmDeleteModal';
 import { downloadError, downloadFile } from '../utils/download';
@@ -196,7 +195,7 @@ export const ImportPage: React.FC = () => {
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
-        </select><NewCompanyButton /></>} />
+        </select></>} />
 
       {canBill && canInvoice && (
         <div className="flex gap-1.5" role="tablist" aria-label="What to import">

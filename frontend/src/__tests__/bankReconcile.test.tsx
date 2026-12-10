@@ -114,7 +114,7 @@ describe('Bank reconciliation', () => {
     await screen.findByTestId('bridge');
     expect(screen.getByTestId('bridge').textContent).toMatch(/not in Tally yet\./);
     expect(within(screen.getByTestId('toolbar')).getAllByRole('button').map((b) => b.textContent)).toEqual(expect.arrayContaining(['More ▾']));
-    expect(screen.queryByTestId('template-import-open')).toBeNull();                 // closed menu: its items are not on the screen
+    expect(screen.queryByTestId('template-download')).toBeNull();                    // closed menu: its items are not on the screen
     expect(screen.queryByRole('button', { name: /^Excel/ })).toBeNull();
     fireEvent.click(screen.getByTestId('box-suggested'));                            // a box filters the list
     expect(screen.getByTestId('box-suggested').getAttribute('aria-pressed')).toBe('true');
@@ -286,37 +286,39 @@ describe('Bank reconciliation', () => {
     await waitFor(() => expect(screen.queryByTestId('settle-result')).toBeNull());
   });
 
-  it('the filled no-match template is checked first, then each ready row posts its invoice / bill and Receipt / Payment', async () => {
-    const dep = (id: number, d: string, amt: number) => ({ id, date: d, narration: 'UPI', ref: '', pay_ref: '', pay_mode: 'UPI', out: 0, in: amt, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null });
-    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep(5, '2026-11-10', 6000)] });
+  it('More offers the invoices and bills as separate Excel files, and no import', async () => {
+    const dep = { id: 5, date: '2026-11-10', narration: 'UPI', ref: '', pay_ref: '', pay_mode: 'UPI', out: 0, in: 6000, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null };
+    const box = await toReview({ ...REVIEW, lines: [...REVIEW.lines, dep] });
     fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
     await screen.findByTestId('bridge');
-    fireEvent.click(screen.getByTestId('more-open'));      // the Excel downloads and the import sit in the More menu
+    fireEvent.click(screen.getByTestId('more-open'));
     expect((screen.getByTestId('template-download-in') as HTMLButtonElement).disabled).toBe(false);     // invoices (money in): a deposit is waiting
     expect(screen.getByTestId('template-download-out')).toBeTruthy();                                    // bills (money out): its own file
     expect(screen.getByTestId('template-download')).toBeTruthy();                                        // or both in one
-    fireEvent.click(screen.getByTestId('template-import-open'));
-    const CHECK = { rows: [
-      { row: 2, direction: 'in', sheet: 'Invoices (money in)', line_id: 5, ok: true, message: 'Ready: the invoice and its Receipt are posted.', party: 'Rani Stores', ref: 'INV-77', amount: 1180, date: '2026-11-02' },
-      { row: 3, direction: 'in', sheet: 'Invoices (money in)', line_id: 6, ok: false, message: "'Newperson' is not a customer in Tally. To create a new customer, type Yes in the New column.", party: 'Newperson', ref: '', amount: 3000, date: '2026-11-03' },
-      { row: 4, direction: 'out', sheet: 'Bills (money out)', line_id: 7, ok: false, skipped: true, message: 'Not filled in: left for later.', party: '', ref: '', amount: 2000, date: '2026-11-05' }],
-      counts: { ok: 1, problems: 1, skipped: 1, in: 1, out: 0 } };
-    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECK });
-    fireEvent.change(screen.getByTestId('template-file'), { target: { files: [new File(['x'], 'filled.xlsx')] } });
-    const check = await screen.findByTestId('template-check');
-    expect(check.textContent).toContain('1 ready');
-    expect(check.textContent).toContain('1 to correct');
-    expect(check.textContent).toContain('1 not filled in');
-    expect(check.textContent).toContain('type Yes in the New column');
-    expect(check.textContent).not.toContain('Not filled in: left for later');          // skipped rows are counted, not listed
-    expect((vi.mocked(api.post).mock.calls.at(-1)![1] as FormData).get('post')).toBe('false');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, imported: { done: [{ line_id: 5, direction: 'in', party: 'Rani Stores', doc: 'INV-77', amount: 1180 }], failed: [] } } });
-    fireEvent.click(screen.getByTestId('template-post'));
-    const res = await screen.findByTestId('template-result');
-    expect((vi.mocked(api.post).mock.calls.at(-1)![1] as FormData).get('post')).toBe('true');
-    expect(res.textContent).toContain('1 row(s) posted');
-    expect(res.textContent).toContain('Rani Stores · INV-77: invoice and Receipt posted');
+    expect(screen.queryByRole('menuitem', { name: /Import filled template/ })).toBeNull();
+  });
+
+  it('long lists are split into numbered pages of 10; search looks through every page', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ id: 100 + i, date: '2026-11-10', narration: `UPI PAYER-${String(i + 1).padStart(2, '0')}`, ref: '', pay_ref: '', pay_mode: 'UPI',
+      out: 0, in: 100 + i, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null }));
+    const box = await toReview({ ...REVIEW, lines: many, books_only: [] });
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    const nav = () => screen.getByRole('navigation', { name: 'Line pages' });
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(10);
+    expect(nav().textContent).toContain('Showing 1-10 of 40 lines');
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Page 3' }));
+    expect(nav().textContent).toContain('Showing 21-30 of 40 lines');
+    expect(screen.getAllByTestId('bank-row')[0].textContent).toContain('PAYER-21');
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Next page' }));
+    expect(nav().textContent).toContain('Showing 31-40 of 40 lines');
+    expect((within(nav()).getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'PAYER-07' } });             // on page 4, finds a line of page 1
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: '' } });
+    expect(nav().textContent).toContain('Showing 1-10 of 40 lines');                                   // back at page 1
+    fireEvent.change(screen.getByLabelText('Lines per page'), { target: { value: '50' } });
+    expect(screen.getAllByTestId('bank-row')).toHaveLength(40);
   });
 
   it('Remembered lists what TallyFlow learned and forgets a line; Posted batches undoes a batch', async () => {

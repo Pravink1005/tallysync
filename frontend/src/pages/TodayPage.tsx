@@ -6,6 +6,7 @@ import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { PageHeader } from '../components/Common/PageHeader';
 import { StatCard } from '../components/Common/StatCard';
 import { usePendingSummary, useCanUsePending } from '../components/Pending/usePending';
@@ -109,12 +110,13 @@ export const TodayPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader icon={Home} title={`${greeting()}${user?.full_name ? `, ${user.full_name.split(' ')[0]}` : ''}. Here is your day.`}
         subtitle={`${company || 'No company open in Tally'} · ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
-        actions={
+        actions={<>
           <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
             className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
             {companies.length === 0 && <option value="">No company open in Tally</option>}
             <CompanyOptions companies={companies} />
           </select>
+          <NewCompanyButton /></>
         } />
 
       {attention.some((a) => a.tone !== 'info') && (
