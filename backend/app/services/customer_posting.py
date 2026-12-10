@@ -3,6 +3,7 @@ screens and for entries saved while Tally was offline (Pending)."""
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,6 +29,13 @@ class InvoiceLine(BaseModel):
     description: str = Field("", max_length=200)
     amount: float = Field(..., gt=0, description="Amount before GST")
     gst_rate: float = Field(0, ge=0, le=100, description="0 = no GST; any rate, e.g. 5, 12, 18, 28 or 0.25")
+    gst_amount: Optional[float] = Field(None, ge=0, description="Exact GST of this line, sent when the price included GST so the total matches to the paisa")
+
+    @model_validator(mode="after")
+    def _gst_fits_the_rate(self):
+        if self.gst_amount is not None and abs(self.gst_amount - self.amount * self.gst_rate / 100) > 1:
+            raise ValueError(f"GST of Rs. {self.gst_amount:,.2f} does not fit {self.gst_rate:g}% of Rs. {self.amount:,.2f}.")
+        return self
 
 
 class InvoiceRequest(BaseModel):
@@ -39,6 +47,7 @@ class InvoiceRequest(BaseModel):
     lines: List[InvoiceLine] = Field(default_factory=list, description="One or more lines")
     gst_kind: str = Field("intra", pattern="^(intra|inter)$", description="intra: CGST + SGST; inter: IGST")
     credit_days: Optional[int] = Field(None, ge=0, le=365)
+    attachment_ids: List[str] = Field(default_factory=list, description="Uploaded copies of the invoice (POST /api/attachments first)")
     # one-line form (kept for older screens / API users)
     sales_ledger: str = ""
     description: str = Field("", max_length=200)
@@ -89,6 +98,11 @@ def invoice_figures(req: InvoiceRequest) -> Dict[str, Any]:
     for ln in req.lines:
         base = round(ln.amount, 2)
         line_tax = invoices.gst_lines(base, ln.gst_rate, req.gst_kind) if ln.gst_rate else []
+        if ln.gst_rate and ln.gst_amount is not None:
+            gst = round(ln.gst_amount, 2)
+            # the odd paisa goes to CGST, as the screen shows it (round() would give it to SGST at times)
+            half = float((Decimal(str(gst)) / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            line_tax = [("IGST", gst)] if req.gst_kind == "inter" else [("CGST", half), ("SGST", round(gst - half, 2))]
         for kind, amt in line_tax:
             taxes[kind] = round(taxes.get(kind, 0.0) + amt, 2)
         lines.append({"ledger": " ".join(ln.ledger.split()), "group": " ".join(ln.group.split()) or "Sales Accounts",
@@ -138,6 +152,7 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
 
     d = check_invoice_offline(req)
     company_open(req.company)
+    atts = attachments.validate_ids(db, req.attachment_ids, req.company, user)
     tally_gateway.clear_read_cache()  # fresh: a ledger or invoice may have been added in Tally
     m = tally_gateway.fetch_masters(req.company)
     details = m.get("ledger_details") or {}
@@ -208,6 +223,8 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
         credit_terms.get_terms(db, req.company, "customer"), customer)
     host, port = tally_gateway._tally_host(), tally_gateway._tally_port()
     narration = "; ".join(x["description"] for x in fig["lines"] if x["description"]) or f"Invoice {invoice_no} to {customer}"
+    if atts:
+        narration += " " + attachments.narration_note(atts)
 
     def _post():
         created = []
@@ -244,11 +261,12 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
     if not res.get("success"):
         raise _tally_err(res, "invoice")
     invoices.remember_number(db, req.company, invoice_no)
+    attachments.link(db, atts, kind="invoice", ref=invoice_no, vendor=customer, user=user)
     total = fig["total"]
     details_rec = {"company": req.company, "date": d.replace("-", ""), "vendor": customer, "ref": invoice_no,
                    "item": narration, "group": ", ".join(sales_lines), "amount": fig["taxable"],
                    "gst": ", ".join(f"{k} {a:,.2f}" for k, a in fig["taxes"]), "total": total, "credit_days": days}
-    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user, atts=atts)
     if not replace:   # Invoice_Entry.xlsx: Dr customer, Cr each sales ledger and each GST ledger
         _register(req.company, "invoice", d, [(customer, total, None)] + [(n, None, a) for n, a in sales_lines.items()]
                   + [(n, None, a) for n, a, _x in tax_ledgers])

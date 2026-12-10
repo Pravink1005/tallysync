@@ -201,3 +201,33 @@ def test_a_new_income_group_is_made_before_its_ledger(client, superadmin_headers
     r = client.post("/api/customers/invoices", json=body, headers=superadmin_headers)
     assert r.status_code == 201, r.text
     assert tally["masters"] == [("GROUP", "Hall Income", "Sales Accounts", False), ("LEDGER", "Hall Rent", "Hall Income", False)]
+
+
+def test_gst_included_sends_the_exact_gst_so_the_total_matches(client, superadmin_headers, tally):
+    # Rs. 1,180 and Rs. 100, both with 18% GST inside
+    body = {**BODY, "sales_ledger": "", "amount": 0, "lines": [
+        {"ledger": "Sales", "amount": 1000, "gst_rate": 18, "gst_amount": 180},
+        {"ledger": "Sales", "amount": 84.75, "gst_rate": 18, "gst_amount": 15.25}]}
+    r = client.post("/api/customers/invoices", json=body, headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    assert r.json()["total"] == 1280.0
+    assert round(sum(a for _n, a in tally["posted"][-1]["taxes"]), 2) == 195.25
+    assert [a for _n, a in tally["posted"][-1]["taxes"]] == [97.63, 97.62]      # 90 + 7.63 and 90 + 7.62, as on screen
+
+
+def test_a_gst_amount_that_does_not_fit_the_rate_is_refused(client, superadmin_headers, tally):
+    body = {**BODY, "sales_ledger": "", "amount": 0, "lines": [{"ledger": "Sales", "amount": 1000, "gst_rate": 18, "gst_amount": 500}]}
+    assert client.post("/api/customers/invoices", json=body, headers=superadmin_headers).status_code == 422
+    assert tally["posted"] == []
+
+
+def test_a_copy_of_the_invoice_can_be_attached(client, superadmin_headers, tally, monkeypatch, tmp_path):
+    from backend.app.services import attachments
+    monkeypatch.setattr(attachments, "attachments_root", lambda: tmp_path)
+    up = client.post("/api/attachments", data={"company": "QA_Company_A"}, files={"file": ("inv.pdf", b"%PDF-1.4 test", "application/pdf")},
+                     headers=superadmin_headers)
+    assert up.status_code == 201, up.text
+    r = client.post("/api/customers/invoices", json={**BODY, "attachment_ids": [up.json()["id"]]}, headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    files = client.get(f"/api/attachments?company=QA_Company_A&ref={r.json()['invoice_no']}", headers=superadmin_headers).json()
+    assert [(f["kind"], f["original_name"] if "original_name" in f else f["name"]) for f in files] == [("invoice", "inv.pdf")]

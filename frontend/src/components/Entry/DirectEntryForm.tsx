@@ -9,6 +9,7 @@ import { apiError } from '../../utils/customerChanges';
 import { canAddBank } from '../../utils/canAddBank';
 import { MASTER_GROUPS, MASTER_LEDGERS, masterGroupOf } from '../../utils/masterLedgers';
 import { TypeOrPick } from '../Common/TypeOrPick';
+import { GroupTag, groupFor } from '../Common/GroupTag';
 import { formatINR } from '../../utils/formatters';
 import type { HealthStatus, MastersData } from '../../types';
 
@@ -17,22 +18,13 @@ const input = 'w-full bg-background border border-border text-text text-sm round
 const lbl = 'block text-xs font-bold text-text-muted mb-1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-/** The switch at the top of Receipt / Payment: against an invoice (bill), or money with no invoice (bill) at all. */
-export const EntryKindSwitch: React.FC<{ direct: boolean; onChange: (direct: boolean) => void; doc: 'invoice' | 'bill' }> = ({ direct, onChange, doc }) => (
-  <div className="flex flex-wrap gap-2" role="group" aria-label="What is this for">
-    {([[false, doc === 'invoice' ? 'Against an invoice' : 'Against a bill'], [true, `No ${doc} (loan, capital, expense...)`]] as [boolean, string][]).map(([v, t]) => (
-      <button key={t} type="button" aria-pressed={direct === v} onClick={() => onChange(v)}
-        className={`px-4 py-2 rounded-lg border text-sm font-bold ${direct === v ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>))}
-  </div>
-);
-
-/** Pay a Bill keeps one form: this tick swaps the bill number for "what is it for". A button, so Enter in the form skips over it. */
-export const NoBillTick: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({ checked, onChange }) => (
+/** Payment and Receipt keep one form: this tick swaps the bill / invoice for "what is it for". A button, so Enter in the form skips over it. */
+export const NoBillTick: React.FC<{ checked: boolean; onChange: (v: boolean) => void; doc?: 'bill' | 'invoice' }> = ({ checked, onChange, doc = 'bill' }) => (
   <button type="button" role="checkbox" aria-checked={checked} onClick={() => onChange(!checked)}
     className="inline-flex items-center gap-2 text-xs font-semibold text-text-muted hover:text-text cursor-pointer">
     <span className={`w-4 h-4 rounded border flex items-center justify-center ${checked ? 'bg-primary border-primary text-white' : 'border-border bg-background'}`}>
       {checked && <Check className="w-3 h-3" />}</span>
-    I have no bill (loan, rent, salary...)
+    {doc === 'bill' ? 'I have no bill (loan, rent, salary...)' : 'I have no invoice (loan, capital, interest...)'}
   </button>
 );
 
@@ -98,7 +90,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
     e.preventDefault();
     setProblem(''); setDone('');
     const wrong = !name ? 'Choose the ledger: what is this money for?'
-      : isParty ? `'${name}' is a ${inn ? 'customer or supplier' : 'supplier or customer'}. ${single ? 'Untick "I have no bill" to pay their bill.' : `Use "Against ${inn ? 'an invoice' : 'a bill'}" for them.`}`
+      : isParty ? `'${name}' is a ${inn ? 'customer or supplier' : 'supplier or customer'}. ${single ? `Untick "I have no ${doc}" to ${inn ? 'receive against their invoice' : 'pay their bill'}.` : `Use "Against ${inn ? 'an invoice' : 'a bill'}" for them.`}`
         : isNew && !finalGroup ? `'${name}' is a new ledger: choose the Tally group it goes under.`
           : value <= 0 ? 'Enter the amount.'
             : mode !== 'Cash' && !chosenBank ? 'Choose the bank account.'
@@ -200,6 +192,9 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
 
   const paidFrom = mode === 'Cash' ? 'Cash' : chosenBank || 'Bank';
   const forWhat = name || 'What it is for';
+  const moneyGroup = mode === 'Cash' ? 'Cash-in-Hand' : groupFor(masters?.ledger_groups, chosenBank, chosenBank ? 'Bank Accounts' : '');
+  const money: [string, string] = [paidFrom, moneyGroup];
+  const other: [string, string] = [forWhat, finalGroup];
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full items-start">
       {form}
@@ -213,11 +208,12 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
           <div className="flex justify-between gap-2"><span className="text-text-muted">Voucher Date:</span><span className="font-semibold text-text">{date || 'N/A'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-text-muted">Against {doc}:</span><span className="font-semibold text-warn">No {doc}</span></div>
           <div className="border-t border-border pt-2 space-y-1.5">
-            {([['Dr', inn ? paidFrom : forWhat], ['Cr', inn ? forWhat : paidFrom]] as [string, string][]).map(([side, who]) => (
+            {([['Dr', ...(inn ? money : other)], ['Cr', ...(inn ? other : money)]] as [string, string, string][]).map(([side, who, under]) => (
               <div key={side} className="flex justify-between items-center gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className={`text-3xs font-bold px-1 rounded ${side === 'Dr' ? 'text-primary bg-primary/10' : 'text-success bg-success/10'}`}>{side}</span>
                   <span className="text-text truncate">{who}</span>
+                  <GroupTag group={under} />
                 </div>
                 <span className="font-mono font-bold text-text">{formatINR(value)}</span>
               </div>))}

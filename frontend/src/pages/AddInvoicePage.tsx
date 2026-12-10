@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Clock, FileText, Pencil, Plus, Search, Trash2, WifiOff, X } from 'lucide-react';
@@ -11,13 +11,16 @@ import { apiError } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { PageHeader } from '../components/Common/PageHeader';
+import { GroupTag, groupFor } from '../components/Common/GroupTag';
 import { MASTER_LEDGERS, masterGroupOf } from '../utils/masterLedgers';
 import { TypeOrPick } from '../components/Common/TypeOrPick';
+import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
+import { uploadFiles, useRefreshAttachments } from '../components/Attachments/attachments';
 
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
   gst_rates: number[]; credit_days: { default: number; suppliers: Record<string, number> };
-  income_groups?: string[]; ledger_groups?: Record<string, string>;
+  income_groups?: string[]; ledger_groups?: Record<string, string>; group_of_customer?: Record<string, string>;
   prefix?: string; offline?: boolean; as_of?: string | null;
 }
 
@@ -30,6 +33,8 @@ const INCOME_GROUPS = ['Sales Accounts', 'Direct Incomes', 'Indirect Incomes'];
 const newLine = (ledger = ''): Line => ({ id: lineSeq++, ledger, group: 'Sales Accounts', description: '', amount: '', rate: '', customRate: '' });
 const lineRate = (l: Line) => (l.rate === 'custom' ? parseFloat(l.customRate) || 0 : parseFloat(l.rate) || 0);
 
+const seg = (on: boolean) => `px-3 py-1.5 ${on ? 'bg-primary text-white' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`;
+const segBox = 'flex rounded-lg border border-border overflow-hidden text-2xs font-bold';
 const today = () => new Date().toISOString().slice(0, 10);
 const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition';
 const lbl = 'block text-xs font-semibold text-text-muted mb-1.5';
@@ -38,16 +43,6 @@ const remembered = (key: string) => { try { return localStorage.getItem(key) || 
 const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* not important */ } };
 // What a new line starts with: a sales ledger, never just the first name in the alphabet ("Bank Interest").
 const usualSalesLedger = (names: string[]) => names.find((n) => /\bsales?\b/i.test(n)) || names.find((n) => !/interest|discount|round|dividend/i.test(n)) || 'Sales';
-
-const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
-  <section className="bg-surface border border-border rounded-xl p-4">
-    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-3">
-      <span className={`w-6 h-6 rounded-full grid place-items-center text-xs ${done ? 'bg-emerald-500 text-white' : 'bg-primary/15 text-primary'}`}>{done ? '✓' : n}</span>
-      {title}
-    </h3>
-    {children}
-  </section>
-);
 
 export const AddInvoicePage: React.FC = () => {
   const { companies, company, setCompany } = useCompanies();
@@ -73,6 +68,10 @@ export const AddInvoicePage: React.FC = () => {
   const [creditDays, setCreditDays] = useState('');
   const [lines, setLines] = useState<Line[]>(() => [newLine()]);
   const [kind, setKind] = useState<'intra' | 'inter'>('intra');
+  const [included, setIncluded] = useState(false);      // the typed amounts already hold the GST
+  const [files, setFiles] = useState<File[]>([]);       // copies of the invoice, uploaded when it is saved
+  const uploaded = useRef<{ key: string; ids: string[] } | null>(null);
+  const refreshAttachments = useRefreshAttachments();
   const [tried, setTried] = useState(false);
   const [done, setDone] = useState<null | { no: string; customer: string; total: number; vch: string | null; created: string[]; queued: boolean }>(null);
   const setLine = (id: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -150,17 +149,19 @@ export const AddInvoicePage: React.FC = () => {
   const ledgerNames = [...new Set([...(s?.income_ledgers || []), ...INCOME_GROUPS.flatMap((g) => MASTER_LEDGERS[g] || [])])];
 
   // Same sums as the server: GST per line (half each for CGST / SGST), added up per tax.
+  // GST included: the amount before GST and the GST add up to exactly what was typed.
   const figures = lines.map((l) => {
-    const base = r2(parseFloat(l.amount) || 0);
+    const typed = r2(parseFloat(l.amount) || 0);
     const rate = lineRate(l);
-    const gst = rate > 0 ? (kind === 'inter' ? r2(base * rate / 100) : 2 * r2(base * rate / 200)) : 0;
-    return { base, rate, gst };
+    const base = included && rate > 0 ? r2(typed * 100 / (100 + rate)) : typed;
+    const gst = rate <= 0 ? 0 : included ? r2(typed - base) : kind === 'inter' ? r2(base * rate / 100) : r2(2 * r2(base * rate / 200));
+    const cgst = included ? r2(gst / 2) : r2(base * rate / 200);
+    return { base, rate, gst, cgst, sgst: included ? r2(gst - cgst) : cgst };
   });
   const anyGst = figures.some((f) => f.rate > 0);
   const taxable = r2(figures.reduce((a, f) => a + f.base, 0));
-  const taxes: [string, number][] = !anyGst ? [] : kind === 'inter'
-    ? [['IGST', r2(figures.reduce((a, f) => a + (f.rate > 0 ? r2(f.base * f.rate / 100) : 0), 0))]]
-    : (() => { const h = r2(figures.reduce((a, f) => a + (f.rate > 0 ? r2(f.base * f.rate / 200) : 0), 0)); return [['CGST', h], ['SGST', h]] as [string, number][]; })();
+  const sum = (pick: (f: (typeof figures)[number]) => number) => r2(figures.reduce((a, f) => a + (f.rate > 0 ? pick(f) : 0), 0));
+  const taxes: [string, number][] = !anyGst ? [] : kind === 'inter' ? [['IGST', sum((f) => f.gst)]] : [['CGST', sum((f) => f.cgst)], ['SGST', sum((f) => f.sgst)]];
   const total = r2(taxable + taxes.reduce((a, [, v]) => a + v, 0));
 
   const problems = useMemo(() => {
@@ -181,17 +182,21 @@ export const AddInvoicePage: React.FC = () => {
     return p;
   }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines, editMode]);
 
+  const figuresOf = (l: Line) => figures[lines.indexOf(l)];
   const save = useMutation({
     mutationFn: async () => {
       const body = {
         invoice_date: date, gst_kind: kind,
-        lines: lines.map((l) => ({ ledger: l.ledger.trim(), group: l.group.trim() || 'Sales Accounts', group_parent: ledgerIsNew(l.ledger) && isNewGroup(l.group) ? 'Sales Accounts' : '', description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
+        lines: lines.map((l) => ({ ledger: l.ledger.trim(), group: l.group.trim() || 'Sales Accounts', group_parent: ledgerIsNew(l.ledger) && isNewGroup(l.group) ? 'Sales Accounts' : '', description: l.description.trim(),
+          amount: figuresOf(l).base, gst_rate: lineRate(l), ...(included && lineRate(l) > 0 ? { gst_amount: figuresOf(l).gst } : {}) })),
         credit_days: creditDays.trim() === '' ? null : days,
       };
       if (editRef) return (await api.put('/customers/invoices', { ...body, company, customer: existing || customer, original_ref: editRef })).data;
       if (pendingId) return (await api.put(`/pending/${pendingId}`, body)).data;
+      const key = company + '|' + files.map((f) => f.name + f.size).join(',');
+      if (files.length && uploaded.current?.key !== key) uploaded.current = { key, ids: await uploadFiles(company, files) };
       return (await api.post('/customers/invoices', {
-        ...body, company, customer: existing || customer, customer_group: finalGroup || 'Sundry Debtors', invoice_no: ownNo ? invoiceNo.trim() : '',
+        ...body, attachment_ids: files.length ? uploaded.current?.ids ?? [] : [], company, customer: existing || customer, customer_group: finalGroup || 'Sundry Debtors', invoice_no: ownNo ? invoiceNo.trim() : '',
       })).data;
     },
     onSuccess: (r) => {
@@ -213,6 +218,7 @@ export const AddInvoicePage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       qc.invalidateQueries({ queryKey: ['masters', company] });
       qc.invalidateQueries({ queryKey: ['pending'] });
+      setFiles([]); uploaded.current = null; refreshAttachments(); setIncluded(false);
       setCustomer(''); setInvoiceNo(''); setOwnNo(false); setCreditDays(''); setLines([newLine(lines[0].ledger.trim())]); setTried(false); setNewGroup('');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -283,10 +289,11 @@ export const AddInvoicePage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] min-[1760px]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-1">
-          {/* 1. Customer */}
-          <Step n={1} title="Customer" done={!!customer.trim() && (!isNew || !!finalGroup)}>
+      <form className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full items-start" onSubmit={submit} noValidate>
+        {/* Left: the invoice, in one box (like Add a Bill) */}
+        <div className="bg-surface border border-border rounded-xl shadow-xs p-4 space-y-4 min-w-0">
+          <div>
+            <span className={lbl}>Customer <span className="text-error">*</span></span>
             <div className="relative">
               <Search className="w-4 h-4 text-text-muted absolute left-3 top-3.5" />
               <input value={customer} aria-label="Customer" autoComplete="off" disabled={editMode} placeholder="Search a customer, or type a new name"
@@ -329,10 +336,9 @@ export const AddInvoicePage: React.FC = () => {
                 {group === '__new__' && <p className="text-xs text-text-muted">The group is created inside Sundry Debtors.</p>}
               </div>
             )}
-          </Step>
+          </div>
 
-          {/* 2. Invoice */}
-          <Step n={2} title="Invoice">
+          <div>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="sm:col-span-1">
                 <span className={lbl}>Invoice number</span>
@@ -360,12 +366,23 @@ export const AddInvoicePage: React.FC = () => {
                 <p className="text-xs text-text-muted mt-1">Due {due}</p>
               </div>
             </div>
-          </Step>
+          </div>
 
-        </div>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1">
-          {/* 3. What was sold */}
-          <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
+          <div className="border-t border-border pt-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-2xs uppercase tracking-wider text-text-muted font-bold">GST is</span>
+                <div className={segBox} role="radiogroup" aria-label="GST is">
+                  {([[false, 'Extra', 'GST is extra'], [true, 'Included', 'GST is included']] as [boolean, string, string][]).map(([v, text, full]) => (
+                    <button key={text} type="button" role="radio" aria-label={full} aria-checked={included === v} onClick={() => setIncluded(v)} className={seg(included === v)}>{text}</button>))}
+                </div>
+              </div>
+              <div className={segBox} role="radiogroup" aria-label="Customer state">
+                {([['intra', 'Same state: CGST + SGST'], ['inter', 'Other state: IGST']] as const).map(([k, t]) => (
+                  <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className={seg(kind === k)}>{t}</button>))}
+              </div>
+            </div>
+            <div>
             <div className="divide-y divide-border rounded-lg border border-border px-3">
               {lines.map((l, i) => {
                 const lb = i === 0 ? lbl : 'sr-only';
@@ -392,7 +409,7 @@ export const AddInvoicePage: React.FC = () => {
                         <input id={`inv-desc-${l.id}`} value={l.description} onChange={(e) => setLine(l.id, { description: e.target.value })} className={input} placeholder="e.g. Course fee, November" />
                       </div>
                       <div>
-                        <label className={lb} htmlFor={`inv-amount-${l.id}`}>Amount (₹){figures[i].rate > 0 ? ' pre-GST' : ''}</label>
+                        <label className={lb} htmlFor={`inv-amount-${l.id}`}>{figures[i].rate <= 0 ? 'Amount (₹)' : included ? 'Amount with GST' : 'Amount before GST'}</label>
                         <input id={`inv-amount-${l.id}`} type="number" min="0.01" step="0.01" value={l.amount} onChange={(e) => setLine(l.id, { amount: e.target.value })}
                           className={`${input} font-mono font-bold text-right`} placeholder="0.00" />
                       </div>
@@ -401,7 +418,7 @@ export const AddInvoicePage: React.FC = () => {
                         <select id={`inv-gst-${l.id}`} value={l.rate} onChange={(e) => setLine(l.id, { rate: e.target.value })} className={input}>
                           <option value="">No GST</option>
                           {(s?.gst_rates || [5, 12, 18, 28]).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                          <option value="custom">Custom rate...</option>
+                          <option value="custom">Other %...</option>
                         </select>
                         {l.rate === 'custom' && (
                           <input aria-label={`Custom GST rate line ${i + 1}`} type="number" min="0.01" max="100" step="0.01" value={l.customRate}
@@ -415,7 +432,7 @@ export const AddInvoicePage: React.FC = () => {
                         </div>
                       )}
                     </div>
-                    {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-1.5">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · Line total {formatINR(r2(figures[i].base + figures[i].gst))}</p>}
+                    {figures[i].gst > 0 && <p className="text-xs text-text-muted mt-1.5">GST {figures[i].rate}%: {formatINR(figures[i].gst)} · {included ? `Before GST ${formatINR(figures[i].base)}` : `Line total ${formatINR(r2(figures[i].base + figures[i].gst))}`}</p>}
                   </div>
                 );
               })}
@@ -426,42 +443,60 @@ export const AddInvoicePage: React.FC = () => {
                 <Plus className="w-4 h-4" /> Add another line
               </button>
             )}
-            {anyGst && (
-              <div className="mt-4 rounded-lg bg-surface-raised p-3">
-                <div className="text-xs font-semibold text-text-muted mb-2">Customer is in</div>
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Customer state">
-                  {([['intra', 'Same state (CGST + SGST)'], ['inter', 'Other state (IGST)']] as const).map(([k, t]) => (
-                    <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                      className={`px-3 py-2 rounded-lg border text-sm font-semibold ${kind === k ? 'bg-primary/10 text-primary border-primary' : 'border-border text-text-muted hover:text-text'}`}>{t}</button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </Step>
-        </div>
+            </div>
+          </div>
 
-        {/* Summary */}
-        <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1 lg:sticky lg:top-4 h-fit bg-surface border border-border rounded-xl p-4">
-          <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
-          <dl className="text-sm space-y-2">
-            <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
-              <dd className="font-semibold text-right truncate">{customer.trim() || '-'}{isNew && <span className="ml-1 text-2xs text-primary font-bold">NEW</span>}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-mono">{editMode || ownNo ? invoiceNo || '-' : s?.next_invoice_no || '-'}</dd></div>
-            {lines.length > 1 && <div className="flex justify-between"><dt className="text-text-muted">Lines</dt><dd>{lines.length}</dd></div>}
-            <div className="flex justify-between"><dt className="text-text-muted">Amount{anyGst ? ' before GST' : ''}</dt><dd className="font-mono">{formatINR(taxable)}</dd></div>
-            {taxes.map(([n, v]) => (
-              <div key={n} className="flex justify-between"><dt className="text-text-muted">{n}</dt><dd className="font-mono">{formatINR(v)}</dd></div>
-            ))}
-            <div className="flex justify-between border-t border-border pt-2 mt-1 font-bold"><dt>Total</dt><dd className="font-mono text-primary">{formatINR(total)}</dd></div>
-            <div className="flex justify-between"><dt className="text-text-muted">Due</dt><dd>{due}</dd></div>
-          </dl>
+          {!editMode && (
+            <AttachmentPicker label="Invoice copy" hint="Optional: JPG, PNG or PDF, up to 10 MB each." files={files} onChange={setFiles} disabled={save.isPending} />
+          )}
+
+          <div className="border-t border-border pt-3 flex flex-col gap-3">
           {tried && problems.length > 0 && (
             <ul className="mt-3 text-xs text-error space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
           )}
           <button type="submit" disabled={save.isPending || !s || !loaded}
-            className="mt-4 w-full py-3 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-60 transition">
+            className="w-full sm:w-auto sm:self-end px-7 py-3 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-bold disabled:opacity-60 transition">
             {save.isPending ? 'Saving...' : editMode ? `Save changes${total > 0 ? ` (${formatINR(total)})` : ''}` : `${s?.offline ? 'Save to Pending' : 'Save invoice'}${total > 0 ? ` of ${formatINR(total)}` : ''}`}
           </button>
+          </div>
+        </div>
+
+        {/* Right: what goes into Tally */}
+        <aside className="bg-surface border border-border rounded-xl p-3.5 shadow-xs space-y-2.5 min-w-0">
+          <div className="flex items-center gap-2 pb-2 border-b border-border">
+            <FileText className="w-3.5 h-3.5 text-success" />
+            <h3 className="font-bold text-2xs uppercase tracking-wider text-text">Sales Voucher Preview</h3>
+          </div>
+          <dl className="text-xs space-y-2">
+            <div className="flex justify-between gap-3"><dt className="text-text-muted">Company</dt><dd className="font-bold">{company}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt>
+              <dd className="font-semibold text-right truncate">{customer.trim() || '-'}{isNew && <span className="ml-1 text-2xs text-primary font-bold">NEW</span>}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-mono">{editMode || ownNo ? invoiceNo || '-' : s?.next_invoice_no || '-'}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-text-muted">Due</dt><dd>{due}</dd></div>
+            <div className="flex justify-between border-t border-border pt-2"><dt className="text-text-muted">Amount{anyGst ? ' before GST' : ''}</dt><dd className="font-mono">{formatINR(taxable)}</dd></div>
+            {taxes.map(([n, v]) => (
+              <div key={n} className="flex justify-between"><dt className="text-text-muted">{n}</dt><dd className="font-mono">{formatINR(v)}</dd></div>
+            ))}
+            <div className="flex justify-between items-baseline font-bold"><dt>Total</dt><dd className="font-mono text-base text-success" data-testid="invoice-total">{formatINR(total)}</dd></div>
+          </dl>
+          <div className="mt-3 border-t border-border pt-3" data-testid="invoice-entries">
+            <div className="text-2xs font-bold uppercase tracking-wider text-text-muted mb-2">Entries made in Tally</div>
+            <ul className="space-y-2 text-xs">
+              {([
+                ['Dr', customer.trim() || 'Customer', existing ? groupFor(s?.group_of_customer, existing, 'Sundry Debtors') : finalGroup || 'Sundry Debtors', total],
+                ...lines.map((l, i) => ['Cr', l.ledger.trim() || 'Sales ledger', groupInTally(l.ledger) || l.group.trim(), figures[i].base]),
+                ...taxes.map(([n, v]) => ['Cr', n, 'Duties & Taxes', v]),
+              ] as [string, string, string, number][]).map(([side, who, under, value], i) => (
+                <li key={i} className="flex justify-between items-start gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className={`text-3xs font-bold px-1 rounded ${side === 'Dr' ? 'text-primary bg-primary/10' : 'text-success bg-success/10'}`}>{side}</span>
+                    <span className="text-text break-words">{who}</span>
+                    <GroupTag group={under} />
+                  </div>
+                  <span className="font-mono font-bold text-text whitespace-nowrap">{formatINR(value)}</span>
+                </li>))}
+            </ul>
+          </div>
         </aside>
       </form>
     </div>

@@ -1,0 +1,1 @@
+import{d as e,f as t}from"./AuthContext-Ci6T_trg.js";t();var n=e(),r=({group:e})=>e?(0,n.jsx)(`span`,{className:`shrink-0 text-3xs font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded`,"data-testid":`group-tag`,children:e}):null,i=(e,t,n=``)=>Object.entries(e||{}).find(([e])=>e.toLowerCase()===t.trim().toLowerCase())?.[1]||n;export{i as n,r as t};

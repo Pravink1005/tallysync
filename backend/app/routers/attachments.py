@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
-from backend.app.deps import get_current_active_user, require_admin, require_permission, verify_company_scope
+from backend.app.deps import get_current_active_user, require_admin, verify_company_scope, require_any_permission
 from backend.app.models import Attachment, User
 from backend.app.services import attachments as svc
 from backend.app.services import voucher_folders
@@ -19,10 +19,8 @@ router = APIRouter(prefix="/api/attachments", tags=["Attachments"])
 
 
 def _can_add(user: User) -> None:
-    try:
-        require_permission("add_bill")(user)
-    except HTTPException:
-        require_permission("pay_bill")(user)
+    """Anyone who may enter a bill, payment, invoice or receipt may attach its file."""
+    require_any_permission("add_bill", "pay_bill", "add_invoice", "receive_payment")(user)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

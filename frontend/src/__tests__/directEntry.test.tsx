@@ -67,6 +67,7 @@ describe('Money with no invoice / bill', () => {
     type('Amount (₹)', '5000');
     expect(screen.getByTestId('direct-preview').textContent).toContain('Rent');
     expect(screen.getByTestId('direct-preview').textContent).toContain('5,000');
+    expect(screen.getAllByTestId('group-tag').map((e) => e.textContent)).toEqual(['Indirect Expenses', 'Bank Accounts']);   // ledger and bank, each with its group
     fireEvent.click(screen.getByRole('checkbox', { name: /I have no bill/ }));
     expect(untick).toHaveBeenCalledWith(false);
   });

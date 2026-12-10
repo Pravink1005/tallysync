@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock, HandCoins, Search, WifiOff, X } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, HandCoins, Search, WifiOff, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { useCompanies } from '../components/Common/useCompanies';
@@ -11,8 +11,9 @@ import { formatINR } from '../utils/formatters';
 import type { MastersData } from '../types';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { GroupTag, groupFor } from '../components/Common/GroupTag';
 import { AddBankModal } from '../components/Banking/AddBankModal';
-import { DirectEntryForm, EntryKindSwitch } from '../components/Entry/DirectEntryForm';
+import { DirectEntryForm, NoBillTick } from '../components/Entry/DirectEntryForm';
 import { useAuth } from '../context/AuthContext';
 import { canAddBank } from '../utils/canAddBank';
 
@@ -41,18 +42,6 @@ export const dmy = (s: string) => {
 const num = (v: string) => (v.trim() === '' ? 0 : Math.round(parseFloat(v) * 100) / 100 || 0);
 const input = 'w-full bg-background border border-border text-text text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition';
 const lbl = 'block text-xs font-semibold text-text-muted mb-1.5';
-
-const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
-  <section className="bg-surface border border-border rounded-xl p-4">
-    <h3 className="flex items-center gap-2.5 text-sm font-bold text-text mb-3">
-      <span className={`w-6 h-6 rounded-full grid place-items-center text-xs ${done ? 'bg-emerald-500 text-white' : 'bg-primary/15 text-primary'}`}>
-        {done ? '✓' : n}
-      </span>
-      {title}
-    </h3>
-    {children}
-  </section>
-);
 
 const DueChip: React.FC<{ inv: OpenInvoice }> = ({ inv }) =>
   inv.overdue_days ? (
@@ -226,8 +215,7 @@ export const ReceivePaymentPage: React.FC = () => {
           <CompanyOptions companies={companies} />
         </select>} />
 
-      <EntryKindSwitch direct={direct} onChange={setDirect} doc="invoice" />
-      {direct && <DirectEntryForm key={company} company={company} direction="in" />}
+      {direct && <DirectEntryForm key={company} company={company} direction="in" tick={<NoBillTick doc="invoice" checked onChange={setDirect} />} />}
       <div className={direct ? 'hidden' : 'space-y-3'}>
       {known && !invoice && (
         <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert" data-testid="no-invoice-alert">
@@ -256,10 +244,11 @@ export const ReceivePaymentPage: React.FC = () => {
         </div>
       )}
 
-      <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] min-[1760px]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)] items-start" onSubmit={submit} noValidate>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-1">
-          {/* 1. Customer */}
-          <Step n={1} title="Who paid?" done={!!known}>
+      <form className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full items-start" onSubmit={submit} noValidate>
+        {/* Left: the receipt, in one box */}
+        <div className="bg-surface border border-border rounded-xl shadow-xs p-4 space-y-4 min-w-0">
+          <div>
+            <span className={lbl}>Received from (customer) <span className="text-error">*</span></span>
             {known && !listOpen ? (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3">
                 <div>
@@ -320,10 +309,11 @@ export const ReceivePaymentPage: React.FC = () => {
                 )}
               </div>
             )}
-          </Step>
+            <div className="mt-2"><NoBillTick doc="invoice" checked={false} onChange={setDirect} /></div>
+          </div>
 
-          {/* 2. Invoice */}
-          <Step n={2} title="For which invoice?" done={!!known && (!!invoice || invoiceRef === '') && received > 0}>
+          <div>
+            <span className={lbl}>For which invoice?</span>
             {!known ? (
               <p className="text-sm text-text-muted">Choose the customer first.</p>
             ) : loadingOpen && !allOpen ? (
@@ -365,12 +355,9 @@ export const ReceivePaymentPage: React.FC = () => {
                 </label>
               </div>
             )}
-          </Step>
+          </div>
 
-        </div>
-        <div className="space-y-3 lg:col-start-1 lg:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1">
-          {/* 3. Payment */}
-          <Step n={3} title="How much and how?">
+          <div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className={lbl} htmlFor="rp-amount">Amount received (₹)</label>
@@ -447,28 +434,9 @@ export const ReceivePaymentPage: React.FC = () => {
               <AttachmentPicker label="Payment proof" hint="Optional: UTR screenshot, cheque or bank advice (JPG, PNG or PDF, up to 10 MB)."
                 files={files} onChange={setFiles} />
             </div>
-          </Step>
-        </div>
+          </div>
 
-        {/* Summary */}
-        <aside className="space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1 lg:sticky lg:top-4 h-fit">
-          <div className="bg-surface border border-border rounded-xl p-5">
-            <h3 className="text-sm font-bold text-text mb-3">Summary</h3>
-            <dl className="text-sm space-y-2">
-              <div className="flex justify-between gap-3"><dt className="text-text-muted">Customer</dt><dd className="font-semibold text-right truncate">{known || '-'}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-text-muted">Invoice</dt><dd className="font-semibold">{invoice ? invoice.ref : 'Advance'}</dd></div>
-              {invoice && <div className="flex justify-between"><dt className="text-text-muted">Due now</dt><dd className="font-mono">{formatINR(invoice.amount)}</dd></div>}
-              <div className="flex justify-between"><dt className="text-text-muted">Receiving</dt><dd className="font-mono text-success font-bold">{formatINR(received)}</dd></div>
-              {tdsAmt > 0 && <div className="flex justify-between"><dt className="text-text-muted">TDS</dt><dd className="font-mono">{formatINR(tdsAmt)}</dd></div>}
-              {wo > 0 && <div className="flex justify-between"><dt className="text-text-muted">Written off</dt><dd className="font-mono">{formatINR(wo)}</dd></div>}
-              {invoice && (
-                <div className="flex justify-between border-t border-border pt-2 mt-1 font-bold">
-                  <dt>Left after this</dt>
-                  <dd className={`font-mono ${left - wo > 0.004 ? 'text-warn' : 'text-success'}`}>{formatINR(Math.max(0, left - wo))}</dd>
-                </div>
-              )}
-            </dl>
-
+          <div className="border-t border-border pt-3 flex flex-col gap-3">
             {canWriteOff && (
               <label className="mt-3 flex items-start gap-2 text-xs text-text cursor-pointer rounded-lg bg-warn/10 border border-warn/30 p-2.5">
                 <input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} className="mt-0.5" />
@@ -480,9 +448,51 @@ export const ReceivePaymentPage: React.FC = () => {
               <ul className="mt-3 text-xs text-error space-y-1" role="alert">{problems.map((p) => <li key={p}>• {p}</li>)}</ul>
             )}
             <button type="submit" disabled={save.isPending}
-              className="mt-4 w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition">
+              className="w-full sm:w-auto sm:self-end px-7 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-60 transition">
               {save.isPending ? 'Saving in Tally...' : `Save receipt${received > 0 ? ` of ${formatINR(received)}` : ''}`}
             </button>
+          </div>
+        </div>
+
+        {/* Right: what goes into Tally */}
+        <aside className="space-y-3 min-w-0">
+          <div className="bg-surface border border-border rounded-xl p-3.5 shadow-xs space-y-2.5 text-xs" data-testid="receipt-preview">
+            <div className="flex items-center gap-2 pb-2 border-b border-border">
+              <FileText className="w-3.5 h-3.5 text-success" />
+              <h3 className="font-bold text-2xs uppercase tracking-wider text-text">Receipt Voucher Preview</h3>
+            </div>
+            <div className="bg-surface-raised rounded-lg p-2.5 border border-border space-y-2">
+              <div className="flex justify-between gap-2"><span className="text-text-muted">Company:</span><b className="text-text">{company}</b></div>
+              <div className="flex justify-between gap-2"><span className="text-text-muted">Voucher Date:</span><span className="font-semibold text-text">{date || 'N/A'}</span></div>
+              <div className="flex justify-between gap-2"><span className="text-text-muted">Against invoice:</span><span className="font-mono font-bold text-primary">{invoice ? invoice.ref : 'Advance'}</span></div>
+              <div className="border-t border-border pt-2 space-y-1.5">
+                {([
+                  ['Dr', mode === 'Cash' ? 'Cash' : bank || 'Bank', received, mode === 'Cash' ? 'Cash-in-Hand' : groupFor(masters?.ledger_groups, bank, 'Bank Accounts')],
+                  ...(tdsAmt > 0 ? [['Dr', 'TDS Receivable', tdsAmt, groupFor(masters?.ledger_groups, 'TDS Receivable')]] : []),
+                  ...(wo > 0 ? [['Dr', 'Discount (written off)', wo, '']] : []),
+                  ['Cr', known || 'Customer', received + tdsAmt + wo, groupFor(masters?.ledger_groups, known || '', 'Sundry Debtors')],
+                ] as [string, string, number, string][]).map(([side, who, value, under]) => (
+                  <div key={side + who} className="flex justify-between items-center gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className={`text-3xs font-bold px-1 rounded ${side === 'Dr' ? 'text-primary bg-primary/10' : 'text-success bg-success/10'}`}>{side}</span>
+                      <span className="text-text truncate">{who}</span>
+                      <GroupTag group={under} />
+                    </div>
+                    <span className="font-mono font-bold text-text">{formatINR(value)}</span>
+                  </div>))}
+              </div>
+              <div className="border-t border-border pt-2 flex justify-between items-baseline">
+                <span className="text-2xs uppercase font-bold text-text-muted">Total received:</span>
+                <span className="text-base font-mono font-bold text-success">{formatINR(received)}</span>
+              </div>
+              {invoice && (
+                <>
+                  <div className="flex justify-between"><span className="text-text-muted">Due now</span><span className="font-mono">{formatINR(invoice.amount)}</span></div>
+                  <div className="flex justify-between font-bold"><span>Left after this</span>
+                    <span className={`font-mono ${left - wo > 0.004 ? 'text-warn' : 'text-success'}`}>{formatINR(Math.max(0, left - wo))}</span></div>
+                </>
+              )}
+            </div>
           </div>
 
           {invoice && (invoice.payments?.length || 0) > 0 && (

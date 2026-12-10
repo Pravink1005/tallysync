@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from backend.app.db import get_db
 from backend.app.deps import require_permission, verify_company_scope, require_any_permission
 from backend.app.models import PendingEntry, User
+from backend.app.services import attachments
 from backend.app.services import (credit_terms, customer_changes, customer_posting as cp, excel_export as xl, invoices, pending_queue,
                                   receipts, tally_gateway, unpaid_bills, voucher_folders)
 from backend.app.services.customer_posting import InvoiceRequest, ReceiptRequest  # noqa: F401  (API models)
@@ -329,6 +330,7 @@ def invoice_setup(
         "prefix": invoices.get_prefix(db, company),
         "customers": customers,
         "customer_groups": list(m.get("debtor_groups") or ["Sundry Debtors"]),
+        "group_of_customer": {n: (m.get("ledger_details") or {}).get(n, {}).get("parent") or "" for n in customers},
         "income_ledgers": list(m.get("income_ledgers") or []),
         "income_groups": list(m.get("income_groups") or cp.INCOME_GROUPS),
         "ledger_groups": {n: (m.get("ledger_details") or {}).get(n, {}).get("parent") or "" for n in m.get("income_ledgers") or []},
@@ -361,6 +363,7 @@ def post_invoice_entry(db: Session, current_user: User, req: InvoiceRequest) -> 
     """Everything Add Invoice does after the permission check (also used by the Excel import, invoice by invoice)."""
     if not tally_gateway.is_tally_reachable():
         d = cp.check_invoice_offline(req)
+        attachments.validate_ids(db, req.attachment_ids, req.company, current_user)   # linked when the invoice is posted
         payload = req.model_dump()
         if not payload["invoice_no"].strip():
             waiting = _known_refs(req.company) + [pending_queue.payload_of(e).get("invoice_no") or "" for e in db.query(PendingEntry).filter(

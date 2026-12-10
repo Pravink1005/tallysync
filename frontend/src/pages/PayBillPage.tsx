@@ -39,6 +39,7 @@ import { focusSibling } from '../keyboard/keyboard';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { DirectEntryForm, NoBillTick } from '../components/Entry/DirectEntryForm';
 import { PageHeader } from '../components/Common/PageHeader';
+import { GroupTag, groupFor } from '../components/Common/GroupTag';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
 
@@ -1112,7 +1113,8 @@ export const PayBillPage: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5">
                     <span className="text-3xs font-bold text-primary bg-primary/10 px-1 rounded">Dr</span>
-                    <span className="text-text">{vendor || 'Supplier (Sundry Creditor)'}</span>
+                    <span className="text-text">{vendor || 'Supplier'}</span>
+                    <GroupTag group={groupFor(masters?.ledger_groups, vendor, 'Sundry Creditors')} />
                   </div>
                   <span className="font-mono font-bold text-text">
                     ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
@@ -1124,6 +1126,7 @@ export const PayBillPage: React.FC = () => {
                   <div className="flex items-center gap-1.5">
                     <span className="text-3xs font-bold text-success bg-success/10 px-1 rounded">Cr</span>
                     <span className="text-text">{paymentMode === 'Cash' ? 'Cash Account' : bankAccount}</span>
+                    <GroupTag group={paymentMode === 'Cash' ? 'Cash-in-Hand' : groupFor(masters?.ledger_groups, bankAccount, bankAccount ? 'Bank Accounts' : '')} />
                   </div>
                   <span className="font-mono font-bold text-text">
                     ₹{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00'}
