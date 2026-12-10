@@ -77,6 +77,7 @@ flowchart TD
 * **More ▾** holds everything used less often, in groups: *Not in Tally (Excel lists)* and *Add a statement*, *Look back* (Posted batches, Remembered, BRS, Excel) and *Match again*, *Close* and *Delete this reconciliation* (red).
 * **Invoices (money in) and Bills (money out) as separate Excel files.** From **More ▾** download *invoices - money in*, *bills - money out* or both in one file: a working list of the bank lines not in Tally. **Import filled template** has been removed from the screen.
 * **New company** is now only on **Today**, **Add Bill** and **Add Invoice** (removed from Bank reconciliation and Import from Excel).
+* **Add a new bank from the Receipt screen.** Under *Into bank account*, **+ Add a new bank** creates the bank ledger in Tally (with its opening balance) and selects it. Administrators only.
 * **Numbered pages.** The list shows 10 lines a page (or 25 / 50) with page numbers 1 2 3 ... at the bottom. The search box looks through every line, not only the page on screen, and starts again at page 1.
 
 ### v2.2.5
