@@ -16,10 +16,15 @@ from backend.app.services.supplier_report import iso
 from src.audit_service import log_activity
 
 
+INCOME_GROUPS = ["Sales Accounts", "Direct Incomes", "Indirect Incomes"]
+
+
 # ----------------------------------------------------------------------------- requests
 
 class InvoiceLine(BaseModel):
-    ledger: str = Field(..., min_length=1, description="Sales / income ledger (created under Sales Accounts if new)")
+    ledger: str = Field(..., min_length=1, description="Sales / income ledger (created under `group` if new)")
+    group: str = Field("Sales Accounts", description="Tally group for a NEW ledger; an existing ledger is never moved")
+    group_parent: str = Field("", description="Set only when `group` is a NEW group: the income group it is made inside")
     description: str = Field("", max_length=200)
     amount: float = Field(..., gt=0, description="Amount before GST")
     gst_rate: float = Field(0, ge=0, le=100, description="0 = no GST; any rate, e.g. 5, 12, 18, 28 or 0.25")
@@ -86,7 +91,9 @@ def invoice_figures(req: InvoiceRequest) -> Dict[str, Any]:
         line_tax = invoices.gst_lines(base, ln.gst_rate, req.gst_kind) if ln.gst_rate else []
         for kind, amt in line_tax:
             taxes[kind] = round(taxes.get(kind, 0.0) + amt, 2)
-        lines.append({"ledger": " ".join(ln.ledger.split()), "description": ln.description.strip(), "amount": base,
+        lines.append({"ledger": " ".join(ln.ledger.split()), "group": " ".join(ln.group.split()) or "Sales Accounts",
+                      "group_parent": ln.group_parent.strip(),
+                      "description": ln.description.strip(), "amount": base,
                       "gst_rate": ln.gst_rate, "gst": round(sum(a for _k, a in line_tax), 2)})
     taxable = round(sum(x["amount"] for x in lines), 2)
     order = ["IGST"] if req.gst_kind == "inter" else ["CGST", "SGST"]
@@ -156,6 +163,10 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
     income = list(m.get("income_ledgers") or [])
     ledger_of: Dict[str, str] = {}
     new_ledgers: List[str] = []
+    new_ledger_group: Dict[str, str] = {}
+    income_groups = list(m.get("income_groups") or INCOME_GROUPS)
+    new_income_groups: Dict[str, str] = {}      # new group -> the income group it is made inside
+    taken = {invoices.norm(g) for g in m.get("groups") or []}
     for ln in fig["lines"]:
         hit = next((x for x in income if invoices.norm(x) == invoices.norm(ln["ledger"])), None)
         if hit is None:
@@ -165,7 +176,15 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
                                     f"'{other}' is under '{details[other].get('parent')}' in Tally, not a sales / income ledger.")
             hit = ln["ledger"]
             if invoices.norm(hit) not in {invoices.norm(x) for x in new_ledgers}:
+                under = next((g for g in income_groups + list(new_income_groups) if invoices.norm(g) == invoices.norm(ln["group"])), None)
+                if under is None and ln["group_parent"] in income_groups and invoices.norm(ln["group"]) not in taken:
+                    under = ln["group"]
+                    new_income_groups[under] = ln["group_parent"]
+                if under is None:
+                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                        f"'{ln['group']}' is not an income group in Tally. Choose one of: {', '.join(income_groups)}.")
                 new_ledgers.append(hit)
+                new_ledger_group[hit] = under
         ledger_of[ln["ledger"]] = hit
     sales_lines: Dict[str, float] = {}
     for ln in fig["lines"]:
@@ -197,7 +216,8 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
             steps.append(("GROUP", group, "Sundry Debtors", False))
         if new_customer:
             steps.append(("LEDGER", customer, group, True))
-        steps += [("LEDGER", n, "Sales Accounts", False) for n in new_ledgers]
+        steps += [("GROUP", g, parent, False) for g, parent in new_income_groups.items()]
+        steps += [("LEDGER", n, new_ledger_group[n], False) for n in new_ledgers]
         steps += [("LEDGER", n, "Duties & Taxes", False) for n, _a, is_new in tax_ledgers if is_new]
         for kind, name, parent, billwise in steps:
             r = create_master_if_new(req.company, kind, name, parent, billwise, host, port)

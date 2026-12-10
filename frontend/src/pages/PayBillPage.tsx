@@ -37,7 +37,7 @@ import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
 import { focusSibling } from '../keyboard/keyboard';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
-import { DirectEntryForm, EntryKindSwitch } from '../components/Entry/DirectEntryForm';
+import { DirectEntryForm, NoBillTick } from '../components/Entry/DirectEntryForm';
 import { PageHeader } from '../components/Common/PageHeader';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
@@ -571,14 +571,13 @@ export const PayBillPage: React.FC = () => {
           )}
         </>} />
 
-      <EntryKindSwitch direct={direct} onChange={setDirect} doc="bill" />
-      {direct && <DirectEntryForm key={selectedCompany} company={selectedCompany} direction="out" />}
+      {direct && <DirectEntryForm key={selectedCompany} company={selectedCompany} direction="out" tick={<NoBillTick checked onChange={setDirect} />} />}
       <div className={direct ? 'hidden' : 'space-y-3'}>
 
       <OfflineNotice asOf={masters?.as_of} what="Payments" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full items-start">
         {/* Left column: the payment */}
         <div className="space-y-3">
           {/* Main Payment Form Card */}
@@ -665,10 +664,11 @@ export const PayBillPage: React.FC = () => {
                     </span>
                   ) : (
                     <span className="text-text-muted">
-                      Type any bill number to auto-detect company, vendor, and amount automatically.
+                      Pick a bill: company, supplier and amount fill in by themselves.
                     </span>
                   )}
                 </div>
+                <NoBillTick checked={false} onChange={setDirect} />
 
                 {/* Dropdown Suggestions */}
                 {isBillDropdownOpen && (
@@ -772,6 +772,9 @@ export const PayBillPage: React.FC = () => {
                     placeholder="Supplier name"
                     className="w-full bg-background border border-border text-text text-xs rounded py-2.5 px-3 focus:outline-none focus:border-primary transition-colors"
                   />
+                  {masters?.ledger_groups?.[vendor.trim()] && (
+                    <span className="text-2xs text-text-muted mt-1 block" data-testid="party-group">Tally group: <b className="text-text">{masters.ledger_groups[vendor.trim()]}</b></span>
+                  )}
                 </div>
 
                 {/* Payment Date */}

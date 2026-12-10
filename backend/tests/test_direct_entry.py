@@ -83,3 +83,17 @@ def test_a_bill_with_no_number_gets_a_reference_only_when_asked_and_never_with_g
         _bill()                                                       # blank without saying so is still refused
     with pytest.raises(ValidationError, match="needs the supplier's bill number"):
         _bill(no_number=True, amount=1180, gst_amount=180)
+
+
+def test_a_new_group_is_made_first_then_the_entry(client, superadmin_headers, posted):
+    r = client.post(URL, json=_body(direction="out", ledger="Site Tea", new_group="Site Expenses", new_group_parent="Indirect Expenses"),
+                    headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    assert [c[0] for c in posted] == ["create_master_if_new", "post_bank_entry"]
+    assert posted[0][1][:4] == ("QA Co", "GROUP", "Site Expenses", "Indirect Expenses")
+    assert posted[1][2]["new_ledger_group"] == "Site Expenses"
+
+
+def test_a_new_group_cannot_be_a_money_or_party_group(client, superadmin_headers, posted):
+    r = client.post(URL, json=_body(ledger="X Ledger", new_group="Sundry Debtors", new_group_parent="Indirect Expenses"), headers=superadmin_headers)
+    assert r.status_code == 422 and posted == []

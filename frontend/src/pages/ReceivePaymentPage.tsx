@@ -264,6 +264,7 @@ export const ReceivePaymentPage: React.FC = () => {
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3">
                 <div>
                   <div className="text-base font-bold text-text">{known}</div>
+                  {masters?.ledger_groups?.[known] && <div className="text-xs text-text-muted mt-0.5" data-testid="party-group">Tally group: <b className="text-text">{masters.ledger_groups[known]}</b></div>}
                   {(masters?.billwise_off || []).includes(known) && (
                     <div className="text-xs text-warn mt-1">Bill-wise is off for this customer in Tally: the money is recorded against the customer, not a single invoice.</div>
                   )}

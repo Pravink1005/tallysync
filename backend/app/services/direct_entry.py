@@ -23,8 +23,14 @@ from backend.app.services import cash_limit, receipts, tally_gateway
 TAG = "TF-DIRECT"
 MODES = ("Cash", "UPI", "Bank Cheque", "Net Banking (NEFT)")
 # where a NEW ledger may be created from this screen
-NEW_GROUPS: List[str] = ["Loans (Liability)", "Capital Account", "Current Liabilities", "Duties & Taxes", "Provisions",
-                         "Loans & Advances (Asset)", "Fixed Assets", "Indirect Expenses", "Direct Expenses", "Indirect Incomes", "Direct Incomes"]
+NEW_GROUPS: List[str] = [
+    "Capital Account", "Reserves & Surplus", "Current Assets", "Deposits (Asset)", "Loans & Advances (Asset)", "Stock-in-Hand",
+    "Current Liabilities", "Duties & Taxes", "Provisions", "Direct Expenses", "Direct Incomes", "Fixed Assets",
+    "Indirect Expenses", "Indirect Incomes", "Investments", "Loans (Liability)", "Secured Loans", "Unsecured Loans",
+    "Misc. Expenses (ASSET)", "Purchase Accounts", "Sales Accounts", "Suspense A/c", "Branch / Divisions",
+]
+# never made or used from here: money accounts, customers and suppliers
+NOT_HERE = {"bank accounts", "bank od a/c", "bank occ a/c", "cash-in-hand", "sundry debtors", "sundry creditors"}
 
 
 class DirectEntryRequest(BaseModel):
@@ -39,6 +45,7 @@ class DirectEntryRequest(BaseModel):
     instrument_date: str = Field(default="", description="Date written on the cheque (YYYY-MM-DD); empty = the entry date")
     note: str = Field(default="", max_length=200)
     new_group: str = Field(default="", description="Set only to create the ledger: the Tally group it goes under")
+    new_group_parent: str = Field(default="", description="Set only when new_group is a NEW group: the group it is made inside")
 
 
 def _err(msg: str, code: int = 422) -> HTTPException:
@@ -97,20 +104,31 @@ def post(db: Session, user: User, req: DirectEntryRequest) -> Dict[str, Any]:
         kind = parties[_key(ledger)]
         raise _err(f"'{names.get(_key(ledger), ledger)}' is a {kind}. Record it against their {'invoice' if kind == 'customer' else 'bill'} "
                    f"(or as an advance), not here.")
-    new_group = ""
+    new_group = make_inside = ""
     if _key(ledger) in names:
         ledger = names[_key(ledger)]
     elif req.new_group:
-        if req.new_group not in NEW_GROUPS:
+        usable = {_key(g): g for g in NEW_GROUPS + list(m.get("entry_groups") or [])}
+        if _key(req.new_group) in usable:
+            new_group = usable[_key(req.new_group)]
+        elif req.new_group_parent in NEW_GROUPS:
+            new_group, make_inside = " ".join(req.new_group.split()), req.new_group_parent
+            if _key(new_group) in NOT_HERE | {_key(g) for g in m.get("groups") or []}:
+                raise _err(f"'{new_group}' is already a group in Tally that cannot be used here. Type another name.")
+        else:
             raise _err("Choose the group for the new ledger from the list.")
-        new_group = req.new_group
     else:
         raise _err(f"'{ledger}' is not a ledger in {req.company} in Tally. To create it, choose the group it goes under.")
     if _key(ledger) == _key(money):
         raise _err("The ledger and the bank / cash account are the same.")
     contra = _key(ledger) in banks or _key(ledger) in cash
 
-    from src.tally_service import post_bank_entry
+    from src.tally_service import create_master_if_new, post_bank_entry
+    if make_inside:
+        made = tally_gateway.execute_tally_write(create_master_if_new, req.company, "GROUP", new_group, make_inside, False,
+                                                 tally_gateway._tally_host(), tally_gateway._tally_port())
+        if not made.get("success") and "already exists" not in str(made.get("line_error") or "").lower():
+            raise _err(f"Tally could not create the group '{new_group}': {made.get('line_error') or made.get('message')}", 400)
     note = " ".join(req.note.split())
     narration = f"{'Received' if req.direction == 'in' else 'Paid'} with no {'invoice' if req.direction == 'in' else 'bill'}: {note or ledger}"
     if ref:

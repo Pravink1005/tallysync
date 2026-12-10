@@ -11,19 +11,23 @@ import { apiError } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { NewCompanyButton } from '../components/Common/NewCompanyButton';
 import { PageHeader } from '../components/Common/PageHeader';
+import { MASTER_LEDGERS, masterGroupOf } from '../utils/masterLedgers';
+import { TypeOrPick } from '../components/Common/TypeOrPick';
 
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
   gst_rates: number[]; credit_days: { default: number; suppliers: Record<string, number> };
+  income_groups?: string[]; ledger_groups?: Record<string, string>;
   prefix?: string; offline?: boolean; as_of?: string | null;
 }
 
 /** One line of the invoice. rate: '' = no GST, a preset ('18'), or 'custom' with customRate. */
-interface Line { id: number; ledger: string; description: string; amount: string; rate: string; customRate: string }
+interface Line { id: number; ledger: string; group: string; description: string; amount: string; rate: string; customRate: string }
 const MAX_LINES = 50;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 let lineSeq = 1;
-const newLine = (ledger = ''): Line => ({ id: lineSeq++, ledger, description: '', amount: '', rate: '', customRate: '' });
+const INCOME_GROUPS = ['Sales Accounts', 'Direct Incomes', 'Indirect Incomes'];
+const newLine = (ledger = ''): Line => ({ id: lineSeq++, ledger, group: 'Sales Accounts', description: '', amount: '', rate: '', customRate: '' });
 const lineRate = (l: Line) => (l.rate === 'custom' ? parseFloat(l.customRate) || 0 : parseFloat(l.rate) || 0);
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -139,6 +143,11 @@ export const AddInvoicePage: React.FC = () => {
   })();
   const finalGroup = group === '__new__' ? newGroup.trim() : group;
   const ledgerIsNew = (name: string) => !!name.trim() && !!s && !s.income_ledgers.some((l) => norm(l) === norm(name));
+  // A ledger already in Tally keeps its group; only a new one can be put somewhere.
+  const groupInTally = (name: string) => Object.entries(s?.ledger_groups || {}).find(([n]) => norm(n) === norm(name))?.[1] || '';
+  const incomeGroups = s?.income_groups || INCOME_GROUPS;
+  const isNewGroup = (g: string) => !!g.trim() && !incomeGroups.some((x) => norm(x) === norm(g));
+  const ledgerNames = [...new Set([...(s?.income_ledgers || []), ...INCOME_GROUPS.flatMap((g) => MASTER_LEDGERS[g] || [])])];
 
   // Same sums as the server: GST per line (half each for CGST / SGST), added up per tax.
   const figures = lines.map((l) => {
@@ -162,6 +171,7 @@ export const AddInvoicePage: React.FC = () => {
     lines.forEach((l, i) => {
       const n = lines.length > 1 ? ` (line ${i + 1})` : '';
       if (!l.ledger.trim()) p.push(`Choose the sales / income ledger${n}.`);
+      if (ledgerIsNew(l.ledger) && !l.group.trim()) p.push(`Choose the Tally group${n}.`);
       if (!((parseFloat(l.amount) || 0) > 0)) p.push(`Enter the amount${n}.`);
       if (l.rate === 'custom') {
         const r = parseFloat(l.customRate);
@@ -175,7 +185,7 @@ export const AddInvoicePage: React.FC = () => {
     mutationFn: async () => {
       const body = {
         invoice_date: date, gst_kind: kind,
-        lines: lines.map((l) => ({ ledger: l.ledger.trim(), description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
+        lines: lines.map((l) => ({ ledger: l.ledger.trim(), group: l.group.trim() || 'Sales Accounts', group_parent: ledgerIsNew(l.ledger) && isNewGroup(l.group) ? 'Sales Accounts' : '', description: l.description.trim(), amount: r2(parseFloat(l.amount) || 0), gst_rate: lineRate(l) })),
         credit_days: creditDays.trim() === '' ? null : days,
       };
       if (editRef) return (await api.put('/customers/invoices', { ...body, company, customer: existing || customer, original_ref: editRef })).data;
@@ -356,18 +366,27 @@ export const AddInvoicePage: React.FC = () => {
         <div className="space-y-3 lg:col-start-1 lg:row-start-2 min-[1760px]:col-start-2 min-[1760px]:row-start-1">
           {/* 3. What was sold */}
           <Step n={3} title="What was sold" done={problems.every((p) => !/ledger|amount|GST rate/.test(p))}>
-            <datalist id="inv-ledgers">{(s?.income_ledgers || []).map((l) => <option key={l} value={l} />)}</datalist>
             <div className="divide-y divide-border rounded-lg border border-border px-3">
               {lines.map((l, i) => {
                 const lb = i === 0 ? lbl : 'sr-only';
                 return (
                   <div key={l.id} className="py-3" data-testid="invoice-line">
-                    <div className={`grid gap-3 items-start ${lines.length > 1 ? 'sm:grid-cols-[1.3fr_1.3fr_1fr_1fr_auto]' : 'sm:grid-cols-[1.3fr_1.3fr_1fr_1fr]'}`}>
+                    <div className="grid gap-3 items-start sm:grid-cols-2 mb-3">
                       <div>
                         <label className={lb} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
-                        <input id={`inv-ledger-${l.id}`} list="inv-ledgers" value={l.ledger} onChange={(e) => setLine(l.id, { ledger: e.target.value })} className={input} autoComplete="off" />
-                        {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under Sales Accounts.</p>}
+                        <TypeOrPick id={`inv-ledger-${l.id}`} value={l.ledger} options={ledgerNames} className={input} placeholder="Pick or type a name"
+                          onChange={(v) => { const g = masterGroupOf(v); setLine(l.id, { ledger: v, ...(INCOME_GROUPS.includes(g) ? { group: g } : {}) }); }} />
+                        {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under {l.group}.</p>}
                       </div>
+                      <div>
+                        <label className={lb} htmlFor={`inv-lgroup-${l.id}`}>Tally group <span className="text-error">*</span></label>
+                        <TypeOrPick id={`inv-lgroup-${l.id}`} options={incomeGroups} className={input} placeholder="Pick or type a group"
+                          value={groupInTally(l.ledger) || l.group}
+                          onChange={(v) => setLine(l.id, groupInTally(l.ledger) ? { group: v, ledger: '' } : { group: v })} />
+                        {ledgerIsNew(l.ledger) && isNewGroup(l.group) && <p className="text-xs text-text-muted mt-1">New group: made inside Sales Accounts.</p>}
+                      </div>
+                    </div>
+                    <div className={`grid gap-3 items-start ${lines.length > 1 ? 'sm:grid-cols-[1.6fr_1fr_1fr_auto]' : 'sm:grid-cols-[1.6fr_1fr_1fr]'}`}>
                       <div>
                         <label className={lb} htmlFor={`inv-desc-${l.id}`}>Description (optional)</label>
                         <input id={`inv-desc-${l.id}`} value={l.description} onChange={(e) => setLine(l.id, { description: e.target.value })} className={input} placeholder="e.g. Course fee, November" />

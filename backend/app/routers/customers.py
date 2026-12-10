@@ -330,6 +330,8 @@ def invoice_setup(
         "customers": customers,
         "customer_groups": list(m.get("debtor_groups") or ["Sundry Debtors"]),
         "income_ledgers": list(m.get("income_ledgers") or []),
+        "income_groups": list(m.get("income_groups") or cp.INCOME_GROUPS),
+        "ledger_groups": {n: (m.get("ledger_details") or {}).get(n, {}).get("parent") or "" for n in m.get("income_ledgers") or []},
         "gst_rates": list(invoices.GST_RATES),
         "credit_days": credit_terms.get_terms(db, company, "customer"),
     }

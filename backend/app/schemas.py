@@ -125,6 +125,8 @@ class MastersResponse(BaseModel):
     cash_balances: Dict[str, float] = {}  # cash in hand as per Tally
     billwise_off: List[str] = []  # suppliers / customers with bill-wise off in Tally
     all_ledgers: List[str] = []  # every ledger (for an entry with no invoice / bill)
+    ledger_groups: Dict[str, str] = {}  # the Tally group each ledger is under
+    entry_groups: List[str] = []  # groups an entry with no invoice / bill may go under (includes the company's own)
     items: List[str]
     banks: List[str]
     cash_ledgers: List[str]

@@ -42,7 +42,7 @@ INVOICE_COLS: List[Tuple[str, str, int, str, str]] = [
     ("date", "Invoice date", 13, "req", "Date of the invoice, e.g. 02-12-2026. Same for every line of one invoice."),
     ("party", "Customer name", 30, "req", "As the customer ledger in Tally. A new name becomes a new customer (you tick to allow it)."),
     ("ref", "Invoice no", 20, "opt", "Empty = TallyFlow gives the next number and the row is one invoice. Several lines on ONE invoice: same invoice number."),
-    ("ledger", "Sales ledger", 22, "req", "The income ledger in Tally, e.g. Sales. A new name is created under Sales Accounts (you tick to allow it)."),
+    ("ledger", "Sales ledger", 22, "req", "The income ledger in Tally, e.g. Sales. A new name is created under the Tally group in the last column (you tick to allow it)."),
     ("description", "Description", 28, "opt", "What was sold on this line. Printed on the invoice."),
     ("amount", "Amount before GST (Rs.)", 16, "req", "This line WITHOUT GST. More than 0."),
     ("gst_rate", "GST rate %", 10, "opt", "0, 5, 12, 18 or 28 (any rate works). Empty or 0 = no GST on this line."),
@@ -51,7 +51,11 @@ INVOICE_COLS: List[Tuple[str, str, int, str, str]] = [
     ("customer_group", "New customer group", 20, "opt", "Only for a customer not yet in Tally. Empty = Sundry Debtors."),
     ("gst_calc", "GST (worked out)", 13, "calc", "Amount x rate, filled by the formula. Not imported."),
     ("line_total", "Line total (worked out)", 15, "calc", "Amount + GST, filled by the formula. Not imported."),
+    # added later, so it sits last: files filled in the earlier template are still read
+    ("ledger_group", "Tally group (new sales ledger)", 22, "opt", "Only for a sales ledger not yet in Tally: Sales Accounts, Direct Incomes or Indirect Incomes. Empty = Sales Accounts."),
 ]
+INCOME_GROUPS = ["Sales Accounts", "Direct Incomes", "Indirect Incomes"]
+ADDED_LATER = {"ledger_group"}      # a file without these columns is still accepted
 COLS = {"bill": BILL_COLS, "invoice": INVOICE_COLS}
 SHEET = {"bill": "Bills", "invoice": "Invoices"}
 ROWS = 500
@@ -203,7 +207,8 @@ def build(kind: str, sections: Sequence[Dict[str, Any]] = (), parties: Sequence[
         secs.freeze_panes = "A2"
 
     lists = wb.create_sheet("Lists")
-    columns = {"A": list(GST_TYPES), "B": list(TDS_MODES), "C": list(dict.fromkeys(list(groups) + GROUPS)) if kind == "bill" else [],
+    columns = {"A": list(GST_TYPES), "B": list(TDS_MODES),
+               "C": list(dict.fromkeys(list(groups) + GROUPS)) if kind == "bill" else list(dict.fromkeys(INCOME_GROUPS + list(groups))),
                "D": sorted(set(parties), key=str.lower), "E": sorted(set(ledgers), key=str.lower)}
     for col, values in columns.items():
         for i, v in enumerate(values, start=1):
@@ -226,7 +231,9 @@ def build(kind: str, sections: Sequence[Dict[str, Any]] = (), parties: Sequence[
             dv(_col(kind, "tds_section"), f"='TDS sections'!$A$2:$A${len(codes) + 1}", "TDS section", "Choose a code from the TDS sections sheet.")
         if columns["E"]:
             dv(_col(kind, "item"), f"=Lists!$E$1:$E${len(columns['E'])}", "Item", "Not a ledger in Tally yet. Keep it only if it is right.", strict=False)
-    elif columns["E"]:
+    else:
+        dv(_col(kind, "ledger_group"), f"=Lists!$C$1:$C${len(columns['C'])}", "Tally group", "Not an income group. Keep it only if it is right.", strict=False)
+    if kind != "bill" and columns["E"]:
         dv(_col(kind, "ledger"), f"=Lists!$E$1:$E${len(columns['E'])}", "Sales ledger", "Not in Tally yet. Keep it only if it is right.", strict=False)
     for key, kw in (("amount", dict(type="decimal", operator="greaterThan", formula1="0")),
                     ("gst_rate", dict(type="decimal", operator="between", formula1="0", formula2="100")),

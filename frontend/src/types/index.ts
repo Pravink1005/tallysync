@@ -75,6 +75,10 @@ export interface MastersData {
   cash_ledgers: string[];
   /** Every ledger in the company (for an entry with no invoice / bill) */
   all_ledgers?: string[];
+  /** The Tally group each ledger is under */
+  ledger_groups?: Record<string, string>;
+  /** Groups an entry with no invoice / bill may go under (includes the company's own) */
+  entry_groups?: string[];
   customers?: string[];
   groups?: string[];
   fixed_assets?: string[];

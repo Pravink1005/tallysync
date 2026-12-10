@@ -42,7 +42,7 @@ def template(kind: str = Query(..., pattern=KIND), company: Optional[str] = Quer
             m = tally_gateway.fetch_masters(company)
             parties = list(m.get("vendors" if kind == "bill" else "customers") or [])
             ledgers = list(m.get("items" if kind == "bill" else "income_ledgers") or [])
-            groups = list(m.get("groups") or [])
+            groups = list(m.get("groups" if kind == "bill" else "income_groups") or [])
         except Exception:  # noqa: BLE001 - Tally offline: the plain template still works
             pass
     sections = [{"schedule": s.schedule, "serial": s.serial, "category": s.category, "rate_type": s.rate_type, "rate": s.rate,

@@ -709,6 +709,11 @@ def get_master_ledgers(company: str = "Demo", host: str | None = None, port: int
         "income_ledgers": sorted(n for n, d in details.items()
                                  if any(_is_under(d.get("parent"), g, group_parents) for g in ("sales accounts", "direct incomes", "indirect incomes"))),
         "debtor_groups": sorted({"Sundry Debtors"} | {n for n, _p in group_rows if _is_under(n, "sundry debtors", group_parents)}),
+        # groups of the company where an entry with no invoice / bill may go: not banks, cash, customers or suppliers
+        "entry_groups": sorted(n for n, _p in group_rows if not any(_is_under(n, g, group_parents) for g in (
+            "sundry debtors", "sundry creditors", "bank accounts", "bank od a/c", "bank occ a/c", "cash-in-hand"))),
+        "income_groups": sorted({"Sales Accounts", "Direct Incomes", "Indirect Incomes"} | {n for n, _p in group_rows if any(
+            _is_under(n, g, group_parents) for g in ("sales accounts", "direct incomes", "indirect incomes"))}),
         "creditor_groups": sorted({"Sundry Creditors"} | {n for n, _p in group_rows if _is_under(n, "sundry creditors", group_parents)}),
         "tax_ledgers": sorted(n for n, d in details.items() if _is_under(d.get("parent"), "duties & taxes", group_parents)),
         "billwise_off": sorted(n for n, d in details.items() if d.get("billwise") is False and (

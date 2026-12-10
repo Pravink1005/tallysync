@@ -60,6 +60,8 @@ def get_masters(
         cash_balances=dict(raw_masters.get("cash_balances") or {}),
         billwise_off=sorted(raw_masters.get("billwise_off", []) or []),
         all_ledgers=sorted(raw_masters.get("all_ledgers", []) or []),
+        entry_groups=list(raw_masters.get("entry_groups") or []),
+        ledger_groups={n: d.get("parent") or "" for n, d in (raw_masters.get("ledger_details") or {}).items() if d.get("parent")},
         items=sorted(clean_items) if clean_items else ["Goods/Services"],
         banks=sorted(raw_masters.get("banks", [])),
         cash_ledgers=sorted(raw_masters.get("cash_ledgers", [])),

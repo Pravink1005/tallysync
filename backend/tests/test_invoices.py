@@ -179,3 +179,25 @@ def test_permission(client, customer_a_headers, tally, TestingSessionLocal):
         with TestingSessionLocal() as db:
             db.query(User).filter(User.username == "qa_customer_a").first().permissions = old
             db.commit()
+
+
+def test_a_new_sales_ledger_goes_under_the_chosen_tally_group(client, superadmin_headers, tally):
+    body = {**BODY, "sales_ledger": "", "amount": 0, "lines": [{"ledger": "Interest Earned", "group": "Indirect Incomes", "amount": 100}]}
+    r = client.post("/api/customers/invoices", json=body, headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    assert tally["masters"] == [("LEDGER", "Interest Earned", "Indirect Incomes", False)]
+
+
+def test_a_new_sales_ledger_cannot_go_under_a_group_that_is_not_income(client, superadmin_headers, tally):
+    body = {**BODY, "sales_ledger": "", "amount": 0, "lines": [{"ledger": "Oddity", "group": "Fixed Assets", "amount": 100}]}
+    r = client.post("/api/customers/invoices", json=body, headers=superadmin_headers)
+    assert r.status_code == 422 and "not an income group" in r.json()["detail"]
+    assert tally["masters"] == [] and tally["posted"] == []
+
+
+def test_a_new_income_group_is_made_before_its_ledger(client, superadmin_headers, tally):
+    body = {**BODY, "sales_ledger": "", "amount": 0,
+            "lines": [{"ledger": "Hall Rent", "group": "Hall Income", "group_parent": "Sales Accounts", "amount": 100}]}
+    r = client.post("/api/customers/invoices", json=body, headers=superadmin_headers)
+    assert r.status_code == 201, r.text
+    assert tally["masters"] == [("GROUP", "Hall Income", "Sales Accounts", False), ("LEDGER", "Hall Rent", "Hall Income", False)]

@@ -148,7 +148,7 @@ def read_rows(content: bytes, kind: str) -> List[Dict[str, Any]]:
     head = list(next(rows_iter, ()) or ())
     for i, (_k, h, _w, t, _n) in enumerate(cols):
         got = _norm(head[i] if i < len(head) else "").rstrip("*").strip()
-        if t != "calc" and got.lower() != h.lower():
+        if t != "calc" and got.lower() != h.lower() and not (_k in tpl.ADDED_LATER and not got):
             from openpyxl.utils import get_column_letter
             raise _err(422, f"Column {get_column_letter(i + 1)} should be '{h}' but is '{got or 'empty'}'. "
                             "Do not move, rename or delete the template's columns; download the template again if needed.")
@@ -224,7 +224,8 @@ def _doc_data(kind: str, d: Dict[str, Any]) -> Dict[str, Any]:
                 notes.append(f"Row {r['_row']}: {why_g}.")
             line.update(item=_norm(r.get("item")) or "Goods/Services", group=_norm(r.get("group")) or "Fixed Assets", gst_amount=gamt)
         else:
-            line.update(ledger=_norm(r.get("ledger")), description=_norm(r.get("description"))[:200])
+            line.update(ledger=_norm(r.get("ledger")), description=_norm(r.get("description"))[:200],
+                        group=_norm(r.get("ledger_group")) or "Sales Accounts")
         out["lines"].append(line)
     if kind == "bill":
         mode, why = _tds_mode(raw.get("tds"))
@@ -271,6 +272,7 @@ class Context:
         self.parties = list(m.get("vendors" if kind == "bill" else "customers") or [])
         self.by_lower = {p.strip().lower(): p for p in self.parties}
         self.ledgers = {x.strip().lower(): x for x in (m.get("income_ledgers") or [])}
+        self.income_groups = {x.strip().lower(): x for x in (m.get("income_groups") or tpl.INCOME_GROUPS)}
         self.party_groups = list(m.get("creditor_groups" if kind == "bill" else "debtor_groups") or
                                  ["Sundry Creditors" if kind == "bill" else "Sundry Debtors"])
         self.all_ledgers = {x.strip().lower() for x in (m.get("all_ledgers") or [])}
@@ -586,8 +588,12 @@ def _check_invoice(ctx: Context, data, others, accept_new, P, C, N, I, preview) 
     for led in new_ledgers:
         if led.strip().lower() in ctx.all_ledgers:
             P(f"'{led}' is a ledger in Tally, but not a sales / income ledger. Use a ledger under Sales Accounts or Income.")
+            continue
+        under = next((ln.get("group") for ln in data.get("lines") or [] if ln.get("ledger") == led), None) or "Sales Accounts"
+        if under.strip().lower() not in ctx.income_groups:
+            P(f"'{under}' is not an income group in Tally. For the new ledger '{led}' use: {', '.join(sorted(ctx.income_groups.values()))}.")
         elif accept_new:
-            I(f"New sales ledger '{led}' will be created in Tally under Sales Accounts.")
+            I(f"New sales ledger '{led}' will be created in Tally under {under}.")
         else:
             _new_name(ctx, "ledger", led, "Sales ledger", N, C, I, preview)
     ref = data.get("ref") or ""
@@ -913,7 +919,7 @@ def _invoice_request(b: ImportBatch, data: Dict[str, Any]) -> Any:
         "customer_group": data.get("_new_group") or data.get("customer_group") or "Sundry Debtors",
         "invoice_no": data.get("ref") or "", "invoice_date": data["date"], "gst_kind": data.get("gst_kind") or "intra",
         "credit_days": data.get("credit_days"),
-        "lines": [{"ledger": ln["ledger"], "description": ln.get("description") or "", "amount": ln["amount"], "gst_rate": ln.get("gst_rate") or 0}
+        "lines": [{"ledger": ln["ledger"], "group": ln.get("group") or "Sales Accounts", "description": ln.get("description") or "", "amount": ln["amount"], "gst_rate": ln.get("gst_rate") or 0}
                   for ln in data["lines"]],
     })
 

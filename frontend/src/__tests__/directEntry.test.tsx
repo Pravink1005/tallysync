@@ -7,12 +7,12 @@ vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(),
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
 vi.mock('../services/api', () => {
   const get = () => Promise.resolve({ data: { company: 'QA Co', customers: ['Meena Traders'], vendors: ['Kumar And Co'], bank_ledgers: ['Canara Bank'],
-    all_ledgers: ['Canara Bank', 'Cash', 'Kumar And Co', 'Loan from HDFC', 'Meena Traders', 'Rent'], items: [], banks: [], cash_ledgers: [] } });
+    all_ledgers: ['Canara Bank', 'Cash', 'Kumar And Co', 'Loan from HDFC', 'Meena Traders', 'Rent'], ledger_groups: { Rent: 'Indirect Expenses' }, items: [], banks: [], cash_ledgers: [] } });
   const api = { get, post: vi.fn(), put: vi.fn(), delete: vi.fn() };
   return { api, default: api };
 });
 
-import { DirectEntryForm } from '../components/Entry/DirectEntryForm';
+import { DirectEntryForm, NoBillTick } from '../components/Entry/DirectEntryForm';
 import { api } from '../services/api';
 
 const show = (direction: 'in' | 'out') => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -50,11 +50,64 @@ describe('Money with no invoice / bill', () => {
     expect(screen.getAllByRole('alert').at(-1)!.textContent).toContain('Against an invoice');
     type('Received from (ledger)', 'Loan from SBI');
     fireEvent.click(screen.getByRole('button', { name: 'Save receipt without invoice' }));
-    expect(screen.getAllByRole('alert').at(-1)!.textContent).toContain('choose the group');
-    type('New ledger: put it under', 'Loans (Liability)');
+    expect(screen.getAllByRole('alert').at(-1)!.textContent).toContain('choose the Tally group');
+    type('Tally group *', 'Loans (Liability)');
     fireEvent.click(screen.getByRole('button', { name: 'Save receipt without invoice' }));
     expect(window.confirm).toHaveBeenCalled();
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('on Pay a Bill it is one box: the tick under "what is it for", the voucher preview beside it', async () => {
+    const untick = vi.fn();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <DirectEntryForm company="QA Co" direction="out" tick={<NoBillTick checked onChange={untick} />} /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByTestId('direct-preview').textContent).toContain('Canara Bank'));
+    type('What is it for? (ledger)', 'Rent');
+    expect((screen.getByLabelText('Tally group *') as HTMLInputElement).value).toBe('Indirect Expenses');     // read from Tally
+    type('Amount (₹)', '5000');
+    expect(screen.getByTestId('direct-preview').textContent).toContain('Rent');
+    expect(screen.getByTestId('direct-preview').textContent).toContain('5,000');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have no bill/ }));
+    expect(untick).toHaveBeenCalledWith(false);
+  });
+
+  it('choosing the Tally group offers its ledgers; a name from the list brings its group; a new name can be typed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { message: 'Payment saved in Tally' } });
+    show('out');
+    await waitFor(() => expect(screen.getByLabelText('From bank account')).toBeTruthy());
+    const offered = () => {
+      const box = screen.getByLabelText('Paid for (ledger)');
+      fireEvent.focus(box);
+      const names = Array.from(box.parentElement!.querySelectorAll('[role="option"]')).map((o) => o.textContent);
+      fireEvent.blur(box);
+      return names;
+    };
+    const groupBox = () => (screen.getByLabelText('Tally group *') as HTMLInputElement).value;
+    type('Tally group *', 'Indirect Expenses');
+    expect(offered()).toEqual(expect.arrayContaining(['Rent', 'Salaries', 'Bank Charges']));
+    expect(offered()).not.toContain('Term Loan');
+    type('Tally group *', '');
+    type('Paid for (ledger)', 'Vehicle Loan');                 // from the list, not yet in Tally
+    expect(groupBox()).toBe('Loans (Liability)');
+    fireEvent.click(screen.getByRole('radio', { name: 'Cash' }));
+    type('Amount (₹)', '900');
+    fireEvent.click(screen.getByRole('button', { name: 'Save payment without bill' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/banking/direct-entry', expect.objectContaining({ ledger: 'Vehicle Loan', new_group: 'Loans (Liability)' })));
+  });
+
+  it('a new Tally group is just typed; it goes under Indirect Expenses unless changed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { message: 'Payment saved in Tally' } });
+    show('out');
+    await waitFor(() => expect(screen.getByLabelText('From bank account')).toBeTruthy());
+    type('Tally group *', 'Site Expenses');
+    type('Paid for (ledger)', 'Site Tea');
+    expect((screen.getByLabelText('New group goes under') as HTMLSelectElement).value).toBe('Indirect Expenses');
+    fireEvent.click(screen.getByRole('radio', { name: 'Cash' }));
+    type('Amount (₹)', '200');
+    fireEvent.click(screen.getByRole('button', { name: 'Save payment without bill' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/banking/direct-entry', expect.objectContaining({ ledger: 'Site Tea', new_group: 'Site Expenses', new_group_parent: 'Indirect Expenses' })));
   });
 
   it('a cash payment with no bill needs no bank or reference', async () => {

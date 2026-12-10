@@ -499,3 +499,17 @@ def test_a_date_before_the_books_begin_is_flagged_before_anything_is_posted(clie
     assert d["B-2"]["label"] != "problem"                                                    # the first day of the books is fine
     monkeypatch.setattr(tg, "fetch_books_from", lambda company: "")                          # Tally says nothing: no new rule
     assert docs_by_ref(upload(client, superadmin_headers, "bill", rows).json())["B-1"]["label"] != "problem"
+
+
+def test_the_invoice_file_has_a_tally_group_and_an_older_file_without_it_is_still_read():
+    heads = tpl.headings("invoice")
+    assert heads[-1] == "Tally group (new sales ledger)"
+    row = inv(date(2026, 12, 2), "Asha Stores", None, "Sales", 100)
+    wb = load_workbook(io.BytesIO(xlsx("invoice", [row])))
+    wb["Invoices"].delete_cols(len(heads))                      # a file made before the column existed
+    buf = io.BytesIO()
+    wb.save(buf)
+    old = ei.read_rows(buf.getvalue(), "invoice")
+    assert ei.group_docs("invoice", old)[0]["lines"][0]["group"] == "Sales Accounts"
+    filled = [{**old[0], "ledger_group": "Indirect Incomes"}]
+    assert ei.group_docs("invoice", filled)[0]["lines"][0]["group"] == "Indirect Incomes"
