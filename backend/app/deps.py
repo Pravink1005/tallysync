@@ -108,6 +108,19 @@ def require_permission(perm_key: str):
     return _perm_checker
 
 
+def require_any_permission(*perm_keys: str):
+    """Like require_permission, but one of several features is enough."""
+    def _perm_checker(current_user: User = Depends(get_current_active_user)) -> User:
+        for key in perm_keys[:-1]:
+            try:
+                return require_permission(key)(current_user)
+            except HTTPException:
+                continue
+        return require_permission(perm_keys[-1])(current_user)
+
+    return _perm_checker
+
+
 def verify_company_scope(requested_company: str, current_user: User) -> None:
     """Verify that the user has permission to access the target company."""
     if current_user.role == "admin":

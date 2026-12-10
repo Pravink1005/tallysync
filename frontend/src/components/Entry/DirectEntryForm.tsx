@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CloudOff } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { AddBankModal } from '../Banking/AddBankModal';
 import { apiError } from '../../utils/customerChanges';
+import { canAddBank } from '../../utils/canAddBank';
 import { formatINR } from '../../utils/formatters';
-import type { MastersData } from '../../types';
+import type { HealthStatus, MastersData } from '../../types';
 
 const NEW_GROUPS = ['Loans (Liability)', 'Capital Account', 'Current Liabilities', 'Duties & Taxes', 'Provisions', 'Loans & Advances (Asset)', 'Fixed Assets', 'Indirect Expenses', 'Direct Expenses', 'Indirect Incomes', 'Direct Incomes'];
 const MODES: [string, string][] = [['Cash', 'Cash'], ['UPI', 'UPI'], ['Bank Cheque', 'Cheque'], ['Net Banking (NEFT)', 'NEFT / RTGS']];
@@ -37,6 +38,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
   const [mode, setMode] = useState('UPI');
   const [bank, setBank] = useState('');
   const [reference, setReference] = useState('');
+  const [chequeDate, setChequeDate] = useState(today);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
@@ -46,6 +48,10 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
   const [addingBank, setAddingBank] = useState(false);
   const { data: masters } = useQuery<MastersData>({
     queryKey: ['masters', company], queryFn: async () => (await api.get('/masters', { params: { company } })).data, enabled: !!company, retry: false });
+  // This entry cannot wait in Pending like a bill can: say so before the form is filled in.
+  const { data: health } = useQuery<HealthStatus>({
+    queryKey: ['health'], queryFn: async () => (await api.get<HealthStatus>('/health')).data, refetchInterval: 10000 });
+  const offline = health?.tally_online === false;
   const banks = masters?.bank_ledgers || [];
   const chosenBank = bank || banks[0] || '';
   const skip = new Set([...(masters?.customers || []), ...(masters?.vendors || [])].map((n) => n.toLowerCase()));
@@ -71,6 +77,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
       const r = (await api.post('/banking/direct-entry', {
         company, direction, ledger: name, amount: value, entry_date: date, mode, bank_account: mode === 'Cash' ? '' : chosenBank,
         reference: mode === 'Cash' ? '' : reference.trim(), note: note.trim(), new_group: isNew ? group : '',
+        instrument_date: mode === 'Bank Cheque' ? chequeDate : '',
       })).data;
       setDone(r.message); success('Saved in Tally', r.message);
       setLedger(''); setGroup(''); setAmount(''); setReference(''); setNote('');
@@ -85,6 +92,12 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
     <form onSubmit={save} noValidate className="max-w-2xl space-y-4 rounded-xl border border-border bg-surface p-5" aria-label={`Entry with no ${doc}`}>
       {addingBank && <AddBankModal company={company} onClose={() => setAddingBank(false)}
         onAdded={(n) => { setAddingBank(false); setBank(n); qc.invalidateQueries({ queryKey: ['masters', company] }); }} />}
+      {offline && (
+        <div className="flex items-start gap-3 rounded-lg border border-error/40 bg-error/5 p-3 text-sm" role="status" data-testid="direct-offline">
+          <CloudOff className="w-5 h-5 text-error shrink-0" />
+          <div><b className="text-text">Tally Prime is offline.</b>{' '}
+            <span className="text-text-muted">An entry with no {doc} cannot be saved for later. Open Tally, then save it.</span></div>
+        </div>)}
       <div className="flex items-start gap-3 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert" data-testid="no-doc-alert">
         <AlertTriangle className="w-5 h-5 text-warn shrink-0" />
         <div><b className="text-text">There is no {doc} for this entry.</b>{' '}
@@ -120,13 +133,16 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
               {banks.map((b) => <option key={b} value={b}>{b}</option>)}
               {bank && !banks.includes(bank) && <option value={bank}>{bank}</option>}
             </select>
-            {user?.role === 'admin' && company && <button type="button" onClick={() => setAddingBank(true)} className="mt-1 text-xs font-bold text-primary hover:underline">+ Add a new bank</button>}
+            {canAddBank(user) && company && <button type="button" onClick={() => setAddingBank(true)} className="mt-1 text-xs font-bold text-primary hover:underline">+ Add a new bank</button>}
           </div>
           <div>
             <label className={lbl} htmlFor="de-ref">{mode === 'Bank Cheque' ? 'Cheque number' : 'UTR / reference number'}</label>
             <input id="de-ref" value={reference} onChange={(e) => setReference(e.target.value)} className={`${input} font-mono`} />
           </div>
         </div>)}
+      {mode === 'Bank Cheque' && (
+        <div className="sm:w-1/2"><label className={lbl} htmlFor="de-cheque-date">Cheque date</label>
+          <input id="de-cheque-date" type="date" value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} className={input} /></div>)}
       <div className="grid gap-4 sm:grid-cols-2">
         <div><label className={lbl} htmlFor="de-amount">Amount (₹)</label>
           <input id="de-amount" type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${input} font-mono`} placeholder="0.00" /></div>
@@ -137,7 +153,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
         <input id="de-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className={input} placeholder="What is it for?" /></div>
       {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-sm text-error" role="alert">{problem}</div>}
       {done && <div className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 p-3 text-sm" role="status"><CheckCircle2 className="w-4 h-4 text-success" /> {done}</div>}
-      <button type="submit" disabled={busy || !company} className="px-5 py-2.5 rounded-lg bg-primary text-white text-sm font-bold disabled:opacity-50">
+      <button type="submit" disabled={busy || !company || offline} className="px-5 py-2.5 rounded-lg bg-primary text-white text-sm font-bold disabled:opacity-50">
         {busy ? 'Saving in Tally...' : `Save ${inn ? 'receipt' : 'payment'} without ${doc}`}</button>
     </form>
   );

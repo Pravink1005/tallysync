@@ -36,6 +36,7 @@ class DirectEntryRequest(BaseModel):
     mode: str = "UPI"
     bank_account: str = ""
     reference: str = ""
+    instrument_date: str = Field(default="", description="Date written on the cheque (YYYY-MM-DD); empty = the entry date")
     note: str = Field(default="", max_length=200)
     new_group: str = Field(default="", description="Set only to create the ledger: the Tally group it goes under")
 
@@ -53,6 +54,11 @@ def post(db: Session, user: User, req: DirectEntryRequest) -> Dict[str, Any]:
         date.fromisoformat(req.entry_date)
     except ValueError:
         raise _err("The date must be YYYY-MM-DD.")
+    if req.instrument_date:
+        try:
+            date.fromisoformat(req.instrument_date)
+        except ValueError:
+            raise _err("The cheque date must be YYYY-MM-DD.")
     if req.mode not in MODES:
         raise _err("Choose Cash, UPI, Bank Cheque or NEFT / RTGS.")
     amount = round(float(req.amount), 2)
@@ -112,6 +118,7 @@ def post(db: Session, user: User, req: DirectEntryRequest) -> Dict[str, Any]:
     res = tally_gateway.execute_tally_write(
         post_bank_entry, req.company, req.entry_date, money, req.direction, amount, ledger, reference=ref, narration=narration,
         contra=contra, new_ledger_group=new_group, bank_details=req.mode != "Cash", tag=TAG,
+        instrument_mode=req.mode, instrument_date=req.instrument_date,
         host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
     if not res.get("success") or not res.get("master_id"):
         why = res.get("message") or "Tally did not accept the entry."

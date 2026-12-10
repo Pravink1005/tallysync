@@ -155,7 +155,7 @@ export const TdsReportPage: React.FC = () => {
         </div>
       )}
 
-      <div className="flex gap-1.5 text-xs border-b border-border" role="tablist">
+      <div className="flex flex-wrap gap-1.5 text-xs border-b border-border" role="tablist">
         {TABS.map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`px-3 py-2 font-bold -mb-px border-b-2 ${tab === k ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text'}`}>

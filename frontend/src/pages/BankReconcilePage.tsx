@@ -12,6 +12,7 @@ import { pageOf } from '../components/Common/Pager';
 import { AddBankModal } from '../components/Banking/AddBankModal';
 import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
+import { canAddBank } from '../utils/canAddBank';
 import { formatINR } from '../utils/formatters';
 
 interface Entry { master_id: string; date: string; type: string; number: string; party: string; direction: 'in' | 'out'; amount: number; refs: string[]; missing?: boolean; days?: number; same_amount?: boolean; age_days?: number; stale?: boolean }
@@ -257,7 +258,7 @@ export const BankReconcilePage: React.FC = () => {
                 {accts.isError && <tr><td colSpan={4} className="p-4 text-error">{apiError(accts.error, 'Could not read the banks from Tally.')}</td></tr>}
                 {accts.data && accts.data.accounts.length === 0 && <tr><td colSpan={4} className="p-4 text-text-muted">No bank ledger in Tally for {company} yet. Add it below: TallyFlow creates it in Tally with the opening balance.</td></tr>}
               </tbody></table>
-            {accts.data && <div className="border-t border-border px-4 py-2.5">
+            {accts.data && canAddBank(user) && <div className="border-t border-border px-4 py-2.5">
               <button type="button" onClick={() => setAddingBank(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised" data-testid="add-bank"><Plus className="w-3.5 h-3.5" /> Add a bank account</button></div>}
             {(accts.data?.accounts || []).some((a) => a.reconciled_to) && (
               <div className="border-t border-border px-4 py-2.5 text-xs space-y-1.5">

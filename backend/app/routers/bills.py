@@ -18,6 +18,7 @@ from backend.app.schemas import (
     BillDeleteRequest,
 )
 from backend.app.deps import (
+    require_any_permission,
     get_current_active_user,
     require_permission,
     verify_company_scope,
@@ -93,7 +94,7 @@ def get_unpaid_bills(
     due: Optional[str] = Query(None, pattern="^(late|week)?$", description="late: past the due date; week: due in the next 7 days"),
     sort: Optional[str] = Query(None, pattern="^(date_new|date_old|due|amount_high|amount_low|name)$"),
     format: str = Query("json", pattern="^(json|xlsx)$", description="xlsx: download every matching bill"),
-    current_user: User = Depends(require_permission("unpaid_bills")),
+    current_user: User = Depends(require_any_permission("pay_bill", "unpaid_bills")),
     db: Session = Depends(get_db),
 ) -> PagedBillsResponse:
     """Fetch open, unpaid supplier bills with server-side pagination, search, and date range filters."""

@@ -32,6 +32,8 @@ const lbl = 'block text-xs font-semibold text-text-muted mb-1.5';
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const remembered = (key: string) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
 const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* not important */ } };
+// What a new line starts with: a sales ledger, never just the first name in the alphabet ("Bank Interest").
+const usualSalesLedger = (names: string[]) => names.find((n) => /\bsales?\b/i.test(n)) || names.find((n) => !/interest|discount|round|dividend/i.test(n)) || 'Sales';
 
 const Step: React.FC<{ n: number; title: string; done?: boolean; children: React.ReactNode }> = ({ n, title, done, children }) => (
   <section className="bg-surface border border-border rounded-xl p-4">
@@ -70,7 +72,7 @@ export const AddInvoicePage: React.FC = () => {
   const [tried, setTried] = useState(false);
   const [done, setDone] = useState<null | { no: string; customer: string; total: number; vch: string | null; created: string[]; queued: boolean }>(null);
   const setLine = (id: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
-  const lastLedger = () => remembered(`tf_invoice_ledger|${company}`) || s?.income_ledgers[0] || 'Sales';
+  const lastLedger = () => remembered(`tf_invoice_ledger|${company}`) || usualSalesLedger(s?.income_ledgers || []);
 
   const setup = useQuery<Setup>({
     queryKey: ['invoice-setup', company, date],
@@ -81,7 +83,7 @@ export const AddInvoicePage: React.FC = () => {
   const s = setup.data;
   useEffect(() => {
     if (!s) return;
-    setLines((ls) => ls.map((l) => (l.ledger ? l : { ...l, ledger: remembered(`tf_invoice_ledger|${company}`) || s.income_ledgers[0] || 'Sales' })));
+    setLines((ls) => ls.map((l) => (l.ledger ? l : { ...l, ledger: remembered(`tf_invoice_ledger|${company}`) || usualSalesLedger(s.income_ledgers) })));
     if (!group) setGroup(remembered(`tf_invoice_group|${company}`) || 'Sundry Debtors');
   }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
 

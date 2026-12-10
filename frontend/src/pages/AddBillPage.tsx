@@ -16,7 +16,6 @@ import {
   Sparkles,
   ChevronDown,
   Check,
-  ArrowRight,
   Plus,
   Layers,
 } from 'lucide-react';
@@ -392,7 +391,7 @@ export const AddBillPage: React.FC = () => {
       const queued = !!res.data?.queued;
       setSavedBillInfo({
         vendor: vendor.trim(),
-        ref: ref.trim(),
+        ref: res.data?.ref || ref.trim(),
         item: item.trim(),
         group: group,
         amount: parseFloat(amount),
@@ -556,12 +555,14 @@ export const AddBillPage: React.FC = () => {
       <OfflineNotice asOf={masters?.as_of} what="Bills" />
 
       {/* 2-Column Balanced Accounting Layout (Eliminates Right Gap) */}
-      <div className={`grid grid-cols-1 gap-4 w-full xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] min-[1760px]:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)]`}>
+      <div className={`grid grid-cols-1 gap-4 w-full xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-rows-[auto_auto_1fr] min-[1760px]:grid-cols-[minmax(0,5fr)_minmax(0,4.4fr)_minmax(0,3.2fr)] min-[1760px]:grid-rows-[auto_1fr]`}>
+        {/* One form around the bill, its GST / TDS and the Save button, so Save always comes after GST / TDS */}
+        <form onSubmit={handleSubmit} className="contents">
         {/* Left column: the bill */}
         <div className="space-y-3 xl:col-start-1 xl:row-start-1">
           {/* Form Card */}
           <div className="bg-surface border border-border rounded-xl shadow-xs p-4">
-            <form onSubmit={handleSubmit} className="space-y-3">
+            <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               {/* Supplier / Vendor Name */}
               <div className="sm:col-span-5">
@@ -585,7 +586,7 @@ export const AddBillPage: React.FC = () => {
               <div className="contents">
                 {/* Bill / Invoice Number (MANDATORY) */}
                 <div className="sm:col-span-3">
-                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1 whitespace-nowrap">
+                  <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1 whitespace-nowrap truncate">
                     Bill number <span className="normal-case font-semibold">(optional)</span>
                   </label>
                   <div className="relative">
@@ -761,22 +762,7 @@ export const AddBillPage: React.FC = () => {
                 disabled={createBillMutation.isPending}
               />
 
-              {/* Submit CTA */}
-              <div className="pt-3 border-t border-border flex justify-end">
-                <button
-                  type="submit"
-                  disabled={createBillMutation.isPending}
-                  className="w-full sm:w-auto bg-primary hover:bg-primary-hover text-white font-bold text-xs px-7 py-3 rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                >
-                  <FilePlus2 className="w-4 h-4" />
-                  <span>
-                    {createBillMutation.isPending
-                      ? `Posting to ${selectedCompany}...`
-                      : `Save Bill to ${selectedCompany} in Tally Prime`}
-                  </span>
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
         </div>
 
@@ -863,8 +849,25 @@ export const AddBillPage: React.FC = () => {
           </div>
         )}
 
+        {/* Submit CTA */}
+        <div className="flex justify-end self-start xl:col-start-1 xl:row-start-3 min-[1760px]:row-start-2">
+          <button
+            type="submit"
+            disabled={createBillMutation.isPending}
+            className="w-full sm:w-auto bg-primary hover:bg-primary-hover text-white font-bold text-xs px-7 py-3 rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+          >
+            <FilePlus2 className="w-4 h-4" />
+            <span>
+              {createBillMutation.isPending
+                ? `Posting to ${selectedCompany}...`
+                : `Save Bill to ${selectedCompany} in Tally Prime`}
+            </span>
+          </button>
+        </div>
+        </form>
+
         {/* Right Column: Live Digital Voucher Preview & Recent Activity */}
-        <div className="space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 min-[1760px]:col-start-3 min-[1760px]:row-span-1">
+        <div className="space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-3 min-[1760px]:col-start-3 min-[1760px]:row-span-2">
           {/* Live Digital Voucher Preview Card */}
           <div className="bg-surface border border-border rounded-xl p-3 shadow-xs space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-border">

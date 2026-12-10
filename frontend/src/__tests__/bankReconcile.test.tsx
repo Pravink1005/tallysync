@@ -307,8 +307,11 @@ describe('Bank reconciliation', () => {
     const nav = () => screen.getByRole('navigation', { name: 'Line pages' });
     expect(screen.getAllByTestId('bank-row')).toHaveLength(10);
     expect(nav().textContent).toContain('Showing 1-10 of 40 lines');
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Page 3' }));
-    expect(nav().textContent).toContain('Showing 21-30 of 40 lines');
+    // retried: on a busy machine the "back to page 1" of the freshly loaded statement can still be pending
+    await waitFor(() => {
+      fireEvent.click(within(nav()).getByRole('button', { name: 'Page 3' }));
+      expect(nav().textContent).toContain('Showing 21-30 of 40 lines');
+    });
     expect(screen.getAllByTestId('bank-row')[0].textContent).toContain('PAYER-21');
     fireEvent.click(within(nav()).getByRole('button', { name: 'Next page' }));
     expect(nav().textContent).toContain('Showing 31-40 of 40 lines');

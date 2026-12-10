@@ -21,7 +21,7 @@ export const TdsHubPage: React.FC = () => {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <div className="flex gap-1.5" role="tablist" aria-label="TDS">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="TDS">
           {tabs.length > 1 && tabs.map(([k, text]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setSp(k === 'register' ? {} : { tab: k })}
               className={`px-4 py-2 rounded-lg text-xs font-bold border ${tab === k ? 'bg-primary/10 text-primary border-primary/40' : 'border-border text-text-muted hover:text-text hover:bg-surface-raised'}`}>

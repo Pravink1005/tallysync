@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import datetime
 from typing import List, Optional, Any, Dict
 from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator
 
@@ -237,6 +238,20 @@ def bill_from_lines(data: Any) -> Any:
     return out
 
 
+BILL_DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d", "%d-%b-%Y", "%d-%b-%y", "%d %b %Y")
+
+
+def real_date(v: str) -> str:
+    """A bill date that is not a real day is refused here: Tally must never get a guessed date."""
+    for fmt in BILL_DATE_FORMATS:
+        try:
+            datetime.strptime(str(v).strip(), fmt)
+            return str(v).strip()
+        except ValueError:
+            continue
+    raise ValueError(f"'{v}' is not a valid date. Use YYYY-MM-DD, for example 2026-04-15.")
+
+
 class BillCreateRequest(BaseModel):
     company: str
     vendor: str = Field(..., min_length=1, description="Supplier name is required")
@@ -270,6 +285,11 @@ class BillCreateRequest(BaseModel):
             raise ValueError("A bill with GST needs the supplier's bill number (it is needed to claim the GST). Type the number, or remove the GST.")
         return self
 
+    @field_validator("date")
+    @classmethod
+    def _real_date(cls, v):
+        return real_date(v)
+
     @field_validator("item", mode="before")
     @classmethod
     def _item_optional(cls, v):
@@ -299,6 +319,11 @@ class BillEditRequest(BaseModel):
     @classmethod
     def _from_lines(cls, d):
         return bill_from_lines(d)
+
+    @field_validator("date")
+    @classmethod
+    def _real_date(cls, v):
+        return real_date(v)
 
     @field_validator("item", mode="before")
     @classmethod

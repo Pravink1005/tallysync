@@ -14,6 +14,7 @@ import { PageHeader } from '../components/Common/PageHeader';
 import { AddBankModal } from '../components/Banking/AddBankModal';
 import { DirectEntryForm, EntryKindSwitch } from '../components/Entry/DirectEntryForm';
 import { useAuth } from '../context/AuthContext';
+import { canAddBank } from '../utils/canAddBank';
 
 const MODES = [
   ['UPI', 'UPI'],
@@ -218,15 +219,15 @@ export const ReceivePaymentPage: React.FC = () => {
     <div className="space-y-3">
       {addingBank && <AddBankModal company={company} onClose={() => setAddingBank(false)}
         onAdded={(name) => { setAddingBank(false); setBank(name); qc.invalidateQueries({ queryKey: ['masters', company] }); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
-      <PageHeader compact icon={HandCoins} tone="success" title="Receive Payment" subtitle="Money received from a customer, saved in Tally as a Receipt against the invoice."
-        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
+      <PageHeader compact icon={HandCoins} tone="success" title="Receive Payment" subtitle={direct ? 'Money received with no invoice (loan, capital, interest...), saved in Tally as a Receipt.' : 'Money received from a customer, saved in Tally as a Receipt against the invoice.'}
+        actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); setBank(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
         </select>} />
 
       <EntryKindSwitch direct={direct} onChange={setDirect} doc="invoice" />
-      {direct && <DirectEntryForm company={company} direction="in" />}
+      {direct && <DirectEntryForm key={company} company={company} direction="in" />}
       <div className={direct ? 'hidden' : 'space-y-3'}>
       {known && !invoice && (
         <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert" data-testid="no-invoice-alert">
@@ -405,7 +406,7 @@ export const ReceivePaymentPage: React.FC = () => {
                     {banks.map((b) => <option key={b} value={b}>{b}</option>)}
                     {bank && !banks.includes(bank) && <option value={bank}>{bank}</option>}
                   </select>
-                  {user?.role === 'admin' && company && <button type="button" onClick={() => setAddingBank(true)} className="mt-1 text-xs font-bold text-primary hover:underline">+ Add a new bank</button>}
+                  {canAddBank(user) && company && <button type="button" onClick={() => setAddingBank(true)} className="mt-1 text-xs font-bold text-primary hover:underline">+ Add a new bank</button>}
                 </div>
                 <div>
                   <label className={lbl} htmlFor="rp-ref">{mode === 'Bank Cheque' ? 'Cheque number' : 'UTR / reference number'}</label>

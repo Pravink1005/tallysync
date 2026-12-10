@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from backend.app.models import User
 from backend.app.schemas import MastersResponse, BankCreateRequest, LedgerCreateRequest, GroupCreateRequest, DebitLedgerItem
-from backend.app.deps import get_current_active_user, verify_company_scope
+from backend.app.deps import get_current_active_user, require_any_permission, verify_company_scope
 from backend.app.services.tally_gateway import (
     fetch_masters_or_last_known,
     create_bank_ledger_transaction,
@@ -80,6 +80,8 @@ def create_bank(
 ) -> dict:
     """On-demand creation of a new bank ledger under 'Bank Accounts' in Tally Prime."""
     verify_company_scope(req.company, current_user)
+    if current_user.role != "admin" and (current_user.permissions or "").strip() != "ALL":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an administrator can create a bank account (a new ledger) in Tally.")
     success = create_bank_ledger_transaction(req.company, req.bank_name, current_user.username)
 
     if not success:
@@ -108,6 +110,7 @@ def create_custom_ledger(
 ) -> dict:
     """On-demand creation of a new ledger under any Tally Group (Fixed Assets, Direct/Indirect Expenses, Duties & Taxes, Sundry Creditors)."""
     verify_company_scope(req.company, current_user)
+    require_any_permission("add_bill", "add_invoice", "bank_reconcile", "pay_bill")(current_user)
     success = create_ledger_transaction(
         company=req.company,
         ledger_name=req.ledger_name.strip(),
@@ -145,6 +148,7 @@ def create_group(
 ) -> dict:
     """On-demand creation of a new Account Group in Tally Prime."""
     verify_company_scope(req.company, current_user)
+    require_any_permission("add_bill", "add_invoice", "bank_reconcile", "pay_bill")(current_user)
     parent_to_use = req.parent_group.strip() if (req.parent_group and req.parent_group.strip()) else "Primary"
     success = create_group_transaction(
         company=req.company,

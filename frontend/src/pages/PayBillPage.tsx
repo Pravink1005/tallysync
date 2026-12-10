@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { canAddBank } from '../utils/canAddBank';
 import { OfflineNotice } from '../components/Pending/OfflineNotice';
 import { AttachmentPicker } from '../components/Attachments/AttachmentPicker';
 import { VoucherInfo } from '../components/Vouchers/VoucherInfo';
@@ -56,7 +57,7 @@ export const PayBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [direct, setDirect] = useState(false);            // money paid with no bill at all (a loan, rent, salary...)
   const queryClient = useQueryClient();
-  const { selectedCompany, setSelectedCompany } = useAuth();
+  const { selectedCompany, setSelectedCompany, user } = useAuth();
   const { success, error } = useToast();
   // Optional payment proof (non-cash only), uploaded once when the payment is saved
   const [proofFiles, setProofFiles] = useState<File[]>([]);
@@ -553,7 +554,7 @@ export const PayBillPage: React.FC = () => {
 
   return (
     <div className="w-full space-y-3">
-      <PageHeader compact icon={IndianRupee} tone="success" title="Pay a Bill" subtitle="Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime."
+      <PageHeader compact icon={IndianRupee} tone="success" title="Pay a Bill" subtitle={direct ? 'Money paid out with no bill (loan, expense, tax...). It is posted straight into Tally Prime.' : 'Pay a supplier by UPI, NEFT, cheque or cash. The payment is posted straight into Tally Prime.'}
         actions={<>
           <label className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-text-muted">
             <Building2 className="w-4 h-4 text-primary" /> Company *
@@ -571,7 +572,7 @@ export const PayBillPage: React.FC = () => {
         </>} />
 
       <EntryKindSwitch direct={direct} onChange={setDirect} doc="bill" />
-      {direct && <DirectEntryForm company={selectedCompany} direction="out" />}
+      {direct && <DirectEntryForm key={selectedCompany} company={selectedCompany} direction="out" />}
       <div className={direct ? 'hidden' : 'space-y-3'}>
 
       <OfflineNotice asOf={masters?.as_of} what="Payments" />
@@ -868,14 +869,16 @@ export const PayBillPage: React.FC = () => {
                       <label className="text-2xs uppercase tracking-wider text-text-muted font-bold">
                         Pay from (bank) <span className="text-error">*</span>
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddBankOpen(true)}
-                        className="text-primary hover:text-primary-hover flex items-center gap-1 text-2xs font-semibold cursor-pointer"
-                      >
-                        <PlusCircle className="w-3 h-3" />
-                        <span>Add Bank</span>
-                      </button>
+                      {canAddBank(user) && (
+                        <button
+                          type="button"
+                          onClick={() => setIsAddBankOpen(true)}
+                          className="text-primary hover:text-primary-hover flex items-center gap-1 text-2xs font-semibold cursor-pointer"
+                        >
+                          <PlusCircle className="w-3 h-3" />
+                          <span>Add Bank</span>
+                        </button>
+                      )}
                     </div>
                     <select
                       value={bankAccount}
@@ -884,7 +887,7 @@ export const PayBillPage: React.FC = () => {
                       className="w-full bg-background border border-border text-text text-xs rounded py-2.5 px-3 focus:outline-none focus:border-primary cursor-pointer"
                     >
                       {realBanks.length === 0
-                        ? <option value="">No bank ledger in Tally: use Add Bank</option>
+                        ? <option value="">{canAddBank(user) || !user ? 'No bank ledger in Tally: use Add Bank' : 'No bank ledger in Tally: ask your administrator'}</option>
                         : realBanks.length > 1 && !bankAccount && <option value="">Choose the bank</option>}
                       {realBanks.map((b) => (
                         <option key={b} value={b}>
@@ -893,9 +896,9 @@ export const PayBillPage: React.FC = () => {
                       ))}
                     </select>
                     {bankAccount && masters?.bank_balances && bankAccount in masters.bank_balances && (
-                      <span className={`text-2xs mt-1 block ${(parseFloat(amount) || 0) > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? 'text-warn font-semibold' : 'text-text-muted'}`} data-testid="bank-balance">
+                      <span className={`text-2xs mt-1 block ${parsedAmount > 0 && parsedAmount > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? 'text-warn font-semibold' : 'text-text-muted'}`} data-testid="bank-balance">
                         Balance in Tally: {formatINR(masters.bank_balances[bankAccount])}{masters.as_of ? ` (copy of ${masters.as_of})` : ''}
-                        {(parseFloat(amount) || 0) > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? ': this payment is more than that' : ''}
+                        {parsedAmount > 0 && parsedAmount > (masters.bank_balances[bankAccount] ?? 0) + 0.004 ? ': this payment is more than that' : ''}
                       </span>
                     )}
                   </div>

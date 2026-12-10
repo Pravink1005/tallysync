@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { PaletteCustomizer } from './PaletteCustomizer';
 import api from '../../services/api';
 import { HealthStatus } from '../../types';
-import { Logo } from '../Brand/Logo';
+import { Logo, LogoMark } from '../Brand/Logo';
 import { refreshCompanies } from '../Common/useCompanies';
 import { useLaunchTally } from '../Tally/useLaunchTally';
 
@@ -59,7 +59,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenUserManage
       <div className="flex items-center gap-3">
         {/* Brand Lockup (Stripe / Mercury Style) */}
         <div className="flex items-center gap-2">
-          <Logo size={38} />
+          {/* A phone shows the mark alone: the full name would be cut off by the buttons on the right */}
+          <LogoMark size={32} className="sm:hidden" />
+          <Logo size={38} className="hidden sm:flex" />
         </div>
 
         {/* Tally Connectivity Badge */}

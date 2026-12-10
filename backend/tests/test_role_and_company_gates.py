@@ -68,11 +68,10 @@ def test_customer_without_add_bill_permission_blocked(client: TestClient, custom
     assert "add_bill" in res_del.json()["detail"]
 
 
-def test_customer_without_unpaid_bills_permission_blocked(client: TestClient, customer_b_headers: dict):
-    """Customer 'qa_customer_b' lacks 'unpaid_bills' permission and must receive 403 on GET /api/bills/unpaid."""
+def test_customer_who_may_pay_bills_can_see_the_unpaid_ones(client: TestClient, customer_b_headers: dict):
+    """Customer 'qa_customer_b' has only 'pay_bill': Pay Bill needs the list of unpaid bills, so it is not refused."""
     res = client.get("/api/bills/unpaid?company=QA_Company_B", headers=customer_b_headers)
-    assert res.status_code == 403
-    assert "unpaid_bills" in res.json()["detail"]
+    assert res.status_code != 403
 
 
 def test_customer_company_scope_enforcement_across_endpoints(client: TestClient, customer_a_headers: dict):

@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
-from backend.app.deps import require_permission, verify_company_scope
+from backend.app.deps import require_permission, verify_company_scope, require_any_permission
 from backend.app.models import PendingEntry, User
 from backend.app.services import (credit_terms, customer_changes, customer_posting as cp, excel_export as xl, invoices, pending_queue,
                                   receipts, tally_gateway, unpaid_bills, voucher_folders)
@@ -65,7 +65,7 @@ def unpaid_invoices(
     due: Optional[str] = Query(None, pattern="^(late|week)?$"),
     sort: Optional[str] = Query(None, pattern=SORTS),
     format: str = Query("json", pattern="^(json|xlsx)$"),
-    current_user: User = Depends(require_permission("customers")),
+    current_user: User = Depends(require_any_permission("receive_payment", "customers")),
     db: Session = Depends(get_db),
 ):
     """Sales invoices not fully received, with due date / late. While Tally is offline: the last copy
