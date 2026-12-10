@@ -7,7 +7,6 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
 import { formatINR } from '../utils/formatters';
-import { dmy } from './ReceivePaymentPage';
 import { apiError } from '../utils/customerChanges';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { NewCompanyButton } from '../components/Common/NewCompanyButton';
@@ -168,7 +167,7 @@ export const AddInvoicePage: React.FC = () => {
       }
     });
     return p;
-  }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines]);
+  }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines, editMode]);
 
   const save = useMutation({
     mutationFn: async () => {
