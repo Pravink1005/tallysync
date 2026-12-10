@@ -11,6 +11,8 @@ import { formatINR } from '../utils/formatters';
 import type { MastersData } from '../types';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
+import { AddBankModal } from '../components/Banking/AddBankModal';
+import { useAuth } from '../context/AuthContext';
 
 const MODES = [
   ['UPI', 'UPI'],
@@ -76,6 +78,8 @@ export const ReceivePaymentPage: React.FC = () => {
   const [amount, setAmount] = useState(sp.get('amount') || '');          // amount / utr / bank: from bank reconciliation
   const bankAmount = useRef(sp.get('amount') || '');   // the amount the bank received: picking an invoice does not replace it
   const [bank, setBank] = useState(sp.get('bank') || '');
+  const [addingBank, setAddingBank] = useState(false);
+  const { user } = useAuth();                          // only an administrator may create a ledger in Tally
   const [instRef, setInstRef] = useState(sp.get('utr') || '');
   const [instDate, setInstDate] = useState('');
   const [hasTds, setHasTds] = useState(false);
@@ -208,6 +212,8 @@ export const ReceivePaymentPage: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      {addingBank && <AddBankModal company={company} onClose={() => setAddingBank(false)}
+        onAdded={(name) => { setAddingBank(false); setBank(name); qc.invalidateQueries({ queryKey: ['masters', company] }); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
       <PageHeader compact icon={HandCoins} tone="success" title="Receive Payment" subtitle="Money received from a customer, saved in Tally as a Receipt against the invoice."
         actions={<select value={company} aria-label="Company" onChange={(e) => { setCompany(e.target.value); pick(''); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
@@ -385,7 +391,9 @@ export const ReceivePaymentPage: React.FC = () => {
                   <select id="rp-bank" value={bank} onChange={(e) => setBank(e.target.value)} className={input}>
                     {banks.length === 0 && <option value="">No bank ledger in Tally</option>}
                     {banks.map((b) => <option key={b} value={b}>{b}</option>)}
+                    {bank && !banks.includes(bank) && <option value={bank}>{bank}</option>}
                   </select>
+                  {user?.role === 'admin' && company && <button type="button" onClick={() => setAddingBank(true)} className="mt-1 text-xs font-bold text-primary hover:underline">+ Add a new bank</button>}
                 </div>
                 <div>
                   <label className={lbl} htmlFor="rp-ref">{mode === 'Bank Cheque' ? 'Cheque number' : 'UTR / reference number'}</label>

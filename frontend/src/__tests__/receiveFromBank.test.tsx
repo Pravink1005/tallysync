@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
 // Receive Payment opened from bank reconciliation: the amount the bank received stays when an invoice is picked
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), addToast: vi.fn() }) }));
 vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }), useTallyOnline: () => true }));
 vi.mock('../components/Attachments/attachments', async (orig) => ({ ...(await orig<object>()), uploadFiles: vi.fn(), useRefreshAttachments: () => () => {} }));
@@ -21,6 +22,7 @@ vi.mock('../services/api', () => {
 });
 
 import { ReceivePaymentPage } from '../pages/ReceivePaymentPage';
+import { api } from '../services/api';
 
 describe('Receive Payment from a bank line', () => {
   it('keeps the bank amount, bank and UTR when the customer and invoice are picked', async () => {
@@ -45,5 +47,17 @@ describe('Receive Payment from a bank line', () => {
     await screen.findByLabelText('Amount received (₹)');
     expect((screen.getByLabelText('Date received') as HTMLInputElement).value).toBe('2026-04-10');   // not today: older months match by date
     expect(screen.getByRole('radio', { name: 'NEFT / RTGS' }).getAttribute('aria-checked')).toBe('true');
+  });
+  it('a new bank can be added from "Into bank account": it is created in Tally and picked', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { bank_ledger: 'TMB Bank' } });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/receive-payment']}><ReceivePaymentPage /></MemoryRouter>
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add a new bank' }));
+    fireEvent.change(screen.getByLabelText('Bank name'), { target: { value: 'TMB Bank' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create in Tally' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/accounts', { company: 'QA Co', name: 'TMB Bank', opening: 0 }));
+    await waitFor(() => expect((screen.getByLabelText('Into bank account') as HTMLSelectElement).value).toBe('TMB Bank'));
+    expect(screen.queryByRole('dialog', { name: 'Add a bank account' })).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
 import { pageOf } from '../components/Common/Pager';
+import { AddBankModal } from '../components/Banking/AddBankModal';
 import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
 import { formatINR } from '../utils/formatters';
@@ -518,49 +519,6 @@ const Modal: React.FC<{ title: string; label: string; onClose: () => void; child
     </div>
   </div>
 );
-
-/** A company with no bank ledger yet: create it in Tally (Bank Accounts) with its opening balance. */
-const AddBankModal: React.FC<{ company: string; onClose: () => void; onAdded: (name: string) => void }> = ({ company, onClose, onAdded }) => {
-  const [name, setName] = useState('');
-  const [opening, setOpening] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [found, setFound] = useState<{ opening: number | null; first_date: string | null } | null>(null);   // what the chosen statement starts from
-  const readFile = async (f: File | undefined) => {
-    setFound(null); if (!f) return;
-    const form = new FormData(); form.append('company', company); form.append('file', f);
-    try { setFound((await api.post('/banking/statement-opening', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data); }
-    catch (e) { setProblem(apiError(e, 'Could not read that file.')); }
-  };
-  const save = async () => {
-    setBusy(true); setProblem('');
-    try {
-      const r = await api.post<{ bank_ledger: string }>('/banking/accounts', { company, name, opening: Number(opening || 0) });
-      onAdded(r.data.bank_ledger);
-    } catch (e) { setProblem(apiError(e, 'Tally did not create the bank ledger.')); } finally { setBusy(false); }
-  };
-  return (
-    <Modal label="Add a bank account" title={`Add a bank account to ${company}`} onClose={onClose}
-      footer={<><button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-border text-xs font-bold">Cancel</button>
-        <button type="button" onClick={save} disabled={busy || !name.trim()} className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50">{busy ? 'Creating in Tally...' : 'Create in Tally'}</button></>}>
-      <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Bank name, as you want it in Tally
-        <input aria-label="Bank name" value={name} onChange={(e) => setName(e.target.value)} placeholder="TMB Bank" className={input} /></label>
-      <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Opening balance on the day the books begin (money in the bank; minus for an overdraft)
-        <input aria-label="Opening balance" type="number" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0.00" className={input} /></label>
-      <div className="rounded-lg border border-border p-3 space-y-1.5">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Not sure? Choose your bank statement and TallyFlow reads the balance it starts from (optional)
-          <input aria-label="Statement for the opening balance" type="file" accept=".xlsx,.xls,.csv,.txt,.htm,.html" onChange={(e) => { setProblem(''); readFile(e.target.files?.[0]); }} className="text-sm" /></label>
-        {found && found.opening != null && (
-          <div className="text-xs" data-testid="opening-suggestion">The statement starts {found.first_date ? `on ${dmy(found.first_date)} ` : ''}from <b>{formatINR(found.opening)}</b>.{' '}
-            <button type="button" onClick={() => setOpening(String(found.opening))} className="font-bold text-primary underline">Use {formatINR(found.opening)}</button>
-            <div className="text-text-muted mt-0.5">Right only if your books begin with this statement. If the books began earlier, use the balance on the day before your first entry.</div></div>)}
-        {found && found.opening == null && <div className="text-xs text-warn" data-testid="opening-missing">This file has no balance column, so it cannot tell the opening balance. Type it from the statement.</div>}
-      </div>
-      <p className="text-xs text-text-muted">The ledger goes under Bank Accounts. You can leave the balance empty (0) if the account held no money when your books began.</p>
-      {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-3 text-error" role="alert">{problem}</div>}
-    </Modal>
-  );
-};
 
 type Sure = { named?: boolean; line_id: number; date: string; amount: number; narration: string; ref: string; how: string; party: string; doc: string; doc_balance: number; writeoff: number; roundoff: number };
 type Unsure = { line_id: number; date: string; amount: number; narration: string; ref: string; party: string; why: string };
