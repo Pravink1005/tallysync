@@ -376,6 +376,7 @@ export const AddBillPage: React.FC = () => {
         company: selectedCompany,
         vendor: vendor.trim(),
         ref: ref.trim(),
+        ...(ref.trim() ? {} : { no_number: true }),
         item: (multi ? lines[0].item : item).trim() || 'Goods/Services',
         group: multi ? lines[0].group : group,
         amount: numAmount,
@@ -481,8 +482,8 @@ export const AddBillPage: React.FC = () => {
       error('Credit days', 'Credit days can be 0 to 365.');
       return;
     }
-    if (!ref.trim()) {
-      error('Invoice Required', 'Bill / Invoice Number cannot be empty.');
+    if (!ref.trim() && (parseFloat(gst) || 0) > 0) {
+      error('Bill number needed', 'A bill with GST needs the supplier\'s bill number (it is needed to claim the GST). Type the number, or remove the GST.');
       return;
     }
     if (multi && linesProblem(lines)) {
@@ -518,6 +519,7 @@ export const AddBillPage: React.FC = () => {
       }
     }
 
+    if (!ref.trim() && !window.confirm(`There is NO BILL NUMBER for this bill.\n\nTallyFlow will give it a reference starting with NB-. Save it?`)) return;
     createBillMutation.mutate(false);
   };
 
@@ -584,28 +586,27 @@ export const AddBillPage: React.FC = () => {
                 {/* Bill / Invoice Number (MANDATORY) */}
                 <div className="sm:col-span-3">
                   <label className="block text-2xs uppercase tracking-wider text-text-muted font-bold mb-1 whitespace-nowrap">
-                    Bill number <span className="text-error">*</span>
+                    Bill number <span className="normal-case font-semibold">(optional)</span>
                   </label>
                   <div className="relative">
                     <Hash className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-3 pointer-events-none" />
                     <input
                       type="text"
-                      required
                       value={ref}
                       onChange={(e) => setRef(e.target.value)}
                       onBlur={() => setTouched((p) => ({ ...p, ref: true }))}
                       placeholder="e.g. INV-2026-001"
                       data-field="bill-ref"
                       className={`w-full bg-background border text-text text-xs rounded py-2.5 pl-8 pr-3 focus:outline-none transition-colors ${
-                        touched.ref && !ref.trim()
+                        touched.ref && !ref.trim() && (parseFloat(gst) || 0) > 0
                           ? 'border-error focus:border-error'
                           : 'border-border focus:border-primary'
                       }`}
                     />
                   </div>
-                  {touched.ref && !ref.trim() ? (
-                    <span className="text-2xs text-error font-semibold mt-1 block">
-                      Invoice number is required.
+                  {!ref.trim() ? (
+                    <span className={`text-2xs font-semibold mt-1 block ${(parseFloat(gst) || 0) > 0 ? 'text-error' : 'text-warn'}`} role="alert" data-testid="no-bill-number">
+                      {(parseFloat(gst) || 0) > 0 ? 'A bill with GST needs the bill number.' : 'No bill number: TallyFlow will give it an NB- reference.'}
                     </span>
                   ) : null}
                 </div>

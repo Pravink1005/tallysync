@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import List, Optional, Any, Dict
 from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator
 
@@ -122,6 +123,7 @@ class MastersResponse(BaseModel):
     bank_balances: Dict[str, float] = {}  # money in each bank as per Tally (negative = overdrawn)
     cash_balances: Dict[str, float] = {}  # cash in hand as per Tally
     billwise_off: List[str] = []  # suppliers / customers with bill-wise off in Tally
+    all_ledgers: List[str] = []  # every ledger (for an entry with no invoice / bill)
     items: List[str]
     banks: List[str]
     cash_ledgers: List[str]
@@ -238,7 +240,8 @@ def bill_from_lines(data: Any) -> Any:
 class BillCreateRequest(BaseModel):
     company: str
     vendor: str = Field(..., min_length=1, description="Supplier name is required")
-    ref: str = Field(..., min_length=1, description="Invoice / Bill reference is required")
+    ref: str = Field(..., min_length=1, description="Invoice / Bill reference is required (or no_number)")
+    no_number: bool = Field(default=False, description="The supplier gave no bill number: TallyFlow makes a reference (NB-...). Not allowed with GST")
     date: str = Field(..., description="Date (YYYY-MM-DD or DD-MMM-YYYY)")
     amount: float = Field(..., gt=0, description="Amount must be greater than zero")
     item: str = Field(default="Goods/Services", description="Item / Service description (optional)")
@@ -255,7 +258,17 @@ class BillCreateRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _from_lines(cls, d):
-        return bill_from_lines(d)
+        d = bill_from_lines(d)
+        if isinstance(d, dict) and d.get("no_number") and not str(d.get("ref") or "").strip():
+            day = "".join(ch for ch in str(d.get("date") or "") if ch.isalnum())[:9]
+            d = {**d, "ref": f"NB-{day}-{secrets.token_hex(2).upper()}"}
+        return d
+
+    @model_validator(mode="after")
+    def _no_number_has_no_gst(self):
+        if self.no_number and self.gst_amount > 0:
+            raise ValueError("A bill with GST needs the supplier's bill number (it is needed to claim the GST). Type the number, or remove the GST.")
+        return self
 
     @field_validator("item", mode="before")
     @classmethod

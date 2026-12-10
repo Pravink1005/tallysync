@@ -73,6 +73,9 @@ export interface MastersData {
   bank_balances?: Record<string, number>;
   cash_balances?: Record<string, number>;
   cash_ledgers: string[];
+  /** Every ledger in the company (for an entry with no invoice / bill) */
+  all_ledgers?: string[];
+  customers?: string[];
   groups?: string[];
   fixed_assets?: string[];
   direct_expenses?: string[];

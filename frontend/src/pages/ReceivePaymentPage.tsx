@@ -12,6 +12,7 @@ import type { MastersData } from '../types';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
 import { AddBankModal } from '../components/Banking/AddBankModal';
+import { DirectEntryForm, EntryKindSwitch } from '../components/Entry/DirectEntryForm';
 import { useAuth } from '../context/AuthContext';
 
 const MODES = [
@@ -79,6 +80,7 @@ export const ReceivePaymentPage: React.FC = () => {
   const bankAmount = useRef(sp.get('amount') || '');   // the amount the bank received: picking an invoice does not replace it
   const [bank, setBank] = useState(sp.get('bank') || '');
   const [addingBank, setAddingBank] = useState(false);
+  const [direct, setDirect] = useState(false);           // money with no invoice at all (a loan, capital...)
   const { user } = useAuth();                          // only an administrator may create a ledger in Tally
   const [instRef, setInstRef] = useState(sp.get('utr') || '');
   const [instDate, setInstDate] = useState('');
@@ -207,7 +209,9 @@ export const ReceivePaymentPage: React.FC = () => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!problems.length) save.mutate();
+    if (problems.length) return;
+    if (!invoice && !window.confirm(`There is NO INVOICE for this receipt.\n\nIt will be saved as an advance from ${known}. Continue?`)) return;
+    save.mutate();
   };
 
   return (
@@ -220,6 +224,14 @@ export const ReceivePaymentPage: React.FC = () => {
           {companies.length === 0 && <option value="">No company open in Tally</option>}
           <CompanyOptions companies={companies} />
         </select>} />
+
+      <EntryKindSwitch direct={direct} onChange={setDirect} doc="invoice" />
+      {direct && <DirectEntryForm company={company} direction="in" />}
+      <div className={direct ? 'hidden' : 'space-y-3'}>
+      {known && !invoice && (
+        <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" role="alert" data-testid="no-invoice-alert">
+          <b className="text-text">No invoice is picked.</b> <span className="text-text-muted">This money will be saved as an advance from {known}, not against any invoice.</span></div>
+      )}
 
       {offlineAsOf && (
         <div className="flex items-start gap-3 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm" role="status">
@@ -489,6 +501,7 @@ export const ReceivePaymentPage: React.FC = () => {
           )}
         </aside>
       </form>
+      </div>
     </div>
   );
 };

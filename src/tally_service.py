@@ -3173,7 +3173,8 @@ BANK_TAG = "TF-BANK"
 
 def post_bank_entry(company: str, date_str: str, bank_ledger: str, direction: str, amount: float, ledger: str,
                     gst_lines: list | None = None, reference: str = "", narration: str = "", contra: bool = False,
-                    new_ledger_group: str = "", host: str | None = None, port: int | None = None) -> dict:
+                    new_ledger_group: str = "", host: str | None = None, port: int | None = None, bank_details: bool = True,
+                    tag: str = "") -> dict:
     """A bank-statement line that is not in Tally, posted from bank reconciliation:
         money out:  Payment  Dr <ledger> (+ Dr Input GST of bank charges)   Cr <bank>
         money in:   Receipt  Dr <bank>                                       Cr <ledger>
@@ -3207,9 +3208,9 @@ def post_bank_entry(company: str, date_str: str, bank_ledger: str, direction: st
     else:
         vtype = "Contra" if contra else "Receipt"
         dr, cr = [(bank, amt)], [(ledger.strip(), amt)]
-    text = (narration or f"As per bank statement of {bank}").strip() + f" [{BANK_TAG}]"
+    text = (narration or f"As per bank statement of {bank}").strip() + f" [{tag or BANK_TAG}]"
     res = parse_response_status(send_tally_xml(_plain_voucher_xml(company, vtype, date_str, dr, cr, reference=reference[:60], narration=text,
-                                                                  bank={"ledger": bank, "number": reference, "mode": "", "always": True}), host, port))
+                                                                  bank={"ledger": bank, "number": reference, "mode": "", "always": True} if bank_details else None), host, port))
     ok = int(res.get("created") or 0) > 0 and int(res.get("errors") or 0) == 0
     return {"success": ok, "master_id": res.get("last_vch_id"), "vch_type": vtype, "dr": [(n, float(a)) for n, a in dr],
             "cr": [(n, float(a)) for n, a in cr], "message": res.get("line_error") or ("" if ok else f"Tally did not accept the {vtype.lower()}.")}

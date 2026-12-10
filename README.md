@@ -71,6 +71,12 @@ flowchart TD
 
 ## ✨ What's New
 
+### v2.2.7
+
+* **Money with no invoice or bill.** On **Receipt** and **Payment**, choose **No invoice** / **No bill** for a loan, the owner's own money, rent, salary, bank interest and so on: pick the ledger (or type a new one and choose its group), the bank or cash, and the amount. It is posted as a Receipt / Payment straight to that ledger (a Contra between your own accounts). A warning says there is no invoice / bill, and it asks again before saving. Customers and suppliers are refused there: their money goes against an invoice or bill. Cash limits apply as elsewhere.
+* **Bill number is optional on Add Bill.** Left empty, TallyFlow warns, asks, and gives the bill an **NB-** reference so it can still be paid. A bill **with GST** still needs the supplier's bill number.
+* A receipt with no invoice picked (an advance) now says so and asks before saving.
+
 ### v2.2.6
 
 * **Bank reconciliation is simpler.** The top of the screen is now one sentence (for example *93 entries are not in Tally yet. 2 suggestions are waiting for you. nothing unexplained*), four buttons (**Settle deposits**, **Settle payments**, **Finish month** and **More ▾**) and four boxes that are also the filters: click **Not in Tally**, **Suggested**, **Matched** or **Not in the bank** to show only those lines, click it again to go back. The books / bank / difference figures are one click away under *Show the full figures*. The six filter buttons are gone; *To look at* and *All lines* remain beside the search box. **Bank only** and **Books only** are now called *Not in Tally* and *Not in the bank*.

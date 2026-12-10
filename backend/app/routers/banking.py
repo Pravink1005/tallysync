@@ -11,9 +11,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
-from backend.app.deps import require_permission, verify_company_scope
+from backend.app.deps import get_current_active_user, require_permission, verify_company_scope
 from backend.app.models import User
 from backend.app.services import bank_recon as rc
+from backend.app.services import direct_entry
 
 router = APIRouter(prefix="/api/banking", tags=["Bank reconciliation"])
 PERM = require_permission("bank_reconcile")
@@ -59,6 +60,15 @@ def add_account(body: NewBank, current_user: User = Depends(PERM), db: Session =
         raise HTTPException(403, "Only an administrator can create a bank account (a new ledger) in Tally.")
     verify_company_scope(body.company, current_user)
     return rc.add_account(db, current_user, body.company, body.name, body.opening)
+
+
+@router.post("/direct-entry", status_code=201)
+def post_direct_entry(body: direct_entry.DirectEntryRequest, current_user: User = Depends(get_current_active_user),
+                      db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Money received or paid with no invoice / bill, posted straight to a ledger (needs the Receipt or Payment permission)."""
+    require_permission("receive_payment" if body.direction == "in" else "pay_bill")(current_user)
+    verify_company_scope(body.company, current_user)
+    return direct_entry.post(db, current_user, body)
 
 
 @router.post("/statement-opening")

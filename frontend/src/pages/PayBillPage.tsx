@@ -36,6 +36,7 @@ import { MastersData, PagedBillsResponse, BillItem } from '../types';
 import { formatINR, formatDisplayDate } from '../utils/formatters';
 import { focusSibling } from '../keyboard/keyboard';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { DirectEntryForm, EntryKindSwitch } from '../components/Entry/DirectEntryForm';
 import { PageHeader } from '../components/Common/PageHeader';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Cheque', 'Net Banking (NEFT)'] as const;
@@ -53,6 +54,7 @@ export function billRefKey(r: string): string {
 
 export const PayBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
+  const [direct, setDirect] = useState(false);            // money paid with no bill at all (a loan, rent, salary...)
   const queryClient = useQueryClient();
   const { selectedCompany, setSelectedCompany } = useAuth();
   const { success, error } = useToast();
@@ -567,6 +569,10 @@ export const PayBillPage: React.FC = () => {
             </span>
           )}
         </>} />
+
+      <EntryKindSwitch direct={direct} onChange={setDirect} doc="bill" />
+      {direct && <DirectEntryForm company={selectedCompany} direction="out" />}
+      <div className={direct ? 'hidden' : 'space-y-3'}>
 
       <OfflineNotice asOf={masters?.as_of} what="Payments" />
 
@@ -1674,6 +1680,7 @@ export const PayBillPage: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

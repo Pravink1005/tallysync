@@ -59,6 +59,7 @@ def get_masters(
         bank_balances=dict(raw_masters.get("bank_balances") or {}),
         cash_balances=dict(raw_masters.get("cash_balances") or {}),
         billwise_off=sorted(raw_masters.get("billwise_off", []) or []),
+        all_ledgers=sorted(raw_masters.get("all_ledgers", []) or []),
         items=sorted(clean_items) if clean_items else ["Goods/Services"],
         banks=sorted(raw_masters.get("banks", [])),
         cash_ledgers=sorted(raw_masters.get("cash_ledgers", [])),
