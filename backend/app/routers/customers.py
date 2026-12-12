@@ -287,8 +287,16 @@ def receive_payment(
     """Record money received as a Tally Receipt. Tally offline: saved in Pending and posted later."""
     verify_company_scope(req.company, current_user)
     if not tally_gateway.is_tally_reachable():
-        cp.check_receipt_offline(db, req)
+        date_iso = cp.check_receipt_offline(db, req)
+        atts = attachments.validate_ids(db, req.attachment_ids, req.company, current_user)
         entry = pending_queue.enqueue(db, "receipt", req.model_dump(), current_user, "Tally Prime is offline")
+        link_ref = req.invoice_ref.strip() or "On Account"
+        attachments.link(db, atts, kind="receipt", ref=link_ref, vendor=req.customer, user=current_user, pending_id=entry.id)
+        voucher_folders.record(
+            db, tag=pending_queue.tag_of(entry), company=req.company, kind="receipt",
+            details={"company": req.company, "date": date_iso.replace("-", ""), "vendor": req.customer, "ref": link_ref,
+                     "mode": req.receipt_mode, "account": req.bank_account or "Cash", "amount": float(req.amount)},
+            user=current_user, atts=atts, posted=False, pending_id=entry.id)
         return {"success": True, "queued": True, "pending_id": entry.id, "tally_id": pending_queue.tag_of(entry),
                 "message": f"Tally Prime is offline: the receipt of {receipts._money(req.amount)} from {req.customer} "
                            "is saved and will be posted when Tally is back (see Pending)."}
@@ -333,6 +341,7 @@ def invoice_setup(
         "group_of_customer": {n: (m.get("ledger_details") or {}).get(n, {}).get("parent") or "" for n in customers},
         "income_ledgers": list(m.get("income_ledgers") or []),
         "income_groups": list(m.get("income_groups") or cp.INCOME_GROUPS),
+        "all_groups": list(m.get("groups") or []),
         "ledger_groups": {n: (m.get("ledger_details") or {}).get(n, {}).get("parent") or "" for n in m.get("income_ledgers") or []},
         "gst_rates": list(invoices.GST_RATES),
         "credit_days": credit_terms.get_terms(db, company, "customer"),
@@ -363,7 +372,7 @@ def post_invoice_entry(db: Session, current_user: User, req: InvoiceRequest) -> 
     """Everything Add Invoice does after the permission check (also used by the Excel import, invoice by invoice)."""
     if not tally_gateway.is_tally_reachable():
         d = cp.check_invoice_offline(req)
-        attachments.validate_ids(db, req.attachment_ids, req.company, current_user)   # linked when the invoice is posted
+        atts = attachments.validate_ids(db, req.attachment_ids, req.company, current_user)
         payload = req.model_dump()
         if not payload["invoice_no"].strip():
             waiting = _known_refs(req.company) + [pending_queue.payload_of(e).get("invoice_no") or "" for e in db.query(PendingEntry).filter(
@@ -373,7 +382,14 @@ def post_invoice_entry(db: Session, current_user: User, req: InvoiceRequest) -> 
             raise HTTPException(status.HTTP_409_CONFLICT, f"Invoice {payload['invoice_no']} is already saved and waiting (see Pending).")
         invoices.remember_number(db, req.company, payload["invoice_no"])
         entry = pending_queue.enqueue(db, "invoice", payload, current_user, "Tally Prime is offline")
-        total = cp.invoice_figures(req)["total"]
+        attachments.link(db, atts, kind="invoice", ref=payload["invoice_no"], vendor=req.customer, user=current_user, pending_id=entry.id)
+        fig = cp.invoice_figures(req)
+        voucher_folders.record(
+            db, tag=pending_queue.tag_of(entry), company=req.company, kind="invoice",
+            details={"company": req.company, "date": d.replace("-", ""), "vendor": req.customer, "ref": payload["invoice_no"],
+                     "amount": fig["taxable"], "total": fig["total"]},
+            user=current_user, atts=atts, posted=False, pending_id=entry.id)
+        total = fig["total"]
         return {"success": True, "queued": True, "pending_id": entry.id, "tally_id": pending_queue.tag_of(entry),
                 "invoice_no": payload["invoice_no"], "customer": req.customer, "total": total, "voucher_no": None,
                 "created": [],

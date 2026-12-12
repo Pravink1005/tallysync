@@ -193,6 +193,17 @@ const SimpleAutocomplete: React.FC<SimpleAutocompleteProps> = ({
   );
 };
 
+const DEFAULT_BILL_GROUPS = [
+  'Fixed Assets',
+  'Indirect Expenses',
+  'Direct Expenses',
+  'Duties & Taxes',
+  'Purchase Accounts',
+  'Current Assets',
+  'Current Liabilities',
+  'Capital Account',
+];
+
 export const AddBillPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { selectedCompany, setSelectedCompany } = useAuth();
@@ -250,17 +261,7 @@ export const AddBillPage: React.FC = () => {
   // Create Company Modal state
   const [isCreateCompanyOpen, setIsCreateCompanyOpen] = useState(false);
 
-  // Standard clean Tally Groups (No parenthetical examples)
-  const defaultGroups = [
-    'Fixed Assets',
-    'Indirect Expenses',
-    'Direct Expenses',
-    'Duties & Taxes',
-    'Purchase Accounts',
-    'Current Assets',
-    'Current Liabilities',
-    'Capital Account',
-  ];
+  // Standard clean Tally Groups (moved outside component to keep memo dependencies stable)
 
   // Success dialog state
   // Same supplier + bill number already in Tally: ask before posting it twice
@@ -356,14 +357,14 @@ export const AddBillPage: React.FC = () => {
 
   // Memoized available groups list combining standard groups and masters groups
   const allAvailableGroups = useMemo(() => {
-    const list = [...defaultGroups];
+    const list = [...DEFAULT_BILL_GROUPS];
     [...MASTER_GROUPS, ...(masters?.groups || [])].forEach((g) => {
       if (g && !list.some((x) => x.toLowerCase() === g.toLowerCase())) {
         list.push(g);
       }
     });
     return list;
-  }, [masters?.groups, defaultGroups]);
+  }, [masters?.groups]);
 
   const createBillMutation = useMutation({
     mutationFn: async (allowDuplicate: boolean = false) => {
@@ -395,8 +396,8 @@ export const AddBillPage: React.FC = () => {
       setSavedBillInfo({
         vendor: vendor.trim(),
         ref: res.data?.ref || ref.trim(),
-        item: item.trim(),
-        group: group,
+        item: (multi ? lines.map((l) => l.item.trim()).filter(Boolean).join(', ') : item.trim()) || 'Goods/Services',
+        group: multi ? (lines[0]?.group || 'Fixed Assets') : group,
         amount: parseFloat(amount),
         company: selectedCompany,
         queued,
@@ -506,6 +507,13 @@ export const AddBillPage: React.FC = () => {
       error('Invalid Amount', 'Please enter a valid bill amount greater than ₹0.');
       return;
     }
+    if (!multi && gstRate === 'custom') {
+      const r = parseFloat(gstCustom);
+      if (!(r > 0 && r <= 100)) {
+        error('GST (%)', 'Type a custom GST rate between 0 and 100%, or pick No GST.');
+        return;
+      }
+    }
     const g = parseFloat(gst) || 0;
     if (g < 0 || g >= numAmt) {
       error('GST', 'GST must be less than the bill amount.');
@@ -560,7 +568,7 @@ export const AddBillPage: React.FC = () => {
 
       {/* One card for the whole bill, top to bottom (supplier, item, amount, GST / TDS, file, Save); the preview beside it */}
       <div className="grid grid-cols-1 gap-4 w-full items-start xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <form onSubmit={handleSubmit} className="bg-surface border border-border rounded-xl shadow-xs p-4 space-y-3 min-w-0">
+        <form onSubmit={handleSubmit} noValidate className="bg-surface border border-border rounded-xl shadow-xs p-4 space-y-3 min-w-0">
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               {/* Supplier / Vendor Name */}
               <div className="sm:col-span-4">

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 import { TypeOrPick } from '../Common/TypeOrPick';
 
 /** One line of a bill with several items / GST rates. The amount is before GST, or holds the GST when "GST is included".
@@ -89,17 +89,19 @@ export const BillLines: React.FC<Props> = ({ lines, onChange, items, groups, inc
           <tbody>
             {lines.map((l, i) => (
               <tr key={i} data-testid="bill-line">
-                <td className="pr-2 py-1 min-w-[140px]"><input list="bill-line-items" aria-label={`Line ${i + 1} item`} value={l.item} onChange={(e) => set(i, 'item', e.target.value)} placeholder="e.g. Steel rods" className={cell} /></td>
-                <td className="pr-2 py-1 min-w-[190px]">
+                <td className="pr-1.5 py-1 min-w-[115px]"><input list="bill-line-items" aria-label={`Line ${i + 1} item`} value={l.item} onChange={(e) => set(i, 'item', e.target.value)} placeholder="e.g. Steel rods" className={cell} /></td>
+                <td className="pr-1.5 py-1 min-w-[145px]">
                   <TypeOrPick aria-label={`Line ${i + 1} group`} value={l.group} onChange={(v) => set(i, 'group', v)} options={groups} placeholder="Pick or type a group" className={cell} />
                 </td>
-                <td className="pr-2 py-1 w-32"><input type="number" min="0.01" step="0.01" aria-label={`Line ${i + 1} amount`} value={l.amount} onChange={(e) => set(i, 'amount', e.target.value)} placeholder="0.00" className={`${cell} text-right font-mono font-bold`} /></td>
-                <td className="pr-2 py-1 w-24 min-w-[96px]">
+                <td className="pr-1.5 py-1 w-28"><input type="number" min="0.01" step="0.01" aria-label={`Line ${i + 1} amount`} value={l.amount} onChange={(e) => set(i, 'amount', e.target.value)} placeholder="0.00" className={`${cell} text-right font-mono font-bold`} /></td>
+                <td className="pr-1.5 py-1 w-24 min-w-[88px]">
                   {l.customRate ? (
                     <div className="flex items-center gap-1">
                       <input autoFocus type="number" min="0" max="100" step="0.01" aria-label={`Line ${i + 1} GST`} value={l.rate} onChange={(e) => set(i, 'rate', e.target.value)} placeholder="%" className={`${cell} text-right font-mono`}
                         onBlur={() => { if (!l.rate.trim()) change(i, { customRate: false, rate: '18' }); }} />
                       <span className="text-text-muted">%</span>
+                      <button type="button" onClick={() => change(i, { customRate: false, rate: '18' })} aria-label={`Choose preset GST rate line ${i + 1}`}
+                        className="p-0.5 rounded text-text-muted hover:text-text"><X className="w-3 h-3" /></button>
                     </div>
                   ) : (
                     <select aria-label={`Line ${i + 1} GST`} value={l.rate} className={cell}
@@ -108,7 +110,7 @@ export const BillLines: React.FC<Props> = ({ lines, onChange, items, groups, inc
                       <option value={CUSTOM_RATE}>Other %...</option>
                     </select>)}
                 </td>
-                <td className="pr-2 py-1 text-right font-mono text-text-muted whitespace-nowrap">{inr(lineParts(l, included).gst)}</td>
+                <td className="pr-1.5 py-1 text-right font-mono text-text-muted whitespace-nowrap">{inr(lineParts(l, included).gst)}</td>
                 <td className="py-1 w-8">
                   <button type="button" onClick={() => onChange(lines.filter((_, j) => j !== i))} disabled={lines.length <= 2} aria-label={`Remove line ${i + 1}`}
                     className="p-1.5 rounded text-text-muted hover:text-error hover:bg-surface-raised disabled:opacity-30"><Trash2 className="w-3.5 h-3.5" /></button></td>

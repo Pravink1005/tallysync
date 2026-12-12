@@ -144,7 +144,7 @@ def _register(company: str, kind: str, date_iso: str, lines: list) -> None:
 
 
 def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice_no: str = "",
-                 replace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 replace: Optional[Dict[str, Any]] = None, pending_id: Optional[str] = None) -> Dict[str, Any]:
     """Post a sales invoice. With `replace` ({"delete": fn, "restore": fn, "old": {...}}) it is an edit: inside the same Tally
     write the old voucher is deleted first and, if Tally rejects the new one, put back. A new customer / group / ledger is created first (create only:
     existing ones are never changed). Raises HTTPException with the reason when it cannot."""
@@ -152,7 +152,7 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
 
     d = check_invoice_offline(req)
     company_open(req.company)
-    atts = attachments.validate_ids(db, req.attachment_ids, req.company, user)
+    atts = attachments.validate_ids(db, req.attachment_ids, req.company, user, pending_id=pending_id)
     tally_gateway.clear_read_cache()  # fresh: a ledger or invoice may have been added in Tally
     m = tally_gateway.fetch_masters(req.company)
     details = m.get("ledger_details") or {}
@@ -266,7 +266,7 @@ def post_invoice(db: Session, req: InvoiceRequest, user: User, tag: str, invoice
     details_rec = {"company": req.company, "date": d.replace("-", ""), "vendor": customer, "ref": invoice_no,
                    "item": narration, "group": ", ".join(sales_lines), "amount": fig["taxable"],
                    "gst": ", ".join(f"{k} {a:,.2f}" for k, a in fig["taxes"]), "total": total, "credit_days": days}
-    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user, atts=atts)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="invoice", details=details_rec, user=user, atts=atts, pending_id=pending_id)
     if not replace:   # Invoice_Entry.xlsx: Dr customer, Cr each sales ledger and each GST ledger
         _register(req.company, "invoice", d, [(customer, total, None)] + [(n, None, a) for n, a in sales_lines.items()]
                   + [(n, None, a) for n, a, _x in tax_ledgers])
@@ -308,7 +308,7 @@ def check_receipt_offline(db: Session, req: ReceiptRequest) -> str:
 
 
 def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
-                 replace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 replace: Optional[Dict[str, Any]] = None, pending_id: Optional[str] = None) -> Dict[str, Any]:
     """Record money received as a Tally Receipt (against the invoice, or on account).
     With `replace` ({"delete", "restore", "old", "old_total", "invoice_ref", "cash_date", "cash_amount"}) it is an edit of that receipt."""
     from backend.app.routers.payments import validate_instrument
@@ -325,7 +325,7 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
     if not customer:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             f"'{req.customer}' is not a customer (Sundry Debtors) in {req.company}.")
-    atts = attachments.validate_ids(db, req.attachment_ids, req.company, user)
+    atts = attachments.validate_ids(db, req.attachment_ids, req.company, user, pending_id=pending_id)
 
     tally_gateway.forget_company_reads(req.company)  # decide on a fresh read of Tally
     invoice = None
@@ -408,7 +408,7 @@ def post_receipt(db: Session, req: ReceiptRequest, user: User, tag: str,
                "amount": float(req.amount), "tds": float(req.tds_amount), "writeoff": float(req.writeoff_amount),
                "roundoff": float(req.roundoff_amount),
                "settled": float(total)}
-    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="receipt", details=details, user=user, atts=atts)
+    rec = voucher_folders.record(db, tag=tag, company=req.company, kind="receipt", details=details, user=user, atts=atts, pending_id=pending_id)
     if not replace:   # Receipt_Entry.xlsx: Dr bank / cash (and TDS, write-off), Cr customer
         _register(req.company, "receipt", date_iso, [(account, float(req.amount), None)]
                   + ([(tds_ledger, float(req.tds_amount), None)] if req.tds_amount else [])

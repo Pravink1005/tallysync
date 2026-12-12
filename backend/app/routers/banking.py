@@ -80,11 +80,18 @@ async def statement_opening(company: str = Form(...), file: UploadFile = File(..
 
 @router.get("/ledgers")
 def ledgers(company: str = Query(...), current_user: User = Depends(PERM)) -> Dict[str, Any]:
-    """Ledgers a bank line can be posted to: every ledger, and the bank / cash accounts (for a transfer)."""
+    """Ledgers a bank line can be posted to: every ledger, its Tally groups, and the bank / cash accounts (for a transfer)."""
     verify_company_scope(company, current_user)
     from backend.app.services import tally_gateway
     m = tally_gateway.fetch_masters(company)
-    return {"all_ledgers": m.get("all_ledgers") or [], "bank_ledgers": m.get("bank_ledgers") or [], "cash": m.get("cash") or []}
+    return {
+        "all_ledgers": sorted(m.get("all_ledgers") or []),
+        "bank_ledgers": sorted(m.get("bank_ledgers") or []),
+        "cash": sorted(m.get("cash") or []),
+        "entry_groups": list(m.get("entry_groups") or []),
+        "groups": sorted(m.get("groups") or []),
+        "ledger_groups": {n: d.get("parent") or "" for n, d in (m.get("ledger_details") or {}).items() if d.get("parent")},
+    }
 
 
 @router.post("/preview")
@@ -195,6 +202,8 @@ class PostLine(BaseModel):
     gst_kind: str = Field("intra", pattern="^(intra|inter)$")
     date: str = Field("", max_length=10)
     narration: str = Field("", max_length=200)
+    new_group: str = Field("", max_length=120)
+    new_group_parent: str = Field("", max_length=120)
 
 
 class Finish(BaseModel):
@@ -206,7 +215,8 @@ class Finish(BaseModel):
 def post_line(recon_id: str, line_id: int, body: PostLine, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Post a bank-only line into Tally (charges, interest, a transfer, another ledger) and match it with the new entry."""
     recon = rc.get(db, current_user, recon_id)
-    posted = rc.post_line(db, current_user, recon, line_id, body.kind, body.ledger, body.gst_rate, body.gst_kind, body.date, body.narration)
+    posted = rc.post_line(db, current_user, recon, line_id, body.kind, body.ledger, body.gst_rate, body.gst_kind,
+                          body.date, body.narration, body.new_group, body.new_group_parent)
     return {**rc.review(db, recon), "posted": posted}
 
 

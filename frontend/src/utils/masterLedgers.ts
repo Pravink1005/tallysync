@@ -28,6 +28,70 @@ export const MASTER_LEDGERS: Record<string, string[]> = {
 
 export const MASTER_GROUPS = Object.keys(MASTER_LEDGERS);
 
+import { groupFor } from '../components/Common/GroupTag';
+
+/** Groups managed by dedicated controls (Add Bank, Contra, Customer/Supplier bills) — never created under direct/bank posting. */
+export const BLOCKED_ENTRY_GROUPS = new Set([
+  'bank accounts', 'bank od a/c', 'bank occ a/c', 'cash-in-hand', 'sundry debtors', 'sundry creditors',
+]);
+
+export const sameMasterName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Shared group/ledger resolution, filtering and new-group validation for DirectEntryForm and BankReconcile PostModal. */
+export function resolveEntryGroupState(opts: {
+  ledger: string;
+  group: string;
+  allLedgers?: string[];
+  ledgerGroups?: Record<string, string>;
+  entryGroups?: string[];
+  allGroups?: string[];
+  excludedLedgers?: Set<string>;
+  fallbackLedger?: string;
+}) {
+  const skip = opts.excludedLedgers || new Set<string>();
+  const ledgers = (opts.allLedgers || []).filter((n) => !skip.has(n.toLowerCase()));
+  const typedName = opts.ledger.trim();
+  const effectiveName = typedName || (opts.fallbackLedger || '').trim();
+  const mastersLoaded = opts.allLedgers !== undefined;
+  const have = new Set((opts.allLedgers || []).map((n) => n.toLowerCase()));
+  const isNew = !!effectiveName && mastersLoaded && !have.has(effectiveName.toLowerCase());
+  const inTally = effectiveName && !isNew ? groupFor(opts.ledgerGroups, effectiveName) : '';
+  const groups = [
+    ...MASTER_GROUPS,
+    ...(opts.entryGroups || []).filter((g) => !MASTER_GROUPS.some((x) => sameMasterName(x, g))),
+  ];
+  const shownGroup = opts.group.trim();
+  const knownGroup = groups.find((g) => sameMasterName(g, shownGroup)) || '';
+  const blockedGroup = isNew && !!shownGroup && (
+    BLOCKED_ENTRY_GROUPS.has(shownGroup.toLowerCase())
+    || ((opts.allGroups || []).some((g) => sameMasterName(g, shownGroup)) && !knownGroup)
+  );
+  const finalGroup = knownGroup || shownGroup;
+  const effectiveGroup = inTally || finalGroup;
+  const making = !!finalGroup && !knownGroup && !inTally && !blockedGroup;
+  const usual = (knownGroup ? MASTER_LEDGERS[knownGroup] || [] : MASTER_GROUPS.flatMap((g) => MASTER_LEDGERS[g]))
+    .filter((n) => !have.has(n.toLowerCase()) && !skip.has(n.toLowerCase()));
+  const offered = [
+    ...new Set([
+      ...(knownGroup ? ledgers.filter((n) => sameMasterName(groupFor(opts.ledgerGroups, n), knownGroup)) : ledgers),
+      ...usual,
+    ]),
+  ];
+  return {
+    name: effectiveName,
+    typedName,
+    isNew,
+    inTally,
+    groups,
+    knownGroup,
+    blockedGroup,
+    finalGroup,
+    effectiveGroup,
+    making,
+    offered,
+  };
+}
+
 /** The group a ledger of the list belongs to ('' when it is not in the list). */
 export const masterGroupOf = (ledger: string) => {
   const q = ledger.trim().toLowerCase();

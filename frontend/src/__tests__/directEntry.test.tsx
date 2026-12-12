@@ -13,6 +13,7 @@ vi.mock('../services/api', () => {
 });
 
 import { DirectEntryForm, NoBillTick } from '../components/Entry/DirectEntryForm';
+import { TypeOrPick } from '../components/Common/TypeOrPick';
 import { api } from '../services/api';
 
 const show = (direction: 'in' | 'out') => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -122,5 +123,44 @@ describe('Money with no invoice / bill', () => {
     type('Amount (₹)', '5000');
     fireEvent.click(screen.getByRole('button', { name: 'Save payment without bill' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/banking/direct-entry', expect.objectContaining({ direction: 'out', ledger: 'Rent', mode: 'Cash', bank_account: '', reference: '' })));
+  });
+
+  it('keeps group clear when emptied, keeps ledger when editing group text, and blocks party/bank groups upfront', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    show('out');
+    await waitFor(() => expect(screen.getByLabelText('From bank account')).toBeTruthy());
+    type('Paid for (ledger)', 'Vehicle Loan');
+    expect((screen.getByLabelText('Tally group *') as HTMLInputElement).value).toBe('Loans (Liability)');
+    type('Tally group *', '');
+    expect((screen.getByLabelText('Tally group *') as HTMLInputElement).value).toBe('');           // does not snap back
+    type('Paid for (ledger)', 'Rent');
+    expect((screen.getByLabelText('Tally group *') as HTMLInputElement).value).toBe('Indirect Expenses');
+    type('Tally group *', 'Indirect Expense');
+    expect((screen.getByLabelText('Paid for (ledger)') as HTMLInputElement).value).toBe('Rent');   // 1-char edit keeps ledger
+    type('Paid for (ledger)', 'New Excluded Ledger');
+    type('Tally group *', 'Sundry Debtors');
+    expect(screen.queryByLabelText('New group goes under')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cash' }));
+    type('Amount (₹)', '500');
+    fireEvent.click(screen.getByRole('button', { name: 'Save payment without bill' }));
+    expect(screen.getAllByRole('alert').at(-1)!.textContent).toContain('cannot be used on this screen');
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('TypeOrPick keeps its dropdown within a narrow mobile viewport', () => {
+    const prevW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    try {
+      render(<TypeOrPick aria-label="Group" value="" onChange={() => {}} options={['Fixed Assets', 'Indirect Expenses']} />);
+      const box = screen.getByRole('combobox', { name: 'Group' }) as HTMLInputElement;
+      box.getBoundingClientRect = () => ({ left: 200, right: 370, top: 100, bottom: 132, width: 170, height: 32, x: 200, y: 100, toJSON: () => ({}) });
+      fireEvent.focus(box);
+      const lb = screen.getByRole('listbox');
+      expect(parseFloat(lb.style.left)).toBe(142);
+      expect(parseFloat(lb.style.width)).toBe(240);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: prevW, configurable: true });
+    }
   });
 });

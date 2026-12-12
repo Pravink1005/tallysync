@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { AddBankModal } from '../Banking/AddBankModal';
 import { apiError } from '../../utils/customerChanges';
 import { canAddBank } from '../../utils/canAddBank';
-import { MASTER_GROUPS, MASTER_LEDGERS, masterGroupOf } from '../../utils/masterLedgers';
+import { MASTER_GROUPS, masterGroupOf, resolveEntryGroupState, sameMasterName } from '../../utils/masterLedgers';
 import { TypeOrPick } from '../Common/TypeOrPick';
 import { GroupTag, groupFor } from '../Common/GroupTag';
 import { formatINR } from '../../utils/formatters';
@@ -60,30 +60,30 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
   const banks = masters?.bank_ledgers || [];
   const chosenBank = bank || banks[0] || '';
   const skip = new Set([...(masters?.customers || []), ...(masters?.vendors || [])].map((n) => n.toLowerCase()));
-  const ledgers = (masters?.all_ledgers || []).filter((n) => !skip.has(n.toLowerCase()));
   const name = ledger.trim();
   const isParty = !!name && skip.has(name.toLowerCase());
-  const isNew = !!name && !!masters && !(masters.all_ledgers || []).some((n) => n.toLowerCase() === name.toLowerCase());
   const value = parseFloat(amount) || 0;
-  // The Tally group of the chosen ledger: read from Tally when it exists, chosen here when it is new.
-  const groupInTally = (n: string) => Object.entries(masters?.ledger_groups || {}).find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1] || '';
-  const inTally = name && !isNew ? groupInTally(name) : '';
-  // Shown in the group box: the ledger's own group; for a new ledger the chosen one, or the one the usual list has it under.
-  const shownGroup = inTally || group || (isNew ? masterGroupOf(name) : '');
-  const sameGroup = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const groups = [...MASTER_GROUPS, ...(masters?.entry_groups || []).filter((g) => !MASTER_GROUPS.some((x) => sameGroup(x, g)))];
-  const knownGroup = groups.find((g) => sameGroup(g, shownGroup.trim()));
-  const finalGroup = knownGroup || shownGroup.trim();
-  const making = !!finalGroup && !knownGroup && !inTally;              // a typed name that is not a group yet
+  const shownGroup = group;
+  const {
+    isNew, inTally, groups, blockedGroup, finalGroup, effectiveGroup, making, offered,
+  } = resolveEntryGroupState({
+    ledger, group, allLedgers: masters?.all_ledgers, ledgerGroups: masters?.ledger_groups,
+    entryGroups: masters?.entry_groups, allGroups: masters?.groups, excludedLedgers: skip,
+  });
   const parent = newParent || (inn ? 'Indirect Incomes' : 'Indirect Expenses');
-  // Names offered for "what is it for": those of the chosen group, from Tally and from the usual list.
-  const filterBy = groups.find((g) => sameGroup(g, group.trim())) || '';
-  const have = new Set((masters?.all_ledgers || []).map((n) => n.toLowerCase()));
-  const usual = (filterBy ? MASTER_LEDGERS[filterBy] || [] : MASTER_GROUPS.flatMap((g) => MASTER_LEDGERS[g])).filter((n) => !have.has(n.toLowerCase()) && !skip.has(n.toLowerCase()));
-  const offered = [...new Set([...(filterBy ? ledgers.filter((n) => sameGroup(groupInTally(n), filterBy)) : ledgers), ...usual])];
   const chooseGroup = (g: string) => {
     setGroup(g);
-    if (inTally && !sameGroup(inTally, g)) setLedger('');              // that ledger belongs to another group
+    const picked = groups.find((x) => sameMasterName(x, g));
+    if (picked && inTally && !sameMasterName(inTally, picked)) setLedger('');  // switched to a different group
+  };
+  const chooseLedger = (v: string) => {
+    setLedger(v);
+    const trimmed = v.trim();
+    if (!trimmed) return;
+    const tallyG = groupFor(masters?.ledger_groups, trimmed);
+    if (tallyG) { setGroup(tallyG); return; }
+    const usualG = masterGroupOf(trimmed);
+    if (usualG) setGroup(usualG);
   };
 
   const save = async (e: React.FormEvent) => {
@@ -91,6 +91,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
     setProblem(''); setDone('');
     const wrong = !name ? 'Choose the ledger: what is this money for?'
       : isParty ? `'${name}' is a ${inn ? 'customer or supplier' : 'supplier or customer'}. ${single ? `Untick "I have no ${doc}" to ${inn ? 'receive against their invoice' : 'pay their bill'}.` : `Use "Against ${inn ? 'an invoice' : 'a bill'}" for them.`}`
+        : blockedGroup ? `'${shownGroup.trim()}' cannot be used on this screen. Pick another Tally group.`
         : isNew && !finalGroup ? `'${name}' is a new ledger: choose the Tally group it goes under.`
           : value <= 0 ? 'Enter the amount.'
             : mode !== 'Cash' && !chosenBank ? 'Choose the bank account.'
@@ -132,6 +133,9 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
       <div>
         <label className={lbl} htmlFor="de-group">Tally group <span className="text-error">*</span></label>
         <TypeOrPick id="de-group" value={shownGroup} onChange={chooseGroup} options={groups} className={input} placeholder="Pick from the list, or type a new group" />
+        {blockedGroup && (
+          <p className="text-xs text-error mt-1">'{shownGroup.trim()}' cannot be used here in Tally. Pick a ledger group such as Indirect Expenses or Loans (Liability).</p>
+        )}
         {making && (
           <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-primary">
             <span>New group. It goes under</span>
@@ -143,7 +147,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
       </div>
       <div>
         <label className={lbl} htmlFor="de-ledger">{single ? 'What is it for? (ledger)' : inn ? 'Received from (ledger)' : 'Paid for (ledger)'}</label>
-        <TypeOrPick id="de-ledger" value={ledger} onChange={setLedger} options={offered} className={input} placeholder="Pick from the list, or type a new name" />
+        <TypeOrPick id="de-ledger" value={ledger} onChange={chooseLedger} options={offered} className={input} placeholder="Pick from the list, or type a new name" />
         {isNew && !isParty && <p className="text-xs text-primary mt-1">New ledger: it will be created in Tally{finalGroup ? ` under ${finalGroup}` : ''}.</p>}
         {tick && <div className="mt-2">{tick}</div>}
       </div>
@@ -194,7 +198,7 @@ export const DirectEntryForm: React.FC<{ company: string; direction: 'in' | 'out
   const forWhat = name || 'What it is for';
   const moneyGroup = mode === 'Cash' ? 'Cash-in-Hand' : groupFor(masters?.ledger_groups, chosenBank, chosenBank ? 'Bank Accounts' : '');
   const money: [string, string] = [paidFrom, moneyGroup];
-  const other: [string, string] = [forWhat, finalGroup];
+  const other: [string, string] = [forWhat, effectiveGroup];
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 w-full items-start">
       {form}

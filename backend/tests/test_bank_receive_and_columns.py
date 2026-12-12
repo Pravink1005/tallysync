@@ -306,3 +306,17 @@ def test_a_statement_suggests_the_opening_balance_of_a_new_bank(client, superadm
     assert (d["opening"], d["first_date"], d["closing"], d["lines"]) == (49882.41, "2026-04-06", 55882.41, 1)
     bad = client.post("/api/banking/statement-opening", data={"company": CO}, files={"file": ("s.xlsx", xlsx([["nothing useful here"]]), "application/octet-stream")}, headers=superadmin_headers)
     assert bad.status_code == 422
+
+
+def test_named_customer_part_payment_beats_unrelated_exact_amount_matches(client, superadmin_headers, bank, monkeypatch):
+    from backend.app.services import tally_gateway
+    invs = [{"customer": "Vignesh", "ref": "INV-V", "amount": 3000.74, "date": "2026-06-06"},
+            {"customer": "Rani Stores", "ref": "INV-R", "amount": 2000.0, "date": "2026-06-01"},
+            {"customer": "Ganesh Traders", "ref": "INV-G", "amount": 2000.0, "date": "2026-06-02"}]
+    monkeypatch.setattr(tally_gateway, "fetch_unpaid_invoices", lambda cos: [dict(i) for i in invs])
+    rows = [["Date", "Narration", "Chq./Ref.No.", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"],
+            ["01/11/26", "UPI/615256892102/VIGNESH M/UBIN/UPI", "", None, 2000, 3000]]
+    rv = upload(client, superadmin_headers, rows).json()
+    p = client.get(f"/api/banking/reconciliations/{rv['id']}/settle-plan", headers=superadmin_headers).json()
+    assert p["ready"] == [] and p["needs_you"] == []
+    assert [(x["customer"], x["invoice_ref"], x["left"]) for x in p["part"]] == [("Vignesh", "INV-V", 1000.74)]

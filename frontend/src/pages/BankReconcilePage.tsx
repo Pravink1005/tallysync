@@ -14,6 +14,9 @@ import { downloadError, downloadFile } from '../utils/download';
 import { apiError } from '../utils/customerChanges';
 import { canAddBank } from '../utils/canAddBank';
 import { formatINR } from '../utils/formatters';
+import { MASTER_GROUPS, masterGroupOf, resolveEntryGroupState, sameMasterName } from '../utils/masterLedgers';
+import { TypeOrPick } from '../components/Common/TypeOrPick';
+import { groupFor } from '../components/Common/GroupTag';
 
 interface Entry { master_id: string; date: string; type: string; number: string; party: string; direction: 'in' | 'out'; amount: number; refs: string[]; missing?: boolean; days?: number; same_amount?: boolean; age_days?: number; stale?: boolean }
 interface Line {
@@ -187,10 +190,16 @@ export const BankReconcilePage: React.FC = () => {
   // a new filter or search starts at page 1 (search looks through every line, not only the page on screen)
   useEffect(() => setPage(1), [tab, find, flow, size, review?.id]);
   const view = pageOf(rows, page, size);
-  // what each side of the statement holds (lines not yet in Tally are what Settle posts)
+  // what each side of the statement holds: `missing` is every line not in Tally yet (matches the top card),
+  // `open` is only the deposit / payment lines that Settle deposits / Settle payments can post.
   const side = (d: 'in' | 'out') => {
     const ls = (review?.lines || []).filter((x) => (d === 'in' ? !!x.in : !!x.out));
-    return { n: ls.length, total: ls.reduce((a, x) => a + (d === 'in' ? x.in : x.out), 0), open: ls.filter((x) => x.status === 'bank_only' && x.kind === (d === 'in' ? 'receipt' : 'payment')).length };
+    return {
+      n: ls.length,
+      total: ls.reduce((a, x) => a + (d === 'in' ? x.in : x.out), 0),
+      missing: ls.filter((x) => x.status === 'bank_only').length,
+      open: ls.filter((x) => x.status === 'bank_only' && x.kind === (d === 'in' ? 'receipt' : 'payment')).length,
+    };
   };
   const suggestedIds = (review?.lines || []).filter((x) => x.status === 'suggested' && x.match).map((x) => x.match!.id);
   const b = review?.bridge;
@@ -349,13 +358,22 @@ export const BankReconcilePage: React.FC = () => {
 
           {b && (
             <div data-testid="bridge" className="space-y-1.5">
-              <div className={`rounded-xl border p-3 text-sm ${b.unexplained != null && Math.abs(b.unexplained) >= 0.005 ? 'border-error/40 bg-error/5' : 'border-success/40 bg-success/10'}`}>
-                <b>{review.counts.bank_only} {review.counts.bank_only === 1 ? 'entry is' : 'entries are'} not in Tally yet.</b>{' '}
-                {review.counts.suggested} suggestion{review.counts.suggested === 1 ? ' is' : 's are'} waiting for you.{' '}
-                {b.unexplained != null && (Math.abs(b.unexplained) < 0.005
-                  ? <span className="inline-flex items-center gap-1 font-bold text-success"><CheckCircle2 className="w-4 h-4" /> nothing unexplained</span>
-                  : <span className="inline-flex items-center gap-1 font-bold text-error"><AlertTriangle className="w-4 h-4" /> {formatINR(b.unexplained)} not explained</span>)}
-              </div>
+              {(() => {
+                const pendingWork = review.counts.bank_only > 0 || review.counts.suggested > 0;
+                const unexp = b.unexplained != null && Math.abs(b.unexplained) >= 0.005;
+                const boxTone = unexp ? 'border-error/40 bg-error/5' : pendingWork ? 'border-warn/40 bg-warn/10' : 'border-success/40 bg-success/10';
+                return (
+                  <div className={`rounded-xl border p-3 text-sm ${boxTone}`}>
+                    <b>{review.counts.bank_only} {review.counts.bank_only === 1 ? 'entry is' : 'entries are'} not in Tally yet.</b>{' '}
+                    {review.counts.suggested} suggestion{review.counts.suggested === 1 ? ' is' : 's are'} waiting for you.{' '}
+                    {b.unexplained != null && (unexp
+                      ? <span className="inline-flex items-center gap-1 font-bold text-error"><AlertTriangle className="w-4 h-4" /> {formatINR(b.unexplained)} not explained</span>
+                      : pendingWork
+                        ? <span className="inline-flex items-center gap-1 font-semibold text-text-muted">Statement bridge adds up (₹0.00 difference once posted or explained)</span>
+                        : <span className="inline-flex items-center gap-1 font-bold text-success"><CheckCircle2 className="w-4 h-4" /> nothing unexplained</span>)}
+                  </div>
+                );
+              })()}
               <details className="text-sm rounded-xl border border-border bg-surface px-3 py-2">
                 <summary className="cursor-pointer text-primary text-xs font-bold">Show the full figures (books, bank, difference)</summary>
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -373,7 +391,7 @@ export const BankReconcilePage: React.FC = () => {
             {([['all', 'All money', null], ['in', 'Money in (Invoices)', side('in')], ['out', 'Money out (Bills)', side('out')]] as ['all' | 'in' | 'out', string, ReturnType<typeof side> | null][]).map(([k, t, sd]) => (
               <button key={k} type="button" aria-pressed={flow === k} onClick={() => setFlow(k)} data-testid={`flow-${k}`}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${flow === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted hover:text-text'}`}>
-                {t}{sd ? ` · ${sd.n} line${sd.n === 1 ? '' : 's'} · ${formatINR(sd.total)}${sd.open ? ` · ${sd.open} not in Tally` : ''}` : ''}</button>))}
+                {t}{sd ? ` · ${sd.n} line${sd.n === 1 ? '' : 's'} · ${formatINR(sd.total)}${sd.missing ? ` · ${sd.missing} not in Tally` : ''}` : ''}</button>))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lines to show">
@@ -778,8 +796,12 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
   const out = line.out > 0;
   const amt = line.out || line.in;
   const first: PostKind = line.reverses ? 'other' : line.kind === 'charges' && out ? 'charges' : line.kind === 'interest' && !out ? 'interest' : line.kind === 'receipt' && !out ? 'customer' : 'other';
+  const defaultGroup = (k: PostKind) => (k === 'charges' ? 'Indirect Expenses' : k === 'interest' ? 'Indirect Incomes' : '');
   const [kind, setKind] = useState<PostKind>(first);
   const [ledger, setLedger] = useState(line.reverses?.party || '');
+  const [group, setGroup] = useState(() => defaultGroup(first));
+  const [groupDirty, setGroupDirty] = useState(false);
+  const [newParent, setNewParent] = useState('');
   const [rate, setRate] = useState(first === 'charges' ? 18 : 0);
   const [gstKind, setGstKind] = useState<'intra' | 'inter'>('intra');
   const [date, setDate] = useState(line.date);
@@ -802,30 +824,81 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
     const score = (i: OpenInv) => (Math.abs(i.amount - amt) <= 5 ? 0 : 10) + (words.some((w) => i.customer.toLowerCase().includes(w)) ? 0 : 5) + Math.min(Math.abs(i.amount - amt) / 1000, 4);
     return (open.data?.items || []).filter((i) => !q || `${i.customer} ${i.ref}`.toLowerCase().includes(q)).sort((a, b) => score(a) - score(b)).slice(0, 12);
   }, [open.data, findInv, amt, line.narration]);
-  const masters = useQuery<{ all_ledgers?: string[]; bank_ledgers?: string[]; cash?: string[] }>({
+  const masters = useQuery<{ all_ledgers?: string[]; bank_ledgers?: string[]; cash?: string[]; entry_groups?: string[]; groups?: string[]; ledger_groups?: Record<string, string> }>({
     queryKey: ['bank-ledgers', company], queryFn: async () => (await api.get('/banking/ledgers', { params: { company } })).data, staleTime: 60000, retry: false,
   });
-  const own = [...(masters.data?.bank_ledgers || []), ...(masters.data?.cash || [])].filter((n) => n !== review.bank_ledger);
+  const shownGroup = groupDirty ? group : (group || (line.reverses?.party ? groupFor(masters.data?.ledger_groups, line.reverses.party) : ''));
+  const allOwn = [...(masters.data?.bank_ledgers || []), ...(masters.data?.cash || [])];
+  const own = allOwn.filter((n) => n !== review.bank_ledger);
+  const fallbackLedger = kind === 'charges' ? 'Bank Charges' : kind === 'interest' ? 'Bank Interest' : '';
+  const {
+    name: effectiveLedger, typedName, isNew, inTally, groups, blockedGroup, finalGroup, effectiveGroup, making, offered,
+  } = resolveEntryGroupState({
+    ledger, group: shownGroup, allLedgers: masters.data?.all_ledgers, ledgerGroups: masters.data?.ledger_groups,
+    entryGroups: masters.data?.entry_groups, allGroups: masters.data?.groups,
+    excludedLedgers: new Set(allOwn.map((n) => n.toLowerCase())), fallbackLedger,
+  });
+  const parent = newParent || (out ? 'Indirect Expenses' : 'Indirect Incomes');
+  const chooseGroup = (g: string) => {
+    setGroupDirty(true);
+    setGroup(g);
+    const picked = groups.find((x) => sameMasterName(x, g));
+    if (picked && inTally && !sameMasterName(inTally, picked)) setLedger('');
+  };
+  const chooseLedger = (v: string) => {
+    setLedger(v);
+    const trimmed = v.trim();
+    if (!trimmed) return;
+    const tallyG = groupFor(masters.data?.ledger_groups, trimmed);
+    if (tallyG) { setGroupDirty(true); setGroup(tallyG); return; }
+    const usualG = masterGroupOf(trimmed);
+    if (usualG) { setGroupDirty(true); setGroup(usualG); }
+  };
   const gst = kind === 'charges' && rate ? Math.round((amt - Math.round((amt * 100 / (100 + rate)) * 100) / 100) * 100) / 100 : 0;
   const kinds: [PostKind, string, boolean][] = [['customer', 'Customer paid an invoice', !out], ['charges', 'Bank charges', out], ['interest', 'Interest received', !out], ['contra', out ? 'Moved to my other bank / cash' : 'Came from my other bank / cash', true], ['other', 'Another ledger', true]];
+  const pickKind = (k: PostKind) => {
+    const revParty = k === 'other' && line.reverses ? line.reverses.party : '';
+    setKind(k); setProblem(''); setNewParent(''); setLedger(revParty);
+    setGroupDirty(false);
+    setGroup(revParty ? (groupFor(masters.data?.ledger_groups, revParty) || masterGroupOf(revParty)) : defaultGroup(k));
+    setRate(k === 'charges' ? 18 : 0);
+  };
+  const usesGroupAndLedger = kind === 'charges' || kind === 'interest' || kind === 'other';
+  const sendNewGroup = usesGroupAndLedger && isNew && (
+    kind === 'other' || !!typedName || !sameMasterName(finalGroup, defaultGroup(kind))
+  );
   const post = async () => {
-    setBusy(true); setProblem('');
+    setProblem('');
+    if (usesGroupAndLedger) {
+      if (kind === 'other' && !typedName) { setProblem('Choose the ledger.'); return; }
+      if (blockedGroup) { setProblem(`'${finalGroup}' cannot be used for a new ledger in Tally. Pick a ledger group such as Indirect Expenses or Loans (Liability).`); return; }
+      if (isNew && !finalGroup) { setProblem(`'${effectiveLedger}' is a new ledger: choose the Tally group it goes under.`); return; }
+    }
+    setBusy(true);
     try {
       const r = kind === 'customer'
         ? await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/receive`, { customer: pick!.customer, invoice_ref: pick!.ref, date, writeoff: small && writeOff ? left : 0, roundoff: extra && roundOff ? Math.round(-left * 100) / 100 : 0 })
-        : await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, { kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger, gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind, date, narration });
+        : await api.post<Review & { posted?: { new_ledger?: boolean } }>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, {
+            kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger,
+            gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind, date, narration,
+            ...(sendNewGroup ? { new_group: finalGroup, ...(making ? { new_group_parent: parent } : {}) } : {}),
+          });
       if (kind === 'customer') qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
+      else {
+        qc.invalidateQueries({ queryKey: ['bank-ledgers', company] });
+        qc.invalidateQueries({ queryKey: ['masters', company] });
+      }
       onPosted(r.data);
     } catch (e) { setProblem(apiError(e, 'Tally did not accept the entry.')); } finally { setBusy(false); }
   };
   return (
     <Modal label="Post in Tally" title={`Post in Tally · ${dmy(line.date)} · ${out ? 'Out' : 'In'} ${formatINR(amt)}`} onClose={onClose}
       footer={<><button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg">Cancel</button>
-        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !ledger) || (kind === 'customer' && (!pick || left < -5 || (extra && !roundOff)))} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${kind === 'contra' ? 'contra' : out ? 'payment' : 'receipt'}`}</button></>}>
+        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !typedName) || (kind === 'customer' && (!pick || left < -5 || (extra && !roundOff)))} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${kind === 'contra' ? 'contra' : out ? 'payment' : 'receipt'}`}</button></>}>
       <div className="text-xs text-text-muted">{line.narration}{line.ref ? ` · ${line.ref}` : ''}</div>
       {line.reverses && <div className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">The bank took back {line.reverses.type} {line.reverses.number}{line.reverses.party ? ` of ${line.reverses.party}` : ''}. Posting it to {line.reverses.party || 'the party'} puts the amount back on their account.</div>}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="What is it">
-        {kinds.filter(([, , ok]) => ok).map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setProblem(''); setLedger(k === 'other' && line.reverses ? line.reverses.party : ''); setRate(k === 'charges' ? 18 : 0); }}
+        {kinds.filter(([, , ok]) => ok).map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => pickKind(k)}
           className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${kind === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted'}`}>{t}</button>)}
       </div>
       {kind === 'customer' && (
@@ -852,17 +925,36 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
             The bank received {formatINR(-left)} more than {pick.ref} needs (GST rounding): take it to Round Off, so the invoice is closed</label>}
           {pick && left < -5 && <div className="text-xs text-warn">The bank received {formatINR(-left)} more than {pick.ref} needs. Tally will not take more than the invoice: choose another invoice, or "Another ledger".</div>}
         </div>)}
-      {(kind === 'charges' || kind === 'interest') && (
-        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Ledger (made in Tally if it is not there)
-          <input aria-label="Ledger" list="bank-post-ledgers" value={ledger} placeholder={kind === 'charges' ? 'Bank Charges' : 'Bank Interest'} onChange={(e) => setLedger(e.target.value)} className={input} /></label>)}
+      {usesGroupAndLedger && (
+        <div className="space-y-2.5">
+          <div>
+            <label htmlFor="bp-group" className="block text-xs font-semibold text-text-muted mb-1">Tally Group{isNew ? ' *' : ''}</label>
+            <TypeOrPick id="bp-group" aria-label="Tally Group" value={shownGroup} onChange={chooseGroup} options={groups} className={`${input} w-full`} placeholder="Pick from the list, or type a new group" />
+            {blockedGroup && (
+              <p className="text-xs text-error mt-1">'{finalGroup}' cannot be used here in Tally. Pick a ledger group such as Indirect Expenses or Loans (Liability).</p>
+            )}
+            {making && (
+              <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-primary">
+                <span>New group. It goes under</span>
+                <select aria-label="New group goes under" value={parent} onChange={(e) => setNewParent(e.target.value)}
+                  className="bg-background border border-border text-text rounded-lg px-2 py-1 focus:outline-none focus:border-primary">
+                  {MASTER_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
+              </div>)}
+          </div>
+          <div>
+            <label htmlFor="bp-ledger" className="block text-xs font-semibold text-text-muted mb-1">Ledger (made in Tally if it is not there)</label>
+            <TypeOrPick id="bp-ledger" aria-label="Ledger" value={ledger} onChange={chooseLedger} options={offered} className={`${input} w-full`}
+              placeholder={kind === 'charges' ? 'Bank Charges' : kind === 'interest' ? 'Bank Interest' : 'Pick from the list, or type a new name'} />
+            {isNew && !blockedGroup && (typedName || !sameMasterName(finalGroup, defaultGroup(kind))) && (
+              <p className="text-xs text-primary mt-1">New ledger: '{effectiveLedger}' will be created in Tally{finalGroup ? ` under ${finalGroup}` : ''}.</p>
+            )}
+          </div>
+        </div>)}
       {kind === 'contra' && (
         <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">{out ? 'Moved to' : 'Came from'}
           <select aria-label="Other account" value={ledger} onChange={(e) => setLedger(e.target.value)} className={input}>
             <option value="">Choose the bank or cash account</option>{own.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}
-      {kind === 'other' && (
-        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Ledger in Tally
-          <input aria-label="Ledger" list="bank-post-ledgers" value={ledger} onChange={(e) => setLedger(e.target.value)} placeholder="Type to find the ledger" className={input} /></label>)}
-      <datalist id="bank-post-ledgers">{(masters.data?.all_ledgers || []).map((n) => <option key={n} value={n} />)}</datalist>
       {kind === 'charges' && (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="GST on the charges"><span className="text-text-muted font-semibold">GST included:</span>
@@ -877,7 +969,7 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
         <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Narration<input aria-label="Narration" value={narration} maxLength={200} onChange={(e) => setNarration(e.target.value)} className={input} /></label>
       </div>
       {kind === 'customer' ? <div className="text-xs text-text-muted">Tally gets a Receipt: Dr {review.bank_ledger}, Cr {pick ? `${pick.customer} against ${pick.ref}` : 'the customer'}, dated {dmy(date)}, with the bank reference {line.pay_ref || line.ref || '(none)'} as {line.pay_mode === 'UPI' ? 'UPI' : line.pay_mode === 'Bank Cheque' ? 'cheque' : 'NEFT / RTGS'}.</div>
-      : <div className="text-xs text-text-muted">Tally gets a {kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}: {out ? `Dr ${ledger || (kind === 'charges' ? 'Bank Charges' : '...')}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${ledger || (kind === 'interest' ? 'Bank Interest' : '...')}`}{line.ref ? `, with the bank reference ${line.ref}` : ''}.</div>}
+      : <div className="text-xs text-text-muted">Tally gets a {kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}: {out ? `Dr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}`}{line.ref ? `, with the bank reference ${line.ref}` : ''}.</div>}
       {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-2 text-error text-xs" role="alert">{problem}</div>}
     </Modal>
   );

@@ -488,10 +488,12 @@ NEW_LEDGER = {"charges": ("Bank Charges", "Indirect Expenses"), "interest": ("Ba
 
 
 def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str, ledger: str = "", gst_rate: float = 0,
-              gst_kind: str = "intra", on: str = "", narration: str = "") -> Dict[str, Any]:
+              gst_kind: str = "intra", on: str = "", narration: str = "", new_group: str = "",
+              new_group_parent: str = "") -> Dict[str, Any]:
     """Post a bank line that is not in Tally (bank charges, interest, a transfer to your own bank or cash, or any other
-    ledger) and match the line with the new entry. Receipts from customers / payments to suppliers go through Receive
-    Payment / Pay Bill instead (they settle bills)."""
+    ledger — creating a new Tally group / ledger if needed) and match the line with the new entry. Receipts from
+    customers / payments to suppliers go through Receive Payment / Pay Bill instead (they settle bills)."""
+    from backend.app.services import direct_entry
     _check_open(recon)
     x = db.get(BankLine, line_id)
     if x is None or x.recon_id != recon.id:
@@ -512,7 +514,7 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     m = tally_gateway.fetch_masters(recon.company)
     names = {_key(n): n for n in m.get("all_ledgers") or []}
     ledger = " ".join((ledger or "").split())
-    new_group = ""
+    resolved_group = make_inside = ""
     if kind in NEW_LEDGER:
         if kind == "charges" and d != "out":
             raise _err(422, "Bank charges are money out of the bank. For a refund of charges choose 'Another ledger'.")
@@ -520,13 +522,21 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
             raise _err(422, "Interest received is money into the bank. For interest charged on a loan choose 'Another ledger'.")
         ledger = ledger or NEW_LEDGER[kind][0]
         if _key(ledger) not in names:
-            new_group = NEW_LEDGER[kind][1]
+            if (new_group or "").strip():
+                resolved_group, make_inside = direct_entry.resolve_new_group(m, new_group, new_group_parent)
+            else:
+                resolved_group = NEW_LEDGER[kind][1]
     elif kind == "contra":
         own = {_key(n): n for n in list(m.get("bank_ledgers") or []) + list(m.get("cash") or [])}
         if _key(ledger) not in own or _key(ledger) == _key(recon.bank_ledger):
             raise _err(422, "Choose the other bank or cash account of the transfer.")
+    elif not ledger:
+        raise _err(422, "Choose the ledger.")
     elif _key(ledger) not in names:
-        raise _err(422, f"'{ledger}' is not a ledger in {recon.company} in Tally." if ledger else "Choose the ledger.")
+        if (new_group or "").strip():
+            resolved_group, make_inside = direct_entry.resolve_new_group(m, new_group, new_group_parent)
+        else:
+            raise _err(422, f"'{ledger}' is not a ledger in {recon.company} in Tally. To create it, choose the group it goes under.")
     if _key(ledger) in names:
         ledger = names[_key(ledger)]
     gst_lines: List[Tuple[str, float]] = []
@@ -537,11 +547,14 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
         gst = round(amt - round(amt * 100 / (100 + float(gst_rate)), 2), 2)
         gst_lines = bill_gst.lines(gst, "inter" if gst_kind == "inter" else "intra")
     from src.tally_service import post_bank_entry
+    direct_entry.create_group_if_needed(recon.company, resolved_group, make_inside)
     res = tally_gateway.execute_tally_write(
         post_bank_entry, recon.company, on, recon.bank_ledger, d, amt, ledger, gst_lines=gst_lines, reference=bm.reference_of(_line_dict(x)),
-        narration=(narration or x.narration or "").strip()[:200], contra=kind == "contra", new_ledger_group=new_group,
+        narration=(narration or x.narration or "").strip()[:200], contra=kind == "contra", new_ledger_group=resolved_group,
         host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
     if not res.get("success") or not res.get("master_id"):
+        if make_inside:
+            tally_gateway.forget_company_reads(recon.company)
         err = res.get("message") or "Tally did not accept the entry."
         if any(w in err.lower() for w in ("date", "period", "financial year")):
             err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally."
@@ -558,7 +571,7 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     if kind == "other":
         remember_ledger(db, user, recon.company, d, x.narration or "", ledger)
     return {"master_id": str(res["master_id"]), "vch_type": res["vch_type"], "ledger": ledger, "amount": amt, "gst": gst_lines,
-            "new_ledger": bool(new_group)}
+            "new_ledger": bool(resolved_group)}
 
 
 def receive_line(db: Session, user: User, recon: BankRecon, line_id: int, customer: str, invoice_ref: str = "", on: str = "",
@@ -846,6 +859,7 @@ def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = No
         payer_name = (mem["payers"].get(payer) or {}).get("name") or payer.title()
         named = [i for i in free() if bm._name_in(i["customer"], nar) or (al and _key(i["customer"]) == _key(al))]
         like = [] if named else [i for i in free() if bm.name_like(i["customer"], nar)]                    # a spelling slip: only suggested
+        named_one = len({i["customer"] for i in named}) == 1
         same = [i for i in free() if bm.paise(i["balance"]) == dep]
         pick, how = None, ""
         by_memory = lambda c: bool(al) and _key(c) == _key(al) and not bm._name_in(c, nar)  # noqa: E731
@@ -853,9 +867,9 @@ def settle_plan(db: Session, recon: BankRecon, rv: Optional[Dict[str, Any]] = No
             pick = [i for i in same if i in named][0]
             how = (f"Same amount; remembered from before: {payer_name} pays for {pick['customer']}" if by_memory(pick["customer"])
                    else "Same amount and the customer's name is in the narration")
-        elif len(same) == 1:
+        elif not named_one and len(same) == 1:
             pick, how = same[0], "The only open invoice of exactly this amount"
-        elif len(same) > 1:
+        elif not named_one and len(same) > 1:
             who = sorted({i["customer"] for i in same if i in like})           # several invoices of this amount: say which customer the name points to
             needs.append({**base, "customer": who[0] if len(who) == 1 else "",
                           "why": f"{len(same)} open invoices have exactly this amount ({', '.join(sorted({i['customer'] for i in same})[:4])}). Open the line and choose."})

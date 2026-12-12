@@ -183,3 +183,49 @@ def test_cheques_not_presented_carry_over_to_the_next_month_and_old_ones_are_sta
     assert stale == {"P2": (117, True), "P3": (10, False)} and nov["counts"]["stale"] == 1   # August's cheque still out in November
     assert nov["bridge"]["issued_not_presented"] == 4700
     assert posting["asked"][-1][2] == "2026-08-01"                                       # read from where reconciliation began
+
+
+def test_post_line_supports_new_group_and_new_ledger(client, superadmin_headers, posting, monkeypatch):
+    created_groups = []
+    monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: {
+        "bank_ledgers": ["Canara Bank", "Axis Bank"],
+        "bank_balances": {"Canara Bank": 30600.0},
+        "cash": ["Cash"],
+        "all_ledgers": ["Canara Bank", "Axis Bank", "Cash", "Rent", "Meena Traders"],
+        "entry_groups": ["Direct Expenses", "Indirect Expenses", "Loans (Liability)"],
+        "groups": ["Bank Accounts", "Direct Expenses", "Indirect Expenses", "Loans (Liability)", "Sundry Debtors"],
+        "ledger_details": {"Rent": {"parent": "Indirect Expenses"}, "Meena Traders": {"parent": "Sundry Debtors"}},
+    })
+    monkeypatch.setattr(tally_service, "create_master_if_new",
+                        lambda c, k, n, p, billwise=False, host=None, port=None:
+                        created_groups.append((c, k, n, p)) or {"success": True, "created": 1, "errors": 0})
+    tally_gateway.clear_read_cache()
+
+    led = client.get(f"/api/banking/ledgers?company={CO}", headers=superadmin_headers)
+    assert led.status_code == 200
+    assert led.json()["ledger_groups"]["Rent"] == "Indirect Expenses"
+    assert "Loans (Liability)" in led.json()["entry_groups"]
+
+    rv = upload(client, superadmin_headers).json()
+    d = lines_by_date(rv)
+
+    # Blocked group refused before writing to Tally
+    bad = post_line(client, superadmin_headers, rv["id"], d["2026-11-15"], kind="other",
+                    ledger="Fake Party", new_group="Sundry Debtors")
+    assert bad.status_code == 422
+    assert created_groups == [] and posting["posted"] == []
+
+    # Custom new group + parent + new ledger under Another ledger
+    r1 = post_line(client, superadmin_headers, rv["id"], d["2026-11-15"], kind="other",
+                   ledger="Site Tea", new_group="Site Expenses", new_group_parent="Indirect Expenses")
+    assert r1.status_code == 200, r1.text
+    assert created_groups == [(CO, "GROUP", "Site Expenses", "Indirect Expenses")]
+    assert posting["posted"][0]["ledger"] == "Site Tea" and posting["posted"][0]["group"] == "Site Expenses"
+    assert r1.json()["posted"]["new_ledger"] is True
+
+    # New ledger directly under an existing Tally group (no extra group created)
+    r2 = post_line(client, superadmin_headers, rv["id"], d["2026-11-30"], kind="other",
+                   ledger="Term Deposit Interest", new_group="Indirect Incomes")
+    assert r2.status_code == 200, r2.text
+    assert len(created_groups) == 1
+    assert posting["posted"][1]["ledger"] == "Term Deposit Interest" and posting["posted"][1]["group"] == "Indirect Incomes"

@@ -34,16 +34,24 @@ export const TypeOrPick: React.FC<Props> = ({ value, onChange, options, classNam
       if (!r) return;
       const below = window.innerHeight - r.bottom - 8;
       const up = below < 220 && r.top > below;
+      const w = Math.min(Math.max(r.width, 240), window.innerWidth - 16);
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
       setPlace({
-        position: 'fixed', left: r.left, width: Math.max(r.width, 240), maxHeight: Math.max(120, Math.min(LIST_HEIGHT, up ? r.top - 8 : below)),
+        position: 'fixed', left, width: w, maxHeight: Math.max(120, Math.min(LIST_HEIGHT, up ? r.top - 8 : below)),
         ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
       });
     };
     move();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(move) : null;
+    if (ro) {
+      if (box.current) ro.observe(box.current);
+      const modalCard = box.current?.closest('[role="dialog"]')?.firstElementChild;
+      if (modalCard) ro.observe(modalCard);
+    }
     window.addEventListener('scroll', move, true);
     window.addEventListener('resize', move);
-    return () => { window.removeEventListener('scroll', move, true); window.removeEventListener('resize', move); };
-  }, [open]);
+    return () => { ro?.disconnect(); window.removeEventListener('scroll', move, true); window.removeEventListener('resize', move); };
+  }, [open, value, shown.length, isNew]);
 
   useEffect(() => { list.current?.querySelector('[data-hi="true"]')?.scrollIntoView?.({ block: 'nearest' }); }, [hi]);
 
@@ -76,7 +84,7 @@ export const TypeOrPick: React.FC<Props> = ({ value, onChange, options, classNam
         onKeyDown={onKeyDown} />
       <ChevronDown aria-hidden className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted ${open ? 'rotate-180' : ''}`} />
       {open && (shown.length > 0 || isNew) && (
-        <ul ref={list} role="listbox" style={place} className="z-50 overflow-y-auto rounded-lg border border-border bg-surface shadow-2xl py-1 text-sm text-left normal-case tracking-normal font-normal">
+        <ul ref={list} role="listbox" style={place} className="z-[80] overflow-y-auto rounded-lg border border-border bg-surface shadow-2xl py-1 text-sm text-left normal-case tracking-normal font-normal">
           {isNew && (
             <li className="flex items-center gap-2 px-3 py-2 text-xs text-primary font-semibold border-b border-border">
               <Plus className="w-3.5 h-3.5 shrink-0" /> New: "{value.trim()}"

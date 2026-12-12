@@ -37,7 +37,12 @@ vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(),
 vi.mock('../components/Common/useCompanies', () => ({ useCompanies: () => ({ companies: ['QA Co'], company: 'QA Co', setCompany: () => {} }), useTallyOnline: () => true }));
 vi.mock('../services/api', () => {
   const get = vi.fn((url: string, cfg?: { params?: { direction?: string } }) => Promise.resolve({ data: url === '/banking/accounts' ? { accounts: [{ bank_ledger: 'Canara Bank', balance: 30600, reconciled_to: null, open: [] }] }
-    : url === '/banking/ledgers' ? { all_ledgers: ['Bank Charges', 'Rent', 'Meena Traders'], bank_ledgers: ['Canara Bank', 'Axis Bank'], cash: ['Cash'] }
+    : url === '/banking/ledgers' ? {
+      all_ledgers: ['Bank Charges', 'Rent', 'Meena Traders'], bank_ledgers: ['Canara Bank', 'Axis Bank'], cash: ['Cash'],
+      entry_groups: ['Indirect Expenses', 'Loans (Liability)'],
+      groups: ['Bank Accounts', 'Indirect Expenses', 'Loans (Liability)', 'Sundry Debtors'],
+      ledger_groups: { 'Bank Charges': 'Indirect Expenses', Rent: 'Indirect Expenses', 'Meena Traders': 'Sundry Debtors' },
+    }
     : url.endsWith('/brs') ? BRS
     : url === '/customers/unpaid' ? { items: [
       { customer: 'Bala Dinisha B', ref: 'INV6967', date: '2026-11-02', amount: 6000.01, original_amount: 6000.01 },
@@ -90,7 +95,9 @@ describe('Bank reconciliation', () => {
     expect(await screen.findByTestId('bridge')).toBeTruthy();
     const form = vi.mocked(api.post).mock.calls[1][1] as FormData;
     expect([form.get('bank_ledger'), JSON.parse(form.get('mapping') as string).out]).toEqual(['Canara Bank', 4]);
-    expect(screen.getByTestId('bridge').textContent).toContain('nothing unexplained');
+    expect(screen.getByTestId('bridge').textContent).toContain('0.00 difference');
+    expect(screen.getByTestId('flow-out').textContent).toContain('2 not in Tally');   // 1 charges + 1 payment = both bank_only lines
+    expect(screen.getByTestId('settle-out-open').textContent).toContain('Settle payments (1)');   // only payment lines
   });
 
   it('"To look at" shows suggestions, bank-only and books-only lines; a suggestion is accepted with one click', async () => {
@@ -370,6 +377,14 @@ describe('Bank reconciliation', () => {
     expect((await screen.findByTestId('settle-result')).textContent).toContain('1 payment(s) posted');
   });
 
+  it('shows nothing unexplained only once every line is matched, posted or explained', async () => {
+    const cleanReview = { ...REVIEW, counts: { ...REVIEW.counts, suggested: 0, bank_only: 0 } };
+    const box = await toReview(cleanReview);
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    expect(screen.getByTestId('bridge').textContent).toContain('nothing unexplained');
+  });
+
   it('a company with no bank ledger can add one with its opening balance', async () => {
     vi.mocked(api.get).mockImplementationOnce(() => Promise.resolve({ data: { accounts: [] } }));
     mount();
@@ -467,5 +482,46 @@ describe('Bank reconciliation', () => {
     fireEvent.click(within(screen.getByTestId('bank-account')).getByRole('button', { name: /Upload statement/ }));
     expect(bank.value).toBe('Canara Bank');
     expect(picker).toHaveBeenCalled();
+  });
+
+  it('Post in Tally offers Tally Group + Ledger creation (including new group with parent)', async () => {
+    const box = await toReview();
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+    const row = screen.getAllByTestId('bank-row').find((r) => r.textContent?.includes('IMPS-GLOBAL'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /Post in Tally/ }));
+    const modal = await screen.findByRole('dialog', { name: 'Post in Tally' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Another ledger' }));
+
+    const groupInp = within(modal).getByLabelText(/^Tally Group/) as HTMLInputElement;
+    const ledgerInp = within(modal).getByLabelText(/^Ledger/) as HTMLInputElement;
+    fireEvent.change(groupInp, { target: { value: 'Indirect Expenses' } });
+    fireEvent.focus(ledgerInp);
+    const opts = Array.from(modal.querySelectorAll('[role="option"]')).map((o) => o.textContent);
+    fireEvent.blur(ledgerInp);
+    expect(opts).toEqual(expect.arrayContaining(['Rent', 'Salaries']));
+    expect(opts).not.toContain('Term Loan');
+
+    // Picking a standard ledger auto-fills its Tally Group cleanly
+    fireEvent.change(groupInp, { target: { value: '' } });
+    fireEvent.change(ledgerInp, { target: { value: 'Vehicle Loan' } });
+    expect(groupInp.value).toBe('Loans (Liability)');
+
+    // Blocked group prevents submission with clear alert
+    fireEvent.change(ledgerInp, { target: { value: 'Bad Customer Ledger' } });
+    fireEvent.change(groupInp, { target: { value: 'Sundry Debtors' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Post payment' }));
+    expect(within(modal).getByRole('alert').textContent).toContain('cannot be used');
+    expect(api.post).not.toHaveBeenCalledWith(expect.stringContaining('/lines/4/post'), expect.anything());
+
+    // Brand new group + parent + new ledger posts cleanly
+    fireEvent.change(groupInp, { target: { value: 'Site Expenses' } });
+    expect((within(modal).getByLabelText('New group goes under') as HTMLSelectElement).value).toBe('Indirect Expenses');
+    fireEvent.change(ledgerInp, { target: { value: 'Site Tea' } });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...REVIEW, posted: { new_ledger: true } } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Post payment' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/lines/4/post', expect.objectContaining({
+      kind: 'other', ledger: 'Site Tea', new_group: 'Site Expenses', new_group_parent: 'Indirect Expenses',
+    })));
   });
 });

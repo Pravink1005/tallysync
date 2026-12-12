@@ -231,3 +231,22 @@ def test_a_copy_of_the_invoice_can_be_attached(client, superadmin_headers, tally
     assert r.status_code == 201, r.text
     files = client.get(f"/api/attachments?company=QA_Company_A&ref={r.json()['invoice_no']}", headers=superadmin_headers).json()
     assert [(f["kind"], f["original_name"] if "original_name" in f else f["name"]) for f in files] == [("invoice", "inv.pdf")]
+
+
+def test_offline_invoice_links_attachment_to_pending_and_survives_posting(client, superadmin_headers, tally, monkeypatch, tmp_path):
+    from backend.app.services import attachments, tally_gateway
+    monkeypatch.setattr(attachments, "attachments_root", lambda: tmp_path)
+    up = client.post("/api/attachments", data={"company": "QA_Company_A"}, files={"file": ("inv_off.pdf", b"%PDF-1.4 off", "application/pdf")},
+                     headers=superadmin_headers)
+    assert up.status_code == 201, up.text
+    att_id = up.json()["id"]
+    monkeypatch.setattr(tally_gateway, "is_tally_reachable", lambda *a, **k: False)
+    r = client.post("/api/customers/invoices", json={**BODY, "invoice_no": "INV-OFF-1", "attachment_ids": [att_id]}, headers=superadmin_headers)
+    assert r.status_code == 201 and r.json()["queued"] is True
+    queued = client.get("/api/attachments?company=QA_Company_A&ref=INV-OFF-1", headers=superadmin_headers).json()
+    assert len(queued) == 1 and queued[0]["status"] == "active"
+    monkeypatch.setattr(tally_gateway, "is_tally_reachable", lambda *a, **k: True)
+    post = client.post("/api/pending/post", json={"ids": [r.json()["pending_id"]]}, headers=superadmin_headers)
+    assert post.status_code == 200 and post.json()["posted"] == 1
+    files = client.get("/api/attachments?company=QA_Company_A&ref=INV-OFF-1", headers=superadmin_headers).json()
+    assert [(f["kind"], f["name"], f["status"]) for f in files] == [("invoice", "inv_off.pdf", "active")]

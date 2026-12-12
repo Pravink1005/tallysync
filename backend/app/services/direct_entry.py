@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -54,6 +54,39 @@ def _err(msg: str, code: int = 422) -> HTTPException:
 
 def _key(s: str) -> str:
     return " ".join((s or "").split()).lower()
+
+
+def resolve_new_group(masters: Dict[str, Any], raw_group: str, raw_parent: str = "") -> Tuple[str, str]:
+    """Validate and resolve `(ledger_group, make_inside_parent)` for creating a new ledger.
+
+    `make_inside_parent` is non-empty when `ledger_group` itself does not exist yet
+    and must be created inside one of `NEW_GROUPS` first.
+    """
+    usable = {_key(g): g for g in NEW_GROUPS + list(masters.get("entry_groups") or [])}
+    key = _key(raw_group)
+    if key in usable:
+        return usable[key], ""
+    parent = next((g for g in NEW_GROUPS if _key(g) == _key(raw_parent)), "")
+    if parent:
+        clean = " ".join((raw_group or "").split())
+        if not clean:
+            raise _err("Choose the group for the new ledger from the list.")
+        if _key(clean) in NOT_HERE | {_key(g) for g in masters.get("groups") or []}:
+            raise _err(f"'{clean}' is already a group in Tally that cannot be used here. Type another name.")
+        return clean, parent
+    raise _err("Choose the group for the new ledger from the list.")
+
+
+def create_group_if_needed(company: str, group_name: str, parent_group: str) -> None:
+    """Create `group_name` inside `parent_group` in Tally when `parent_group` is set."""
+    if not parent_group:
+        return
+    from src.tally_service import create_master_if_new
+    made = tally_gateway.execute_tally_write(
+        create_master_if_new, company, "GROUP", group_name, parent_group, False,
+        tally_gateway._tally_host(), tally_gateway._tally_port())
+    if not made.get("success") and "already exists" not in str(made.get("line_error") or "").lower():
+        raise _err(f"Tally could not create the group '{group_name}': {made.get('line_error') or made.get('message')}", 400)
 
 
 def post(db: Session, user: User, req: DirectEntryRequest) -> Dict[str, Any]:
@@ -108,27 +141,15 @@ def post(db: Session, user: User, req: DirectEntryRequest) -> Dict[str, Any]:
     if _key(ledger) in names:
         ledger = names[_key(ledger)]
     elif req.new_group:
-        usable = {_key(g): g for g in NEW_GROUPS + list(m.get("entry_groups") or [])}
-        if _key(req.new_group) in usable:
-            new_group = usable[_key(req.new_group)]
-        elif req.new_group_parent in NEW_GROUPS:
-            new_group, make_inside = " ".join(req.new_group.split()), req.new_group_parent
-            if _key(new_group) in NOT_HERE | {_key(g) for g in m.get("groups") or []}:
-                raise _err(f"'{new_group}' is already a group in Tally that cannot be used here. Type another name.")
-        else:
-            raise _err("Choose the group for the new ledger from the list.")
+        new_group, make_inside = resolve_new_group(m, req.new_group, req.new_group_parent)
     else:
         raise _err(f"'{ledger}' is not a ledger in {req.company} in Tally. To create it, choose the group it goes under.")
     if _key(ledger) == _key(money):
         raise _err("The ledger and the bank / cash account are the same.")
     contra = _key(ledger) in banks or _key(ledger) in cash
 
-    from src.tally_service import create_master_if_new, post_bank_entry
-    if make_inside:
-        made = tally_gateway.execute_tally_write(create_master_if_new, req.company, "GROUP", new_group, make_inside, False,
-                                                 tally_gateway._tally_host(), tally_gateway._tally_port())
-        if not made.get("success") and "already exists" not in str(made.get("line_error") or "").lower():
-            raise _err(f"Tally could not create the group '{new_group}': {made.get('line_error') or made.get('message')}", 400)
+    from src.tally_service import post_bank_entry
+    create_group_if_needed(req.company, new_group, make_inside)
     note = " ".join(req.note.split())
     narration = f"{'Received' if req.direction == 'in' else 'Paid'} with no {'invoice' if req.direction == 'in' else 'bill'}: {note or ledger}"
     if ref:

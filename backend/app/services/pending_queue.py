@@ -292,9 +292,9 @@ def _post_customer_entry(db: Session, entry: PendingEntry) -> Tuple[bool, str]:
     creator = User(username=entry.created_by, role=entry.created_role)
     try:
         if entry.kind == "invoice":
-            r = cp.post_invoice(db, cp.InvoiceRequest(**p), creator, tag_of(entry), invoice_no=p.get("invoice_no") or "")
+            r = cp.post_invoice(db, cp.InvoiceRequest(**p), creator, tag_of(entry), invoice_no=p.get("invoice_no") or "", pending_id=entry.id)
         else:
-            r = cp.post_receipt(db, cp.ReceiptRequest(**p), creator, tag_of(entry))
+            r = cp.post_receipt(db, cp.ReceiptRequest(**p), creator, tag_of(entry), pending_id=entry.id)
     except HTTPException as exc:
         if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
             raise

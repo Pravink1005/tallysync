@@ -20,7 +20,7 @@ import { uploadFiles, useRefreshAttachments } from '../components/Attachments/at
 interface Setup {
   next_invoice_no: string; customers: string[]; customer_groups: string[]; income_ledgers: string[];
   gst_rates: number[]; credit_days: { default: number; suppliers: Record<string, number> };
-  income_groups?: string[]; ledger_groups?: Record<string, string>; group_of_customer?: Record<string, string>;
+  income_groups?: string[]; all_groups?: string[]; ledger_groups?: Record<string, string>; group_of_customer?: Record<string, string>;
   prefix?: string; offline?: boolean; as_of?: string | null;
 }
 
@@ -113,10 +113,20 @@ export const AddInvoicePage: React.FC = () => {
         setCreditDays(d.credit_days != null ? String(d.credit_days) : '');
         setKind(d.gst_kind === 'inter' ? 'inter' : 'intra');
         if (d.customer_group) setGroup(d.customer_group);
+        const anyGstIncluded = (d.lines || []).some((l: any) => l.gst_amount != null);
+        setIncluded(anyGstIncluded);
         setLines((d.lines || []).map((l: any) => {
           const r = Number(l.gst_rate) || 0;
           const preset = [5, 12, 18, 28].includes(r);
-          return { ...newLine(l.ledger), description: l.description || '', amount: String(l.amount), rate: r ? (preset ? String(r) : 'custom') : '', customRate: r && !preset ? String(r) : '' };
+          const amt = anyGstIncluded && l.gst_amount != null ? r2(Number(l.amount) + Number(l.gst_amount)) : l.amount;
+          return {
+            ...newLine(l.ledger),
+            group: l.group || 'Sales Accounts',
+            description: l.description || '',
+            amount: String(amt),
+            rate: r ? (preset ? String(r) : 'custom') : '',
+            customRate: r && !preset ? String(r) : '',
+          };
         }));
         setLoaded(true);
       } catch (e: any) {
@@ -146,6 +156,7 @@ export const AddInvoicePage: React.FC = () => {
   const groupInTally = (name: string) => Object.entries(s?.ledger_groups || {}).find(([n]) => norm(n) === norm(name))?.[1] || '';
   const incomeGroups = s?.income_groups || INCOME_GROUPS;
   const isNewGroup = (g: string) => !!g.trim() && !incomeGroups.some((x) => norm(x) === norm(g));
+  const blockedGroup = (g: string) => !!g.trim() && (s?.all_groups || []).some((x) => norm(x) === norm(g)) && isNewGroup(g);
   const ledgerNames = [...new Set([...(s?.income_ledgers || []), ...INCOME_GROUPS.flatMap((g) => MASTER_LEDGERS[g] || [])])];
 
   // Same sums as the server: GST per line (half each for CGST / SGST), added up per tax.
@@ -171,8 +182,12 @@ export const AddInvoicePage: React.FC = () => {
     if (ownNo && !invoiceNo.trim() && !editMode) p.push('Type the invoice number, or use the automatic one.');
     lines.forEach((l, i) => {
       const n = lines.length > 1 ? ` (line ${i + 1})` : '';
+      const newLed = !!l.ledger.trim() && !!s && !s.income_ledgers.some((x) => norm(x) === norm(l.ledger));
+      const newGrp = !!l.group.trim() && !(s?.income_groups || INCOME_GROUPS).some((x) => norm(x) === norm(l.group));
+      const blockedGrp = !!l.group.trim() && (s?.all_groups || []).some((x) => norm(x) === norm(l.group)) && newGrp;
       if (!l.ledger.trim()) p.push(`Choose the sales / income ledger${n}.`);
-      if (ledgerIsNew(l.ledger) && !l.group.trim()) p.push(`Choose the Tally group${n}.`);
+      if (newLed && !l.group.trim()) p.push(`Choose the Tally group${n}.`);
+      if (newLed && blockedGrp) p.push(`'${l.group.trim()}' is not an income group in Tally${n}.`);
       if (!((parseFloat(l.amount) || 0) > 0)) p.push(`Enter the amount${n}.`);
       if (l.rate === 'custom') {
         const r = parseFloat(l.customRate);
@@ -180,7 +195,7 @@ export const AddInvoicePage: React.FC = () => {
       }
     });
     return p;
-  }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines, editMode]);
+  }, [customer, isNew, finalGroup, ownNo, invoiceNo, lines, editMode, s]);
 
   const figuresOf = (l: Line) => figures[lines.indexOf(l)];
   const save = useMutation({
@@ -392,15 +407,18 @@ export const AddInvoicePage: React.FC = () => {
                       <div>
                         <label className={lb} htmlFor={`inv-ledger-${l.id}`}>Sales / income ledger</label>
                         <TypeOrPick id={`inv-ledger-${l.id}`} value={l.ledger} options={ledgerNames} className={input} placeholder="Pick or type a name"
-                          onChange={(v) => { const g = masterGroupOf(v); setLine(l.id, { ledger: v, ...(INCOME_GROUPS.includes(g) ? { group: g } : {}) }); }} />
-                        {ledgerIsNew(l.ledger) && <p className="text-xs text-primary mt-1">New ledger: created under {l.group}.</p>}
+                          onChange={(v) => { const g = groupInTally(v) || masterGroupOf(v); setLine(l.id, { ledger: v, ...(INCOME_GROUPS.includes(g) || incomeGroups.some((x) => norm(x) === norm(g)) ? { group: g } : {}) }); }} />
+                        {ledgerIsNew(l.ledger) && !blockedGroup(l.group) && <p className="text-xs text-primary mt-1">New ledger: created under {l.group}.</p>}
                       </div>
                       <div>
                         <label className={lb} htmlFor={`inv-lgroup-${l.id}`}>Tally group <span className="text-error">*</span></label>
                         <TypeOrPick id={`inv-lgroup-${l.id}`} options={incomeGroups} className={input} placeholder="Pick or type a group"
                           value={groupInTally(l.ledger) || l.group}
                           onChange={(v) => setLine(l.id, groupInTally(l.ledger) ? { group: v, ledger: '' } : { group: v })} />
-                        {ledgerIsNew(l.ledger) && isNewGroup(l.group) && <p className="text-xs text-text-muted mt-1">New group: made inside Sales Accounts.</p>}
+                        {ledgerIsNew(l.ledger) && blockedGroup(l.group) && (
+                          <p className="text-xs text-error mt-1">'{l.group.trim()}' exists in Tally as a non-income group. Pick an income group.</p>
+                        )}
+                        {ledgerIsNew(l.ledger) && isNewGroup(l.group) && !blockedGroup(l.group) && <p className="text-xs text-text-muted mt-1">New group: made inside Sales Accounts.</p>}
                       </div>
                     </div>
                     <div className={`grid gap-3 items-start ${lines.length > 1 ? 'sm:grid-cols-[1.6fr_1fr_1fr_auto]' : 'sm:grid-cols-[1.6fr_1fr_1fr]'}`}>

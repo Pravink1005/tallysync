@@ -4,8 +4,9 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ selectedCompany: 'QA Co', setSelectedCompany: () => {}, hasPermission: () => true }) }));
-vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), addToast: vi.fn() }) }));
+vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: toastError, addToast: vi.fn() }) }));
 vi.mock('../components/Attachments/attachments', async (orig) => ({ ...(await orig<object>()), uploadFiles: vi.fn(), useRefreshAttachments: () => () => {} }));
 vi.mock('../components/Tds/useTds', () => ({ useTdsSettings: () => ({ data: { enabled: false } }) }));
 vi.mock('../services/api', () => {
@@ -73,6 +74,8 @@ describe('Add Bill: a bill of several lines', () => {
     fireEvent.change(within(box).getByLabelText('Line 1 GST'), { target: { value: '__custom__' } });
     fireEvent.change(within(box).getByLabelText('Line 1 GST'), { target: { value: '3' } });
     expect(screen.getByTestId('multi-total').textContent).toBe('1030');
+    fireEvent.click(within(box).getByRole('button', { name: 'Choose preset GST rate line 1' }));
+    expect(within(box).getByLabelText('Line 1 GST').tagName).toBe('SELECT');
     const lines = [{ item: 'Gold', group: 'Fixed Assets', amount: '1000', rate: '', customRate: true }, { item: 'Box', group: 'Fixed Assets', amount: '10', rate: '18' }];
     expect(linesProblem(lines)).toBe('Line 1: type the GST % (0 to 100).');
     expect(toPayload([{ ...lines[0], rate: '0.25' }])[0].gst_rate).toBe(0.25);
@@ -102,5 +105,25 @@ describe('Add Bill: a bill of several lines', () => {
       vendor: 'Blue Star', ref: 'ML-1', amount: 91800, gst_amount: 11800, gst_kind: 'intra', item: 'Steel rods', group: 'Purchase Accounts',
       lines: [{ item: 'Steel rods', group: 'Purchase Accounts', amount: 60000, gst_rate: 18 }, { item: 'Freight', group: 'Direct Expenses', amount: 20000, gst_rate: 5 }],
     });
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg.textContent).toContain('Steel rods, Freight');
+    expect(dlg.textContent).toContain('Purchase Accounts');
+  });
+
+  it('single-item bill rejects invalid or empty custom GST % cleanly', async () => {
+    toastError.mockClear();
+    vi.mocked(api.post).mockClear();
+    mount();
+    fireEvent.change(await screen.findByPlaceholderText(/Type or select supplier/), { target: { value: 'Blue Star' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. INV-2026-001'), { target: { value: 'CST-1' } });
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('GST (%)'), { target: { value: 'custom' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Bill to QA Co/ }));
+    expect(toastError).toHaveBeenCalledWith('GST (%)', expect.stringContaining('custom GST rate'));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Custom GST rate'), { target: { value: '150' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Bill to QA Co/ }));
+    expect(toastError).toHaveBeenCalledTimes(2);
+    expect(api.post).not.toHaveBeenCalled();
   });
 });

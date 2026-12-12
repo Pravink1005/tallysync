@@ -135,8 +135,9 @@ def save_upload(db: Session, *, company: str, filename: str, data: bytes, user: 
     return att
 
 
-def validate_ids(db: Session, ids: Optional[Iterable[str]], company: str, user: User) -> List[Attachment]:
-    """The user's own just-uploaded files for this company (refuses anything else)."""
+def validate_ids(db: Session, ids: Optional[Iterable[str]], company: str, user: User, *,
+                 pending_id: Optional[str] = None) -> List[Attachment]:
+    """The user's own just-uploaded files for this company (or files already linked to this pending entry)."""
     ids = [i for i in (ids or []) if i]
     if not ids:
         return []
@@ -147,7 +148,8 @@ def validate_ids(db: Session, ids: Optional[Iterable[str]], company: str, user: 
     out = []
     for i in ids:
         a = by_id.get(i)
-        if a is None or a.status != "unlinked" or a.uploaded_by != user.username \
+        usable = a is not None and (a.status == "unlinked" or (pending_id is not None and a.status == "active" and a.pending_id == pending_id))
+        if not usable or a.uploaded_by != user.username \
                 or a.company.strip().lower() != company.strip().lower():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"Attachment {i} is not available (upload it again).")
@@ -164,21 +166,25 @@ def link(db: Session, atts: List[Attachment], *, kind: str, ref: str, vendor: st
          pending_id: Optional[str] = None) -> None:
     """Attach uploaded files to a bill / payment; renames them to <KIND>_<ref>_<id>.<ext>."""
     root = attachments_root()
+    prefix = {'bill': 'BILL', 'receipt': 'RCPT', 'invoice': 'INV'}.get(kind, 'PAY')
     for a in atts:
+        was_linked = a.status == "active"
         old = root / a.stored_path
-        new_rel = Path(a.stored_path).parent / f"{ {'bill': 'BILL', 'receipt': 'RCPT', 'invoice': 'INV'}.get(kind, 'PAY')}_{_safe(ref, 30)}_{Path(a.stored_path).name}"
-        try:
-            if old.exists():
-                old.rename(root / new_rel)
-                a.stored_path = new_rel.as_posix()
-        except OSError:
-            pass  # keep the old name; the row still points to the file
+        if not Path(a.stored_path).name.startswith(f"{prefix}_"):
+            new_rel = Path(a.stored_path).parent / f"{prefix}_{_safe(ref, 30)}_{Path(a.stored_path).name}"
+            try:
+                if old.exists():
+                    old.rename(root / new_rel)
+                    a.stored_path = new_rel.as_posix()
+            except OSError:
+                pass  # keep the old name; the row still points to the file
         a.kind, a.ref, a.vendor, a.pending_id = kind, ref, vendor, pending_id
         a.status, a.linked_at = "active", datetime.now()
         db.commit()
-        _audit(user, "ATTACHMENT_ADDED", a,
-               f"Attached {a.original_name} ({a.size / 1024:.0f} KB, SHA-256 {a.sha256[:12]}...) "
-               f"to {kind} #{ref} [{a.id}]")
+        if not was_linked:
+            _audit(user, "ATTACHMENT_ADDED", a,
+                   f"Attached {a.original_name} ({a.size / 1024:.0f} KB, SHA-256 {a.sha256[:12]}...) "
+                   f"to {kind} #{ref} [{a.id}]")
 
 
 def replace(db: Session, old: Attachment, new: Attachment, user: User) -> None:
