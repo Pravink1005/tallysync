@@ -487,30 +487,10 @@ def candidates(db: Session, recon: BankRecon, line_id: int) -> List[Dict[str, An
 NEW_LEDGER = {"charges": ("Bank Charges", "Indirect Expenses"), "interest": ("Bank Interest", "Indirect Incomes")}
 
 
-def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str, ledger: str = "", gst_rate: float = 0,
-              gst_kind: str = "intra", on: str = "", narration: str = "", new_group: str = "",
-              new_group_parent: str = "") -> Dict[str, Any]:
-    """Post a bank line that is not in Tally (bank charges, interest, a transfer to your own bank or cash, or any other
-    ledger — creating a new Tally group / ledger if needed) and match the line with the new entry. Receipts from
-    customers / payments to suppliers go through Receive Payment / Pay Bill instead (they settle bills)."""
+def _prepare_post_target(recon: BankRecon, d: str, kind: str, ledger: str, gst_rate: float,
+                         new_group: str = "", new_group_parent: str = "") -> Tuple[str, str, str]:
+    """Validate and resolve `(ledger, resolved_group, make_inside_parent)` for posting to Tally."""
     from backend.app.services import direct_entry
-    _check_open(recon)
-    x = db.get(BankLine, line_id)
-    if x is None or x.recon_id != recon.id:
-        raise _err(404, "This bank line was not found.")
-    if any(line_id in json.loads(mt.line_ids) for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all()):
-        raise _err(409, "This line is already matched. Unlink it first.")
-    if kind not in ("charges", "interest", "contra", "other"):
-        raise _err(422, "Choose what this line is: bank charges, interest, a transfer between your own accounts, or another ledger.")
-    d = bm.direction(_line_dict(x))
-    amt = round(x.out_amt or x.in_amt or 0, 2)
-    on = on or x.txn_date
-    try:
-        date.fromisoformat(on)
-    except ValueError:
-        raise _err(422, "The date must be YYYY-MM-DD.")
-    if not (recon.period_from <= on <= recon.period_to):
-        raise _err(422, f"The date must be in the period {recon.period_from} to {recon.period_to}.")
     m = tally_gateway.fetch_masters(recon.company)
     names = {_key(n): n for n in m.get("all_ledgers") or []}
     ledger = " ".join((ledger or "").split())
@@ -539,22 +519,26 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
             raise _err(422, f"'{ledger}' is not a ledger in {recon.company} in Tally. To create it, choose the group it goes under.")
     if _key(ledger) in names:
         ledger = names[_key(ledger)]
+    if gst_rate and kind != "charges":
+        raise _err(422, "GST can only be split from bank charges.")
+    return ledger, resolved_group, make_inside
+
+
+def _post_single_line(db: Session, user: User, recon: BankRecon, x: BankLine, d: str, kind: str, ledger: str,
+                      resolved_group: str, gst_rate: float, gst_kind: str, on: str, narration: str,
+                      *, forget_after: bool = True) -> Dict[str, Any]:
+    from src.tally_service import post_bank_entry
+    amt = round(x.out_amt or x.in_amt or 0, 2)
     gst_lines: List[Tuple[str, float]] = []
     if gst_rate:
-        if kind != "charges":
-            raise _err(422, "GST can only be split from bank charges.")
         from backend.app.services import bill_gst
         gst = round(amt - round(amt * 100 / (100 + float(gst_rate)), 2), 2)
         gst_lines = bill_gst.lines(gst, "inter" if gst_kind == "inter" else "intra")
-    from src.tally_service import post_bank_entry
-    direct_entry.create_group_if_needed(recon.company, resolved_group, make_inside)
     res = tally_gateway.execute_tally_write(
         post_bank_entry, recon.company, on, recon.bank_ledger, d, amt, ledger, gst_lines=gst_lines, reference=bm.reference_of(_line_dict(x)),
         narration=(narration or x.narration or "").strip()[:200], contra=kind == "contra", new_ledger_group=resolved_group,
         host=tally_gateway._tally_host(), port=tally_gateway._tally_port())
     if not res.get("success") or not res.get("master_id"):
-        if make_inside:
-            tally_gateway.forget_company_reads(recon.company)
         err = res.get("message") or "Tally did not accept the entry."
         if any(w in err.lower() for w in ("date", "period", "financial year")):
             err += " (Check the date: Tally refuses a date before the company's 'Books beginning from' date or outside its financial year; see Alt+F2 in Tally."
@@ -564,7 +548,8 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
     db.add(BankMatch(recon_id=recon.id, line_ids=json.dumps([x.id]), master_ids=json.dumps([str(res["master_id"])]),
                      how="posted from the bank line", state="manual", created_by=user.username, created_at=datetime.now()))
     db.commit()
-    tally_gateway.forget_company_reads(recon.company)
+    if forget_after:
+        tally_gateway.forget_company_reads(recon.company)
     gst_txt = f" incl. GST {sum(a for _k, a in gst_lines):,.2f}" if gst_lines else ""
     _audit(user, "BANK_ENTRY_POSTED", recon, f"{res['vch_type']} posted from bank line {x.txn_date} {_rs(amt)}{gst_txt}: "
            f"{ledger} / {recon.bank_ledger} (Tally MasterID {res['master_id']})")
@@ -572,6 +557,94 @@ def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str
         remember_ledger(db, user, recon.company, d, x.narration or "", ledger)
     return {"master_id": str(res["master_id"]), "vch_type": res["vch_type"], "ledger": ledger, "amount": amt, "gst": gst_lines,
             "new_ledger": bool(resolved_group)}
+
+
+def post_line(db: Session, user: User, recon: BankRecon, line_id: int, kind: str, ledger: str = "", gst_rate: float = 0,
+              gst_kind: str = "intra", on: str = "", narration: str = "", new_group: str = "",
+              new_group_parent: str = "") -> Dict[str, Any]:
+    """Post a bank line that is not in Tally (bank charges, interest, a transfer to your own bank or cash, or any other
+    ledger — creating a new Tally group / ledger if needed) and match the line with the new entry. Receipts from
+    customers / payments to suppliers go through Receive Payment / Pay Bill instead (they settle bills)."""
+    from backend.app.services import direct_entry
+    _check_open(recon)
+    x = db.get(BankLine, line_id)
+    if x is None or x.recon_id != recon.id:
+        raise _err(404, "This bank line was not found.")
+    if any(line_id in json.loads(mt.line_ids) for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all()):
+        raise _err(409, "This line is already matched. Unlink it first.")
+    if kind not in ("charges", "interest", "contra", "other"):
+        raise _err(422, "Choose what this line is: bank charges, interest, a transfer between your own accounts, or another ledger.")
+    d = bm.direction(_line_dict(x))
+    on = on or x.txn_date
+    try:
+        date.fromisoformat(on)
+    except ValueError:
+        raise _err(422, "The date must be YYYY-MM-DD.")
+    if not (recon.period_from <= on <= recon.period_to):
+        raise _err(422, f"The date must be in the period {recon.period_from} to {recon.period_to}.")
+    ledger, resolved_group, make_inside = _prepare_post_target(recon, d, kind, ledger, gst_rate, new_group, new_group_parent)
+    direct_entry.create_group_if_needed(recon.company, resolved_group, make_inside)
+    try:
+        return _post_single_line(db, user, recon, x, d, kind, ledger, resolved_group, gst_rate, gst_kind, on, narration)
+    except HTTPException:
+        if make_inside:
+            tally_gateway.forget_company_reads(recon.company)
+        raise
+
+
+def post_bulk(db: Session, user: User, recon: BankRecon, line_ids: List[int], kind: str, ledger: str = "", gst_rate: float = 0,
+              gst_kind: str = "intra", new_group: str = "", new_group_parent: str = "") -> Dict[str, Any]:
+    """Post several bank-only lines together to one ledger / charges / interest / contra (using each line's own date,
+    narration and reference), and record one undoable batch."""
+    from backend.app.services import direct_entry
+    _check_open(recon)
+    if kind not in ("charges", "interest", "contra", "other"):
+        raise _err(422, "Choose what these lines are: bank charges, interest, a transfer between your own accounts, or another ledger.")
+    ordered_ids = list(dict.fromkeys(line_ids))
+    by_id = {x.id: x for x in db.query(BankLine).filter(BankLine.recon_id == recon.id, BankLine.id.in_(ordered_ids)).all()}
+    matched_ids = {lid for mt in db.query(BankMatch).filter(BankMatch.recon_id == recon.id).all() for lid in json.loads(mt.line_ids)}
+    eligible = [by_id[lid] for lid in ordered_ids if lid in by_id and lid not in matched_ids]
+    if not eligible:
+        if any(lid in matched_ids for lid in ordered_ids):
+            raise _err(409, "These lines are already matched. Unlink them first.")
+        raise _err(404, "No matching bank lines were found.")
+    dirs = {bm.direction(_line_dict(x)) for x in eligible}
+    if len(dirs) != 1:
+        raise _err(422, "Select only Money out or only Money in lines together — not both in one post.")
+    d = next(iter(dirs))
+    target_ledger, resolved_group, make_inside = _prepare_post_target(recon, d, kind, ledger, gst_rate, new_group, new_group_parent)
+    direct_entry.create_group_if_needed(recon.company, resolved_group, make_inside)
+    done: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    created_ledger = False
+    for lid in ordered_ids:
+        x = by_id.get(lid)
+        if x is None:
+            failed.append({"line_id": lid, "message": "This bank line was not found."})
+            continue
+        if lid in matched_ids:
+            failed.append({"line_id": lid, "date": x.txn_date, "message": "This line is already matched. Unlink it first."})
+            continue
+        try:
+            r = _post_single_line(
+                db, user, recon, x, d, kind, target_ledger,
+                resolved_group if not created_ledger else "",
+                gst_rate, gst_kind, x.txn_date, x.narration or "",
+                forget_after=False,
+            )
+            created_ledger = True
+            done.append({"line_id": lid, "date": x.txn_date, "ledger": r["ledger"], "amount": r["amount"],
+                         "master_id": r["master_id"], "vch_type": r["vch_type"]})
+            items.append({"line_id": lid, "vch_type": r["vch_type"], "amount": r["amount"], "party": r["ledger"],
+                          "date": x.txn_date, "voucher_no": "", "master_ids": [r["master_id"]]})
+        except HTTPException as exc:
+            failed.append({"line_id": lid, "date": x.txn_date, "ledger": target_ledger, "message": str(exc.detail)})
+    if created_ledger or make_inside:
+        tally_gateway.forget_company_reads(recon.company)
+    kind_label = "bank charges" if kind == "charges" else "bank transfers" if kind == "contra" else "ledger postings"
+    batch = _record_batch(db, user, recon, kind_label, d, items) if items else None
+    return {"done": done, "failed": failed, "batch": batch, "ledger": target_ledger, "new_ledger": bool(resolved_group and created_ledger)}
 
 
 def receive_line(db: Session, user: User, recon: BankRecon, line_id: int, customer: str, invoice_ref: str = "", on: str = "",

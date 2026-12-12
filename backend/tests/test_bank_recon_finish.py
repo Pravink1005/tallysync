@@ -229,3 +229,68 @@ def test_post_line_supports_new_group_and_new_ledger(client, superadmin_headers,
     assert r2.status_code == 200, r2.text
     assert len(created_groups) == 1
     assert posting["posted"][1]["ledger"] == "Term Deposit Interest" and posting["posted"][1]["group"] == "Indirect Incomes"
+
+
+def test_post_bulk_creates_group_and_ledger_once_and_can_be_undone(client, superadmin_headers, posting, monkeypatch):
+    from backend.app.services import customer_changes
+    created_groups, deleted_mids = [], []
+    monkeypatch.setattr(tally_gateway, "fetch_masters", lambda c: {
+        "bank_ledgers": ["Canara Bank", "Axis Bank"],
+        "bank_balances": {"Canara Bank": 30600.0},
+        "cash": ["Cash"],
+        "all_ledgers": ["Canara Bank", "Axis Bank", "Cash", "Rent"],
+        "entry_groups": ["Direct Expenses", "Indirect Expenses"],
+        "groups": ["Bank Accounts", "Direct Expenses", "Indirect Expenses", "Sundry Debtors"],
+        "ledger_details": {"Rent": {"parent": "Indirect Expenses"}},
+    })
+    monkeypatch.setattr(tally_service, "create_master_if_new",
+                        lambda c, k, n, p, billwise=False, host=None, port=None:
+                        created_groups.append((c, k, n, p)) or {"success": True, "created": 1, "errors": 0})
+    def fake_delete(company, raw, vch_type):
+        deleted_mids.append((raw["master_id"], vch_type))
+        posting["entries"] = [e for e in posting["entries"] if e["master_id"] != raw["master_id"]]
+    monkeypatch.setattr(customer_changes, "delete_voucher", fake_delete)
+    tally_gateway.clear_read_cache()
+
+    bulk_rows = [
+        ROWS[3],
+        ["02/11/26", "NEFT/WILSON JEBA/TMBLH2630629", "2394459", "02/11/26", 5000, None, 25600],
+        ["09/11/26", "NEFT/WILLSON JEBA/TMBLH2630999", "2394461", "09/11/26", 5000, None, 20600],
+        ["15/11/26", "NEFT CR CUSTOMER", "UTR99887766", "15/11/26", None, 1000, 21600],
+    ]
+    rv = upload(client, superadmin_headers, bulk_rows).json()
+    d = lines_by_date(rv)
+    jeba1, jeba2, dep = d["2026-11-02"], d["2026-11-09"], d["2026-11-15"]
+
+    # Mixed Out + In rejected cleanly before touching Tally
+    mixed = client.post(url(rv["id"], "/post-bulk"), json={"line_ids": [jeba1["id"], dep["id"]], "kind": "other", "ledger": "Rent"}, headers=superadmin_headers)
+    assert mixed.status_code == 422 and "only Money out or only Money in" in mixed.json()["detail"]
+
+    # Blocked group rejected upfront before any Tally write
+    bad = client.post(url(rv["id"], "/post-bulk"), json={"line_ids": [jeba1["id"], jeba2["id"]], "kind": "other",
+                      "ledger": "New Party", "new_group": "Sundry Debtors"}, headers=superadmin_headers)
+    assert bad.status_code == 422 and created_groups == [] and posting["posted"] == []
+
+    # Valid bulk post creates group & ledger once, posts both vouchers on their own bank dates, and records undoable batch
+    res = client.post(url(rv["id"], "/post-bulk"), json={
+        "line_ids": [jeba1["id"], jeba2["id"]], "kind": "other",
+        "ledger": "Field Staff Allowance", "new_group": "Field Expenses", "new_group_parent": "Indirect Expenses",
+    }, headers=superadmin_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert len(body["bulk"]["done"]) == 2 and body["bulk"]["failed"] == [] and body["bulk"]["batch"]
+    assert created_groups == [(CO, "GROUP", "Field Expenses", "Indirect Expenses")]
+    assert [(p["date"], p["ledger"], p["group"]) for p in posting["posted"]] == [
+        ("2026-11-02", "Field Staff Allowance", "Field Expenses"),
+        ("2026-11-09", "Field Staff Allowance", ""),
+    ]
+    assert {lines_by_date(body)[dt]["status"] for dt in ("2026-11-02", "2026-11-09")} == {"matched"}
+
+    # Batch undo deletes both vouchers in Tally by MasterID and restores both bank lines to bank_only
+    bid = body["bulk"]["batch"]
+    listed = client.get(url(rv["id"], "/batches"), headers=superadmin_headers).json()["batches"]
+    assert listed[0]["id"] == bid and listed[0]["kind"] == "ledger postings" and len(listed[0]["items"]) == 2
+    undone = client.post(url(rv["id"], f"/batches/{bid}/undo"), headers=superadmin_headers)
+    assert undone.status_code == 200, undone.text
+    assert sorted(m for m, _ in deleted_mids) == ["N1", "N2"]
+    assert {lines_by_date(undone.json())[dt]["status"] for dt in ("2026-11-02", "2026-11-09")} == {"bank_only"}

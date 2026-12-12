@@ -114,7 +114,9 @@ export const BankReconcilePage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(LINE_SIZES[0]);
   const [linking, setLinking] = useState<Line | null>(null);
-  const [posting, setPosting] = useState<Line | null>(null);
+  const [posting, setPosting] = useState<Line[] | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [settling, setSettling] = useState<'' | 'in' | 'out'>('');
   const [memory, setMemory] = useState<'' | 'remembered' | 'batches'>('');
@@ -132,7 +134,7 @@ export const BankReconcilePage: React.FC = () => {
   });
   // the only bank is picked once; after that the user's choice (even "none") stays
   const autoPicked = useRef('');
-  useEffect(() => { autoPicked.current = ''; setReview(null); setPreview(null); setFile(null); setBankLedger(''); setFlow('all'); }, [company]);   // a new company: pick its only bank again
+  useEffect(() => { autoPicked.current = ''; setReview(null); setPreview(null); setFile(null); setBankLedger(''); setFlow('all'); setSelected(new Set()); setBulkResult(null); }, [company]);   // a new company: pick its only bank again
   useEffect(() => { const a = accts.data?.accounts || []; if (a.length === 1 && autoPicked.current !== company) { autoPicked.current = company; setBankLedger(a[0].bank_ledger); } }, [accts.data, company]);
   // back from Receive Payment / Pay Bill (opened from a bank line): the same reconciliation, matched again with Tally
   const [sp, setSp] = useSearchParams();
@@ -169,12 +171,25 @@ export const BankReconcilePage: React.FC = () => {
   const match = () => run('match', async () => {
     const r = (await api.post<Review & { added: { lines: number; duplicates: number } }>('/banking/reconciliations', form(true),
       { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 })).data;
-    setReview(r); setPreview(null); setFile(null); setTab('look');
+    setReview(r); setPreview(null); setFile(null); setTab('look'); setSelected(new Set()); setBulkResult(null);
     success('Statement added', `${r.added.lines} line(s) added${r.added.duplicates ? `, ${r.added.duplicates} were already there` : ''}. Matched with Tally.`);
     qc.invalidateQueries({ queryKey: ['bank-accounts'] });
   });
-  const open = (id: string) => run('open', async () => { setReview((await api.get<Review>(`/banking/reconciliations/${id}`)).data); setTab('look'); });
+  const open = (id: string) => run('open', async () => { setReview((await api.get<Review>(`/banking/reconciliations/${id}`)).data); setTab('look'); setSelected(new Set()); setBulkResult(null); });
   const act = (fn: () => Promise<{ data: Review }>, msg?: string) => run('act', async () => { setReview((await fn()).data); if (msg) success(msg, ''); });
+  const undoBulk = (batchId: string) => {
+    if (!review || !window.confirm('Undo this batch? Every voucher it posted is deleted in Tally, and the bank lines are "not in Tally" again.')) return;
+    run('undo-bulk', async () => {
+      const r = (await api.post<Review & { undone: { done: unknown[]; failed: { message: string }[] } }>(`/banking/reconciliations/${review.id}/batches/${batchId}/undo`)).data;
+      setReview(r);
+      if (r.undone.failed.length) {
+        error('Part of it was not undone', r.undone.failed.map((f) => f.message).join(' '));
+      } else {
+        setBulkResult(null);
+        success('Batch undone', `${r.undone.done.length} voucher(s) deleted in Tally.`);
+      }
+    });
+  };
 
   const rows = useMemo(() => {
     if (!review) return [] as (Line | (Entry & { books: true }))[];
@@ -190,6 +205,21 @@ export const BankReconcilePage: React.FC = () => {
   // a new filter or search starts at page 1 (search looks through every line, not only the page on screen)
   useEffect(() => setPage(1), [tab, find, flow, size, review?.id]);
   const view = pageOf(rows, page, size);
+  const filteredBankOnly = useMemo(() => rows.filter((x): x is Line => !('books' in x) && x.status === 'bank_only'), [rows]);
+  const selectedLines = useMemo(() => (review?.lines || []).filter((x) => x.status === 'bank_only' && selected.has(x.id)), [review, selected]);
+  const allFilteredSelected = filteredBankOnly.length > 0 && filteredBankOnly.every((x) => selected.has(x.id));
+  const someFilteredSelected = filteredBankOnly.some((x) => selected.has(x.id));
+  const selOut = selectedLines.filter((x) => x.out > 0);
+  const selIn = selectedLines.filter((x) => x.in > 0);
+  const selMixed = selOut.length > 0 && selIn.length > 0;
+  const selTotal = selectedLines.reduce((s, x) => s + (x.out || x.in), 0);
+  const toggleLine = (id: number) => setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAllFiltered = () => setSelected((prev) => {
+    const n = new Set(prev);
+    if (allFilteredSelected) filteredBankOnly.forEach((x) => n.delete(x.id));
+    else filteredBankOnly.forEach((x) => n.add(x.id));
+    return n;
+  });
   // what each side of the statement holds: `missing` is every line not in Tally yet (matches the top card),
   // `open` is only the deposit / payment lines that Settle deposits / Settle payments can post.
   const side = (d: 'in' | 'out') => {
@@ -225,14 +255,23 @@ export const BankReconcilePage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {posting && review && <PostModal review={review} line={posting} company={company} onClose={() => setPosting(null)}
-        onPosted={(r) => { setReview(r); setPosting(null); success('Posted in Tally', 'The bank line is matched with the new entry.'); }} />}
+      {posting && review && <PostModal review={review} lines={posting} company={company} onClose={() => setPosting(null)}
+        onPosted={(r, bulk) => {
+          setReview(r); setPosting(null); setSelected(new Set());
+          if (bulk) {
+            setBulkResult(bulk);
+            success('Posted in Tally', `${bulk.done.length} entry(ies) posted and matched.`);
+          } else {
+            setBulkResult(null);
+            success('Posted in Tally', 'The bank line is matched with the new entry.');
+          }
+        }} />}
       {finishing && review && <FinishModal review={review} onClose={() => setFinishing(false)}
         onDone={(r) => { setReview(r); setFinishing(false); success('Month finished', 'The reconciliation is locked. The BRS is ready.'); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
       {showBrs && review && <BrsModal id={review.id} onClose={() => setShowBrs(false)} />}
       {addingBank && <AddBankModal company={company} onClose={() => setAddingBank(false)} onAdded={(name) => { setAddingBank(false); autoPicked.current = company; setBankLedger(name); qc.invalidateQueries({ queryKey: ['bank-accounts'] }); }} />}
       {settling && review && <SettleModal review={review} direction={settling} onClose={() => setSettling('')} onDone={(r) => setReview(r)}
-        onOpenLine={(l) => { setSettling(''); setPosting(l); }} />}
+        onOpenLine={(l) => { setSettling(''); setPosting([l]); }} />}
       {memory === 'remembered' && <RememberedModal company={company} onClose={() => setMemory('')} />}
       {memory === 'batches' && review && <BatchesModal review={review} onClose={() => setMemory('')} onDone={(r) => setReview(r)} />}
       {historyOf && <HistoryModal company={company} bank={historyOf} onClose={() => setHistoryOf('')} onOpen={(id) => { setHistoryOf(''); open(id); }} />}
@@ -406,15 +445,63 @@ export const BankReconcilePage: React.FC = () => {
             </div>
           </div>
 
+          {!done && selectedLines.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs" data-testid="bulk-bar">
+              <div>
+                <b>{selectedLines.length}</b> selected
+                {' · '}
+                {selMixed
+                  ? <span className="text-error font-semibold">Mixed Out ({selOut.length}) and In ({selIn.length}) — select only Money out or only Money in together</span>
+                  : <span className="font-mono font-semibold">{selOut.length ? 'Out' : 'In'} {formatINR(selTotal)}</span>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selMixed && <button type="button" onClick={() => setSelected(new Set(selOut.map((x) => x.id)))} className="px-2.5 py-1 rounded-lg border border-border font-semibold hover:bg-surface">Keep Out only ({selOut.length})</button>}
+                {!selMixed && (
+                  <button type="button" onClick={() => setPosting(selectedLines)} data-testid="bulk-post-open"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-bold hover:bg-primary-hover">
+                    <Send className="w-3.5 h-3.5" /> Post {selectedLines.length} in Tally
+                  </button>
+                )}
+                <button type="button" onClick={() => setSelected(new Set())} className="px-2.5 py-1 rounded-lg border border-border font-semibold hover:bg-surface">Clear</button>
+              </div>
+            </div>
+          )}
+
+          {bulkResult && (
+            <div className={`rounded-xl border p-3 text-xs space-y-1.5 ${bulkResult.failed.length ? 'border-warn/40 bg-warn/10' : 'border-success/40 bg-success/10'}`} data-testid="bulk-result">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span><b>{bulkResult.done.length}</b> entry(ies) posted in Tally{bulkResult.ledger ? ` (${bulkResult.ledger})` : ''} and matched with the bank lines.</span>
+                <div className="flex items-center gap-2">
+                  {!done && bulkResult.batch && bulkResult.done.length > 0 && (
+                    <button type="button" disabled={!!busy} onClick={() => undoBulk(bulkResult.batch!)} data-testid="undo-bulk-batch"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-error/40 text-error font-bold hover:bg-error/10 disabled:opacity-50">
+                      <Undo2 className="w-3.5 h-3.5" /> {busy === 'undo-bulk' ? 'Undoing...' : 'Undo this batch'}
+                    </button>
+                  )}
+                  <button type="button" aria-label="Dismiss result" onClick={() => setBulkResult(null)} className="p-0.5 text-text-muted hover:text-text"><X className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+              {bulkResult.failed.map((f) => <div key={f.line_id} className="text-error">Not posted{f.date ? ` (${dmy(f.date)})` : ''}: {f.message}</div>)}
+            </div>
+          )}
+
           <section className="rounded-xl border border-border bg-surface overflow-x-auto" aria-label="Lines">
             <table className="w-full text-sm">
               <thead className="bg-surface-raised text-text-muted"><tr>
+                {!done && <th className="px-2 py-2.5 text-left w-8">
+                  {filteredBankOnly.length > 0 && (
+                    <input type="checkbox" aria-label="Select all" title={`Select all ${filteredBankOnly.length} filtered bank-only line(s)`}
+                      ref={(el) => { if (el) el.indeterminate = someFilteredSelected && !allFilteredSelected; }}
+                      checked={allFilteredSelected} onChange={toggleAllFiltered} />
+                  )}
+                </th>}
                 <th className="px-3 py-2.5 text-left font-semibold">Date</th><th className="px-3 py-2.5 text-left font-semibold">Bank line</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Out</th><th className="px-3 py-2.5 text-right font-semibold">In</th>
                 <th className="px-3 py-2.5 text-left font-semibold">Tally entry</th><th className="px-3 py-2.5 text-left font-semibold">Status</th></tr></thead>
               <tbody>
                 {view.rows.map((x) => 'books' in x ? (
                   <tr key={`b${x.master_id}`} className="border-t border-border align-top" data-testid="books-row">
+                    {!done && <td className="px-2 py-2 w-8" />}
                     <td className="px-3 py-2 text-text-muted">-</td><td className="px-3 py-2 text-text-muted">not in the bank</td><td /><td />
                     <td className="px-3 py-2">{x.type} {x.number} · {dmy(x.date)} · {x.party} · {formatINR(x.amount)} {x.direction === 'out' ? 'out' : 'in'}{x.refs.length ? <div className="text-2xs text-text-muted font-mono">{x.refs.join(', ')}</div> : null}</td>
                     <td className="px-3 py-2"><span className={`inline-block px-2 py-0.5 rounded-full border text-2xs font-bold ${BADGE.books_only}`}>Books only</span>
@@ -422,7 +509,13 @@ export const BankReconcilePage: React.FC = () => {
                       {x.stale && x.direction === 'out' && <div className="text-2xs font-bold text-error" data-testid="stale">Stale: over 90 days. Ask the party, or cancel it in Tally.</div>}
                       {x.stale && x.direction === 'in' && <div className="text-2xs font-bold text-warn">Over 90 days: check with the bank.</div>}</td>
                   </tr>) : (
-                  <tr key={x.id} className="border-t border-border align-top" data-testid="bank-row">
+                  <tr key={x.id} className={`border-t border-border align-top ${selected.has(x.id) ? 'bg-primary/5' : ''}`} data-testid="bank-row">
+                    {!done && <td className="px-2 py-2 w-8">
+                      {x.status === 'bank_only' && (
+                        <input type="checkbox" aria-label={`Select ${x.narration || dmy(x.date)}`}
+                          checked={selected.has(x.id)} onChange={() => toggleLine(x.id)} />
+                      )}
+                    </td>}
                     <td className="px-3 py-2 font-mono whitespace-nowrap">{dmy(x.date)}</td>
                     <td className="px-3 py-2 min-w-[220px]">{x.narration}{x.ref && <div className="text-2xs text-text-muted font-mono">{x.ref}</div>}</td>
                     <td className="px-3 py-2 text-right font-mono">{money(x.out)}</td><td className="px-3 py-2 text-right font-mono">{money(x.in)}</td>
@@ -440,14 +533,14 @@ export const BankReconcilePage: React.FC = () => {
                         {x.status === 'suggested' && <button type="button" onClick={() => act(() => api.post(`/banking/reconciliations/${review.id}/accept`, { match_ids: [x.match!.id] }))} className="px-2 py-0.5 rounded border border-success/40 text-success text-2xs font-bold">Accept</button>}
                         {(x.status === 'bank_only' || x.status === 'suggested') && <button type="button" onClick={() => setLinking(x)} className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded border border-border text-2xs font-bold"><Link2 className="w-3 h-3" /> {x.status === 'suggested' ? 'Other' : 'Link'}</button>}
                         {x.match && x.status === 'matched' && <button type="button" onClick={() => act(() => api.delete(`/banking/reconciliations/${review.id}/matches/${x.match!.id}`))} className="px-2 py-0.5 rounded border border-border text-2xs font-bold">Unlink</button>}
-                        {x.status === 'bank_only' && <button type="button" onClick={() => setPosting(x)} className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded border border-primary/40 text-primary text-2xs font-bold"><Send className="w-3 h-3" /> Post in Tally</button>}
+                        {x.status === 'bank_only' && <button type="button" onClick={() => setPosting([x])} className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded border border-primary/40 text-primary text-2xs font-bold"><Send className="w-3 h-3" /> Post in Tally</button>}
                         {x.status === 'bank_only' && !x.reverses && (x.kind === 'receipt' || x.kind === 'payment') && <button type="button" onClick={() => elsewhere(x)} className="px-2 py-0.5 rounded border border-border text-2xs font-bold">{x.out ? 'Pay Bill' : 'Receive Payment'}</button>}
                         {x.status === 'bank_only' && <button type="button" onClick={() => { const r = window.prompt('Why is this bank line not in Tally? (it is listed in the BRS)'); if (r) act(() => api.put(`/banking/reconciliations/${review.id}/lines/${x.id}/explain`, { reason: r })); }} className="px-2 py-0.5 rounded border border-border text-2xs font-bold">Explain</button>}
                         {x.status === 'explained' && <button type="button" onClick={() => act(() => api.put(`/banking/reconciliations/${review.id}/lines/${x.id}/explain`, { reason: '' }))} className="px-2 py-0.5 rounded border border-border text-2xs font-bold">Remove why</button>}
                       </div>}
                     </td>
                   </tr>))}
-                {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-text-muted">{tab === 'look' ? 'Nothing to look at: every bank line is matched.' : 'Nothing here.'}</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={done ? 6 : 7} className="p-6 text-center text-text-muted">{tab === 'look' ? 'Nothing to look at: every bank line is matched.' : 'Nothing here.'}</td></tr>}
               </tbody></table>
             <LinePages total={rows.length} page={view.page} pages={view.pages} from={view.from} to={view.to} size={size} onPage={setPage} onSize={setSize} />
           </section>
@@ -790,29 +883,40 @@ const BatchesModal: React.FC<{ review: Review; onClose: () => void; onDone: (r: 
 
 type PostKind = 'customer' | 'charges' | 'interest' | 'contra' | 'other';
 type OpenInv = { customer: string; ref: string; date: string; amount: number; original_amount: number };
+type BulkResult = { done: { line_id: number; date?: string; ledger?: string; amount?: number }[]; failed: { line_id: number; date?: string; message: string }[]; batch?: string | null; ledger?: string };
 
-/** Post a bank-only line in Tally: bank charges (GST split out), interest, a transfer to your own bank / cash, or any ledger. */
-const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose: () => void; onPosted: (r: Review) => void }> = ({ review, line, company, onClose, onPosted }) => {
-  const out = line.out > 0;
-  const amt = line.out || line.in;
-  const first: PostKind = line.reverses ? 'other' : line.kind === 'charges' && out ? 'charges' : line.kind === 'interest' && !out ? 'interest' : line.kind === 'receipt' && !out ? 'customer' : 'other';
+/** Post one or more bank-only lines in Tally: bank charges (GST split out), interest, a transfer to your own bank / cash, or any ledger. */
+const PostModal: React.FC<{ review: Review; lines: Line[]; company: string; onClose: () => void; onPosted: (r: Review, bulk?: BulkResult) => void }> = ({ review, lines, company, onClose, onPosted }) => {
+  const bulk = lines.length > 1;
+  const line = lines[0];
+  const out = lines.every((l) => l.out > 0);
+  const amt = lines.reduce((s, l) => s + (l.out || l.in), 0);
+  const first: PostKind = !bulk && line.reverses
+    ? 'other'
+    : lines.every((l) => l.kind === 'charges') && out
+      ? 'charges'
+      : lines.every((l) => l.kind === 'interest') && !out
+        ? 'interest'
+        : !bulk && line.kind === 'receipt' && !out
+          ? 'customer'
+          : 'other';
   const defaultGroup = (k: PostKind) => (k === 'charges' ? 'Indirect Expenses' : k === 'interest' ? 'Indirect Incomes' : '');
   const [kind, setKind] = useState<PostKind>(first);
-  const [ledger, setLedger] = useState(line.reverses?.party || '');
+  const [ledger, setLedger] = useState(!bulk ? (line.reverses?.party || '') : '');
   const [group, setGroup] = useState(() => defaultGroup(first));
   const [groupDirty, setGroupDirty] = useState(false);
   const [newParent, setNewParent] = useState('');
   const [rate, setRate] = useState(first === 'charges' ? 18 : 0);
   const [gstKind, setGstKind] = useState<'intra' | 'inter'>('intra');
   const [date, setDate] = useState(line.date);
-  const [narration, setNarration] = useState(line.reverses ? `Cheque / transfer returned by the bank: ${line.narration}`.slice(0, 200) : line.narration.slice(0, 200));
+  const [narration, setNarration] = useState(!bulk && line.reverses ? `Cheque / transfer returned by the bank: ${line.narration}`.slice(0, 200) : line.narration.slice(0, 200));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const qc = useQueryClient();
   const [pick, setPick] = useState<OpenInv | null>(null);          // customer kind: the invoice this money is for
   const [findInv, setFindInv] = useState('');
   const [writeOff, setWriteOff] = useState(true);
-  const open = useQuery<{ items: OpenInv[] }>({ queryKey: ['unpaid-invoices', company, 'all'], enabled: !out,
+  const open = useQuery<{ items: OpenInv[] }>({ queryKey: ['unpaid-invoices', company, 'all'], enabled: !bulk && !out,
     queryFn: async () => (await api.get('/customers/unpaid', { params: { company } })).data, staleTime: 30000, retry: false });
   const left = pick ? Math.round((pick.amount - amt) * 100) / 100 : 0;      // still due after this money (negative: more than due)
   const small = pick != null && left > 0 && left <= 5;                      // GST rounding: Rs 0.01 to 5.00 still due
@@ -827,7 +931,7 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
   const masters = useQuery<{ all_ledgers?: string[]; bank_ledgers?: string[]; cash?: string[]; entry_groups?: string[]; groups?: string[]; ledger_groups?: Record<string, string> }>({
     queryKey: ['bank-ledgers', company], queryFn: async () => (await api.get('/banking/ledgers', { params: { company } })).data, staleTime: 60000, retry: false,
   });
-  const shownGroup = groupDirty ? group : (group || (line.reverses?.party ? groupFor(masters.data?.ledger_groups, line.reverses.party) : ''));
+  const shownGroup = groupDirty ? group : (group || (!bulk && line.reverses?.party ? groupFor(masters.data?.ledger_groups, line.reverses.party) : ''));
   const allOwn = [...(masters.data?.bank_ledgers || []), ...(masters.data?.cash || [])];
   const own = allOwn.filter((n) => n !== review.bank_ledger);
   const fallbackLedger = kind === 'charges' ? 'Bank Charges' : kind === 'interest' ? 'Bank Interest' : '';
@@ -855,9 +959,9 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
     if (usualG) { setGroupDirty(true); setGroup(usualG); }
   };
   const gst = kind === 'charges' && rate ? Math.round((amt - Math.round((amt * 100 / (100 + rate)) * 100) / 100) * 100) / 100 : 0;
-  const kinds: [PostKind, string, boolean][] = [['customer', 'Customer paid an invoice', !out], ['charges', 'Bank charges', out], ['interest', 'Interest received', !out], ['contra', out ? 'Moved to my other bank / cash' : 'Came from my other bank / cash', true], ['other', 'Another ledger', true]];
+  const kinds: [PostKind, string, boolean][] = [['customer', 'Customer paid an invoice', !bulk && !out], ['charges', 'Bank charges', out], ['interest', 'Interest received', !out], ['contra', out ? 'Moved to my other bank / cash' : 'Came from my other bank / cash', true], ['other', 'Another ledger', true]];
   const pickKind = (k: PostKind) => {
-    const revParty = k === 'other' && line.reverses ? line.reverses.party : '';
+    const revParty = !bulk && k === 'other' && line.reverses ? line.reverses.party : '';
     setKind(k); setProblem(''); setNewParent(''); setLedger(revParty);
     setGroupDirty(false);
     setGroup(revParty ? (groupFor(masters.data?.ledger_groups, revParty) || masterGroupOf(revParty)) : defaultGroup(k));
@@ -876,27 +980,36 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
     }
     setBusy(true);
     try {
-      const r = kind === 'customer'
-        ? await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/receive`, { customer: pick!.customer, invoice_ref: pick!.ref, date, writeoff: small && writeOff ? left : 0, roundoff: extra && roundOff ? Math.round(-left * 100) / 100 : 0 })
-        : await api.post<Review & { posted?: { new_ledger?: boolean } }>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, {
-            kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger,
-            gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind, date, narration,
-            ...(sendNewGroup ? { new_group: finalGroup, ...(making ? { new_group_parent: parent } : {}) } : {}),
-          });
+      const targetPayload = {
+        kind, ledger: kind === 'charges' || kind === 'interest' ? ledger || '' : ledger,
+        gst_rate: kind === 'charges' ? rate : 0, gst_kind: gstKind,
+        ...(sendNewGroup ? { new_group: finalGroup, ...(making ? { new_group_parent: parent } : {}) } : {}),
+      };
+      const r = bulk
+        ? await api.post<Review & { bulk?: BulkResult }>(`/banking/reconciliations/${review.id}/post-bulk`, { line_ids: lines.map((l) => l.id), ...targetPayload })
+        : kind === 'customer'
+          ? await api.post<Review>(`/banking/reconciliations/${review.id}/lines/${line.id}/receive`, { customer: pick!.customer, invoice_ref: pick!.ref, date, writeoff: small && writeOff ? left : 0, roundoff: extra && roundOff ? Math.round(-left * 100) / 100 : 0 })
+          : await api.post<Review & { posted?: { new_ledger?: boolean } }>(`/banking/reconciliations/${review.id}/lines/${line.id}/post`, { ...targetPayload, date, narration });
       if (kind === 'customer') qc.invalidateQueries({ queryKey: ['unpaid-invoices'] });
       else {
         qc.invalidateQueries({ queryKey: ['bank-ledgers', company] });
         qc.invalidateQueries({ queryKey: ['masters', company] });
       }
-      onPosted(r.data);
+      onPosted(r.data, bulk ? (r.data as Review & { bulk?: BulkResult }).bulk : undefined);
     } catch (e) { setProblem(apiError(e, 'Tally did not accept the entry.')); } finally { setBusy(false); }
   };
+  const submitWord = kind === 'contra' ? (bulk ? 'contras' : 'contra') : out ? (bulk ? 'payments' : 'payment') : (bulk ? 'receipts' : 'receipt');
   return (
-    <Modal label="Post in Tally" title={`Post in Tally · ${dmy(line.date)} · ${out ? 'Out' : 'In'} ${formatINR(amt)}`} onClose={onClose}
+    <Modal label="Post in Tally" title={bulk ? `Post ${lines.length} lines in Tally · ${out ? 'Out' : 'In'} ${formatINR(amt)}` : `Post in Tally · ${dmy(line.date)} · ${out ? 'Out' : 'In'} ${formatINR(amt)}`} onClose={onClose}
       footer={<><button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold border border-border rounded-lg">Cancel</button>
-        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !typedName) || (kind === 'customer' && (!pick || left < -5 || (extra && !roundOff)))} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${kind === 'contra' ? 'contra' : out ? 'payment' : 'receipt'}`}</button></>}>
-      <div className="text-xs text-text-muted">{line.narration}{line.ref ? ` · ${line.ref}` : ''}</div>
-      {line.reverses && <div className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">The bank took back {line.reverses.type} {line.reverses.number}{line.reverses.party ? ` of ${line.reverses.party}` : ''}. Posting it to {line.reverses.party || 'the party'} puts the amount back on their account.</div>}
+        <button type="button" onClick={post} disabled={busy || ((kind === 'contra' || kind === 'other') && !typedName) || (!bulk && kind === 'customer' && (!pick || left < -5 || (extra && !roundOff)))} className="px-4 py-2 text-sm font-bold rounded-lg bg-primary text-white disabled:opacity-50">{busy ? 'Posting...' : `Post ${bulk ? `${lines.length} ` : ''}${submitWord}`}</button></>}>
+      {bulk
+        ? <div className="text-xs text-text-muted space-y-0.5">
+            <div>{lines.slice(0, 3).map((l) => `${dmy(l.date)} ${l.narration}`).join(' · ')}{lines.length > 3 ? ` (+${lines.length - 3} more)` : ''}</div>
+            <div>Each voucher keeps its own bank date, UTR reference and narration.</div>
+          </div>
+        : <div className="text-xs text-text-muted">{line.narration}{line.ref ? ` · ${line.ref}` : ''}</div>}
+      {!bulk && line.reverses && <div className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">The bank took back {line.reverses.type} {line.reverses.number}{line.reverses.party ? ` of ${line.reverses.party}` : ''}. Posting it to {line.reverses.party || 'the party'} puts the amount back on their account.</div>}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="What is it">
         {kinds.filter(([, , ok]) => ok).map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => pickKind(k)}
           className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${kind === k ? 'bg-primary text-white border-primary' : 'border-border text-text-muted'}`}>{t}</button>)}
@@ -964,12 +1077,14 @@ const PostModal: React.FC<{ review: Review; line: Line; company: string; onClose
           </div>
           {rate > 0 && <div className="text-xs text-text-muted" data-testid="gst-split">Charges {formatINR(Math.round((amt - gst) * 100) / 100)} + GST {formatINR(gst)} (input credit) = {formatINR(amt)}</div>}
         </div>)}
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Date<input aria-label="Date" type="date" value={date} min={review.period_from} max={review.period_to} onChange={(e) => setDate(e.target.value)} className={input} /></label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Narration<input aria-label="Narration" value={narration} maxLength={200} onChange={(e) => setNarration(e.target.value)} className={input} /></label>
-      </div>
+      {!bulk && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Date<input aria-label="Date" type="date" value={date} min={review.period_from} max={review.period_to} onChange={(e) => setDate(e.target.value)} className={input} /></label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">Narration<input aria-label="Narration" value={narration} maxLength={200} onChange={(e) => setNarration(e.target.value)} className={input} /></label>
+        </div>
+      )}
       {kind === 'customer' ? <div className="text-xs text-text-muted">Tally gets a Receipt: Dr {review.bank_ledger}, Cr {pick ? `${pick.customer} against ${pick.ref}` : 'the customer'}, dated {dmy(date)}, with the bank reference {line.pay_ref || line.ref || '(none)'} as {line.pay_mode === 'UPI' ? 'UPI' : line.pay_mode === 'Bank Cheque' ? 'cheque' : 'NEFT / RTGS'}.</div>
-      : <div className="text-xs text-text-muted">Tally gets a {kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}: {out ? `Dr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}`}{line.ref ? `, with the bank reference ${line.ref}` : ''}.</div>}
+      : <div className="text-xs text-text-muted">Tally gets {bulk ? `${lines.length} ${submitWord}` : `a ${kind === 'contra' ? 'Contra' : out ? 'Payment' : 'Receipt'}`}: {out ? `Dr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}${gst ? ' + Input GST' : ''}, Cr ${review.bank_ledger}` : `Dr ${review.bank_ledger}, Cr ${effectiveLedger || '...'}${effectiveGroup ? ` (${effectiveGroup})` : ''}`}{!bulk && line.ref ? `, with the bank reference ${line.ref}` : ''}{bulk ? ` (total ${formatINR(amt)}, each dated its bank date)` : ''}.</div>}
       {problem && <div className="rounded-lg border border-error/40 bg-error/5 p-2 text-error text-xs" role="alert">{problem}</div>}
     </Modal>
   );

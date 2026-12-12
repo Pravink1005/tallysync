@@ -524,4 +524,62 @@ describe('Bank reconciliation', () => {
       kind: 'other', ledger: 'Site Tea', new_group: 'Site Expenses', new_group_parent: 'Indirect Expenses',
     })));
   });
+
+  it('filtered row checkboxes and Select all let you bulk post Bank only lines and undo the batch', async () => {
+    const jebaReview = {
+      ...REVIEW,
+      counts: { ...REVIEW.counts, bank_only: 4 },
+      lines: [
+        ...REVIEW.lines,
+        { id: 5, date: '2026-04-06', narration: 'NEFT/WILSON JEBA/TMBLH2609', ref: '2394459', out: 5000, in: 0, balance: null, status: 'bank_only', explained: null, kind: 'payment', match: null },
+        { id: 6, date: '2026-09-01', narration: 'NEFT/WILLSON JEBA/TMBLH2624', ref: '2394485', out: 5000, in: 0, balance: null, status: 'bank_only', explained: null, kind: 'payment', match: null },
+        { id: 7, date: '2026-09-05', narration: 'NEFT CR DEPOSIT', ref: 'UTR123', out: 0, in: 2000, balance: null, status: 'bank_only', explained: null, kind: 'receipt', match: null },
+      ],
+    };
+    const box = await toReview(jebaReview);
+    fireEvent.click(within(box).getByRole('button', { name: 'Match with Tally' }));
+    await screen.findByTestId('bridge');
+
+    // Suggested row must not have a selection checkbox
+    const sugRow = screen.getAllByTestId('bank-row').find((r) => r.textContent?.includes('SANDHYA'))!;
+    expect(within(sugRow).queryByRole('checkbox')).toBeNull();
+
+    // Mixed Out + In selection shows direction warning instead of Post button
+    fireEvent.click(screen.getByLabelText(/Select NEFT\/WILSON JEBA/));
+    fireEvent.click(screen.getByLabelText(/Select NEFT CR DEPOSIT/));
+    expect(screen.getByTestId('bulk-bar').textContent).toContain('Mixed Out (1) and In (1)');
+    expect(screen.queryByTestId('bulk-post-open')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+
+    // Filtering by 'jeba' then clicking Select all picks both WILSON & WILLSON lines
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'jeba' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(screen.getByTestId('bulk-bar').textContent).toContain('2 selected');
+    expect(screen.getByTestId('bulk-bar').textContent).toContain('10,000');
+
+    fireEvent.click(screen.getByTestId('bulk-post-open'));
+    const modal = await screen.findByRole('dialog', { name: 'Post in Tally' });
+    expect(modal.textContent).toContain('Post 2 lines in Tally');
+    fireEvent.change(within(modal).getByLabelText(/^Tally Group/), { target: { value: 'Indirect Expenses' } });
+    fireEvent.change(within(modal).getByLabelText(/^Ledger/), { target: { value: 'Site Allowance' } });
+    vi.mocked(api.post).mockResolvedValueOnce({
+      data: {
+        ...jebaReview,
+        lines: jebaReview.lines.map((l) => (l.id === 5 || l.id === 6 ? { ...l, status: 'matched' } : l)),
+        bulk: { done: [{ line_id: 5 }, { line_id: 6 }], failed: [], batch: 'b77', ledger: 'Site Allowance' },
+      },
+    });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Post 2 payments' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/post-bulk', {
+      line_ids: [5, 6], kind: 'other', ledger: 'Site Allowance', gst_rate: 0, gst_kind: 'intra', new_group: 'Indirect Expenses',
+    }));
+
+    // Result banner offers 1-click Undo this batch
+    const banner = await screen.findByTestId('bulk-result');
+    expect(banner.textContent).toContain('2 entry(ies) posted in Tally (Site Allowance)');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...jebaReview, undone: { done: [{}, {}], failed: [] } } });
+    fireEvent.click(screen.getByTestId('undo-bulk-batch'));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/banking/reconciliations/r1/batches/b77/undo'));
+  });
 });

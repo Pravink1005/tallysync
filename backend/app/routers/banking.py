@@ -211,6 +211,26 @@ class Finish(BaseModel):
     bank_closing: Optional[float] = None
 
 
+class PostBulk(BaseModel):
+    line_ids: List[int] = Field(..., min_length=1)
+    kind: str = Field(..., pattern="^(charges|interest|contra|other)$")
+    ledger: str = Field("", max_length=200)
+    gst_rate: float = Field(0, ge=0, le=28)
+    gst_kind: str = Field("intra", pattern="^(intra|inter)$")
+    new_group: str = Field("", max_length=120)
+    new_group_parent: str = Field("", max_length=120)
+
+
+@router.post("/reconciliations/{recon_id}/post-bulk")
+def post_bulk(recon_id: str, body: PostBulk, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Post several bank-only lines together to one ledger / charges / interest / contra (undoable as one batch)."""
+    recon = rc.get(db, current_user, recon_id)
+    verify_company_scope(recon.company, current_user)
+    out = rc.post_bulk(db, current_user, recon, body.line_ids, body.kind, body.ledger, body.gst_rate,
+                       body.gst_kind, body.new_group, body.new_group_parent)
+    return {**rc.review(db, recon), "bulk": out}
+
+
 @router.post("/reconciliations/{recon_id}/lines/{line_id}/post")
 def post_line(recon_id: str, line_id: int, body: PostLine, current_user: User = Depends(PERM), db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Post a bank-only line into Tally (charges, interest, a transfer, another ledger) and match it with the new entry."""
@@ -347,7 +367,7 @@ def undo_batch(recon_id: str, batch_id: str, current_user: User = Depends(PERM),
     recon = rc.get(db, current_user, recon_id)
     verify_company_scope(recon.company, current_user)
     b = next((x for x in rc.batches(db, recon) if x["id"] == batch_id), None)
-    if b is not None:
+    if b is not None and b.get("kind") in ("deposits", "payments"):
         _money_perm(current_user, b.get("direction") or "in")
     out = rc.undo_batch(db, current_user, recon, batch_id)
     return {**rc.review(db, recon), "undone": out}
