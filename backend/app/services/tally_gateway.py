@@ -756,6 +756,35 @@ def fetch_gst_vouchers(company: str, date_from: str, date_to: str) -> List[Dict[
                                date_from=date_from, date_to=date_to, host=_tally_host(), port=_tally_port())
 
 
+_pl_locks: Dict[str, threading.Lock] = {}
+
+
+def fetch_profit_loss_data(company: str, date_from: str, date_to: str) -> Dict[str, Any]:
+    """Tally's Profit & Loss + Balance Sheet reports for the period. One report at a time per company (a big report
+    keeps Tally busy, and posting waits behind it), cached for 15 seconds."""
+    from src.tally_service import get_profit_loss_data
+    lock = _pl_locks.setdefault(company, threading.Lock())
+    with lock:
+        try:
+            return execute_cached_read(f"pl_{company}_{date_from}_{date_to}", get_profit_loss_data, ttl=15.0, company=company,
+                                       date_from=date_from, date_to=date_to, host=_tally_host(), port=_tally_port())
+        except LookupError:
+            raise _not_open(company)
+        except ConnectionError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+
+def fetch_ledger_parents(company: str) -> Dict[str, str]:
+    from src.tally_service import get_ledger_parents
+    return execute_cached_read(f"ledger_parents_{company}", get_ledger_parents, ttl=60.0, company=company,
+                               host=_tally_host(), port=_tally_port())
+
+
+def fetch_group_list(company: str) -> List[Tuple[str, str]]:
+    from src.tally_service import _group_list
+    return execute_cached_read(f"groups_{company}", _group_list, ttl=60.0, company=company, host=_tally_host(), port=_tally_port())
+
+
 def pay_tds_challan_transaction(company: str, date: str, bank: str, lines: list, challan_no: str, month_label: str,
                                 username: str, role: str) -> Tuple[bool, str, Dict[str, Any]]:
     """Post the TDS challan payment to Tally (Dr TDS Payable ledgers, Cr bank) and write it to the audit log."""

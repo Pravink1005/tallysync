@@ -1,0 +1,132 @@
+{
+ "pl_xml": "<ENVELOPE>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Sales Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>20000.00</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sales</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>20000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Cost of Sales :</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>-15000.00</BSMAINAMT>\r\n</PLAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Purchase Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT>-9000.00</PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Direct Expenses</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT>-6000.00</PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Office Supplies (Direct Expenses)</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-6000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Office Stationery 45E2F4</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Office Stationery 545DC9</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Office Stationery B4CF6F</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Indirect Expenses</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>-65734.56</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Field Staff North</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-1234.56</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Hardware QAPW24806</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Hardware QAPW24974</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Hardware QAPW25135</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Software Cloud Subscriptions</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-10500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Software Cloud SaaS 2689A4</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Software Cloud SaaS 6E0C99</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "bs_xml": "<ENVELOPE>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Capital Account</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Loans (Liability)</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Liabilities</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>279534.56</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Creditors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>279534.56</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Profit &amp; Loss A/c</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-60734.56</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Fixed Assets</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-516000.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Forbidden Edit</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-44000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Goods/Services</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-10000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Concur-Part-2262</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-30500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Concur-Part-2382</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-30500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Concur-Part-2414</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-30500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Concur-Part-2449</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-30500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Hardware-Updated-Alpha2375</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Hardware-Updated-Alpha2407</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Hardware-Updated-Alpha2442</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-18000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Parity-Item-2274</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-29000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Parity-Item-2394</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-29000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Parity-Item-2425</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-29000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA-Parity-Item-2461</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-29000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Split AC 2.0 Ton 3C1A28</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-42500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Split AC 2.0 Ton 76D244</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-42500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Split AC 2.0 Ton B9B36E</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-42500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Split AC 2.0 Ton DDB66E</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-42500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Cassette AC 2.0 Ton 19DF7F</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Cassette AC 2.0 Ton CB6BF9</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Electrical Substation 536A3C</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Test Electrical Substation 839EE9</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Assets</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>297200.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Closing Stock</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Debtors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-10000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Bank Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>307200.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "groups": [
+  [
+   "Bank Accounts",
+   "Current Assets"
+  ],
+  [
+   "Bank OD A/c",
+   "Loans (Liability)"
+  ],
+  [
+   "Branch / Divisions",
+   "Primary"
+  ],
+  [
+   "Capital Account",
+   "Primary"
+  ],
+  [
+   "Cash-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Current Assets",
+   "Primary"
+  ],
+  [
+   "Current Liabilities",
+   "Primary"
+  ],
+  [
+   "Deposits (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Direct Expenses",
+   "Primary"
+  ],
+  [
+   "Direct Incomes",
+   "Primary"
+  ],
+  [
+   "Duties & Taxes",
+   "Current Liabilities"
+  ],
+  [
+   "Fixed Assets",
+   "Primary"
+  ],
+  [
+   "Indirect Expenses",
+   "Primary"
+  ],
+  [
+   "Indirect Incomes",
+   "Primary"
+  ],
+  [
+   "Investments",
+   "Primary"
+  ],
+  [
+   "Loans & Advances (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Loans (Liability)",
+   "Primary"
+  ],
+  [
+   "Misc. Expenses (ASSET)",
+   "Primary"
+  ],
+  [
+   "Provisions",
+   "Current Liabilities"
+  ],
+  [
+   "Purchase Accounts",
+   "Primary"
+  ],
+  [
+   "QA Field Staff",
+   "Indirect Expenses"
+  ],
+  [
+   "QA Field Staff North",
+   "Indirect Expenses"
+  ],
+  [
+   "Reserves & Surplus",
+   "Capital Account"
+  ],
+  [
+   "Sales Accounts",
+   "Primary"
+  ],
+  [
+   "Secured Loans",
+   "Loans (Liability)"
+  ],
+  [
+   "Stock-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Sundry Creditors",
+   "Current Liabilities"
+  ],
+  [
+   "Sundry Debtors",
+   "Current Assets"
+  ],
+  [
+   "Suspense A/c",
+   "Primary"
+  ],
+  [
+   "Unsecured Loans",
+   "Loans (Liability)"
+  ]
+ ],
+ "books_from": "2026-04-01",
+ "company": "Demo",
+ "period": [
+  "2026-04-01",
+  "2026-12-31"
+ ]
+}

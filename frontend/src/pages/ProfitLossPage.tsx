@@ -1,0 +1,197 @@
+import React, { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, ChevronRight, TrendingUp, X } from 'lucide-react';
+import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useCompanies } from '../components/Common/useCompanies';
+import { CompanyOptions } from '../components/Common/CompanyOptions';
+import { PageHeader } from '../components/Common/PageHeader';
+import { StatCard } from '../components/Common/StatCard';
+import { formatINR } from '../utils/formatters';
+
+interface Line { name: string; amount: number; is_group: boolean }
+type Kind = 'sales' | 'direct_income' | 'purchase' | 'direct_expense' | 'indirect_income' | 'indirect_expense' | 'opening_stock' | 'closing_stock';
+interface Section { kind: Kind; name: string; amount: number; lines: Line[] }
+export interface ProfitLossReport {
+  company: string; date_from: string; date_to: string;
+  sections: Record<Kind, Section>;
+  trading: { debit_total: number; credit_total: number; gross: number; gross_label: string };
+  profit_loss: { debit_total: number; credit_total: number; net: number; net_label: string };
+  cards: { revenue: number; gross: number; gross_pct: number | null; expenses: number; net: number };
+  check: { checked: boolean; tally_net_profit: number | null; match: boolean | null };
+  warnings: string[]; pending_count: number;
+}
+interface Vch { date: string; type: string; number: string; party: string; ref: string; narration: string; amount: number }
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dmy = (s: string) => (s && s.length === 10 ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s);
+export type Preset = 'fy' | 'this' | 'last' | 'quarter';
+/** April to March, as Indian books run. */
+export function period(kind: Preset, today = new Date()): [string, string] {
+  const y = today.getFullYear(), m = today.getMonth();
+  if (kind === 'this') return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+  if (kind === 'last') return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+  if (kind === 'quarter') { const q = Math.floor(((m + 9) % 12) / 3); const start = (3 + q * 3) % 12; const sy = start > m ? y - 1 : y; return [iso(new Date(sy, start, 1)), iso(new Date(sy, start + 3, 0))]; }
+  const fy = m >= 3 ? y : y - 1;
+  return [iso(new Date(fy, 3, 1)), iso(new Date(fy + 1, 2, 31))];
+}
+
+type Row = { key: string; label: string; amount: number; level: 0 | 1 | 2; drill?: string; tone?: 'good' | 'bad' | 'total' };
+
+/** The rows of one section: its heading with Tally's total, then its lines. Lines of nil are left out unless asked for. */
+function sectionRows(s: Section, showZero: boolean): Row[] {
+  const lines = s.lines.filter((l) => showZero || Math.abs(l.amount) >= 0.005);
+  if (Math.abs(s.amount) < 0.005 && lines.length === 0 && !showZero) return [];
+  const heading: Row = { key: s.kind, label: s.name, amount: s.amount, level: 0, drill: s.kind === 'opening_stock' || s.kind === 'closing_stock' ? undefined : s.name };
+  return [heading, ...lines.map((l, i): Row => ({ key: `${s.kind}-${i}`, label: l.name, amount: l.amount, level: 1, drill: l.name }))];
+}
+
+/** Build the two columns (Dr | Cr) of the Trading account and of the Profit & Loss account. Pure, so it can be tested. */
+export function tFormat(d: ProfitLossReport, showZero = false) {
+  const S = d.sections, g = d.trading.gross, n = d.profit_loss.net;
+  const rows = (...k: Kind[]) => k.flatMap((x) => sectionRows(S[x], showZero));
+  const tradingDr: Row[] = [...rows('opening_stock', 'purchase', 'direct_expense')];
+  const tradingCr: Row[] = [...rows('sales', 'direct_income', 'closing_stock')];
+  if (g >= 0) tradingDr.push({ key: 'gp-co', label: 'Gross Profit c/o', amount: g, level: 0, tone: 'good' });
+  else tradingCr.push({ key: 'gl-co', label: 'Gross Loss c/o', amount: -g, level: 0, tone: 'bad' });
+  const plDr: Row[] = [...(g < 0 ? [{ key: 'gl-bf', label: 'Gross Loss b/f', amount: -g, level: 0, tone: 'bad' } as Row] : []), ...rows('indirect_expense')];
+  const plCr: Row[] = [...(g > 0 ? [{ key: 'gp-bf', label: 'Gross Profit b/f', amount: g, level: 0, tone: 'good' } as Row] : []), ...rows('indirect_income')];
+  if (n >= 0) plDr.push({ key: 'np', label: 'Nett Profit', amount: n, level: 0, tone: 'good' });
+  else plCr.push({ key: 'nl', label: 'Nett Loss', amount: -n, level: 0, tone: 'bad' });
+  return { tradingDr, tradingCr, plDr, plCr };
+}
+
+const Column: React.FC<{ title: string; rows: Row[]; total: number; onDrill: (name: string) => void }> = ({ title, rows, total, onDrill }) => (
+  <div className="min-w-0">
+    <div className="flex justify-between px-4 py-2 text-xs font-bold uppercase tracking-wide text-text-muted bg-surface-raised border-b border-border"><span>{title}</span><span>Amount (₹)</span></div>
+    <ul>
+      {rows.map((r) => (
+        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : ''}`}>
+          {r.drill ? (
+            <button type="button" onClick={() => onDrill(r.drill!)} aria-label={`Vouchers of ${r.drill}`} className="flex items-center gap-1 text-left hover:text-primary hover:underline min-w-0">
+              <span className="truncate">{r.label}</span><ChevronRight className="w-3 h-3 shrink-0 opacity-50" /></button>
+          ) : <span className="truncate">{r.label}</span>}
+          <span className="font-mono tabular-nums shrink-0">{formatINR(r.amount)}</span>
+        </li>
+      ))}
+      {rows.length === 0 && <li className="px-4 py-3 text-sm text-text-muted">Nothing in this period.</li>}
+    </ul>
+    <div className="flex justify-between px-4 py-2 text-sm font-bold border-t border-border bg-surface-raised"><span>Total</span><span className="font-mono tabular-nums" data-testid={`total-${title}`}>{formatINR(total)}</span></div>
+  </div>
+);
+
+const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name: string; onClose: () => void }> = ({ company, from, to, name, onClose }) => {
+  const q = useQuery<{ vouchers: Vch[]; total: number; ledgers: number }>({
+    queryKey: ['pl-vouchers', company, from, to, name],
+    queryFn: async () => (await api.get('/reports/profit-loss/vouchers', { params: { company, date_from: from, date_to: to, name } })).data,
+    retry: false,
+  });
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      <aside role="dialog" aria-label={`Vouchers of ${name}`} className="w-full max-w-2xl h-full bg-surface border-l border-border overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 p-4 border-b border-border">
+          <div><h2 className="font-bold text-text">{name}</h2><p className="text-xs text-text-muted">{dmy(from)} to {dmy(to)} · vouchers in Tally</p></div>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-text-muted hover:text-text"><X className="w-4 h-4" /></button>
+        </div>
+        {q.isFetching && <div className="p-6 text-sm text-text-muted">Reading the vouchers from Tally Prime...</div>}
+        {q.isError && <div className="m-4 text-sm text-error">{(q.error as any)?.response?.data?.detail || 'Could not read the vouchers.'}</div>}
+        {q.data && (
+          <div className="p-4">
+            {q.data.vouchers.length === 0 ? <p className="text-sm text-text-muted">No vouchers in this period.</p> : (
+              <table className="w-full text-sm"><thead><tr className="text-left text-xs text-text-muted"><th className="py-1.5">Date</th><th>Type</th><th>No.</th><th>Party / note</th><th className="text-right">Amount (₹)</th></tr></thead>
+                <tbody>{q.data.vouchers.map((v, i) => (
+                  <tr key={i} className="border-t border-border"><td className="py-1.5 whitespace-nowrap">{dmy(v.date)}</td><td>{v.type}</td><td>{v.number}</td>
+                    <td className="max-w-[14rem] truncate" title={v.narration}>{v.party || v.narration || v.ref}</td><td className="text-right font-mono tabular-nums">{formatINR(Math.abs(v.amount))} <span className="text-3xs text-text-muted">{v.amount < 0 ? 'Dr' : 'Cr'}</span></td></tr>))}</tbody>
+                <tfoot><tr className="border-t border-border font-bold"><td colSpan={4} className="py-2">Net of these vouchers ({q.data.vouchers.length})</td><td className="text-right font-mono">{formatINR(Math.abs(q.data.total))} <span className="text-3xs text-text-muted">{q.data.total < 0 ? 'Dr' : 'Cr'}</span></td></tr></tfoot></table>
+            )}
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+};
+
+/** Trading and Profit & Loss A/c as Tally prints it, read from Tally's own report. */
+export const ProfitLossPage: React.FC = () => {
+  const { hasPermission } = useAuth();
+  const { companies, company, setCompany } = useCompanies();
+  const [preset, setPreset] = useState<Preset | 'custom'>('fy');
+  const [[from, to], setRange] = useState<[string, string]>(() => period('fy'));
+  const [showZero, setShowZero] = useState(false);
+  const [drill, setDrill] = useState<string | null>(null);
+  const allowed = hasPermission('reports');
+
+  const q = useQuery<ProfitLossReport>({
+    queryKey: ['profit-loss', company, from, to],
+    queryFn: async () => (await api.get('/reports/profit-loss', { params: { company, date_from: from, date_to: to } })).data,
+    enabled: allowed && !!company && !!from && !!to && from <= to, retry: false,
+  });
+  const d = q.data;
+  const t = useMemo(() => (d ? tFormat(d, showZero) : null), [d, showZero]);
+  const choose = (k: Preset) => { setPreset(k); setRange(period(k)); };
+  if (!allowed) return <div className="p-8 text-center text-text-muted">The Profit & Loss account needs the Reports permission.</div>;
+  const net = d?.cards.net ?? 0;
+  return (
+    <div className="space-y-5">
+      <PageHeader icon={TrendingUp} tone="info" title="Profit & Loss A/c"
+        subtitle={`Trading and Profit & Loss account as in Tally Prime${d ? ` (${dmy(d.date_from)} to ${dmy(d.date_to)})` : ''}. Read from Tally, never worked out again here.`}
+        actions={
+          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
+            className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
+            {companies.length === 0 && <option value="">No company open in Tally</option>}
+            <CompanyOptions companies={companies} />
+          </select>} />
+
+      <div className="flex flex-wrap items-end gap-3 text-sm">
+        <div className="grid grid-cols-2 sm:flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Period">
+          {([['fy', 'This FY'], ['this', 'This month'], ['last', 'Last month'], ['quarter', 'This quarter']] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={preset === k} onClick={() => choose(k)}
+              className={`px-4 py-2.5 font-semibold ${preset === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
+        </div>
+        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">From
+          <input type="date" aria-label="From" value={from} onChange={(e) => { setPreset('custom'); setRange([e.target.value, to]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
+        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">To
+          <input type="date" aria-label="To" value={to} onChange={(e) => { setPreset('custom'); setRange([from, e.target.value]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
+        <label className="flex items-center gap-2 pb-2.5 text-text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} /> Show ₹0 ledgers</label>
+      </div>
+      {from > to && <div className="text-sm text-error">The From date must be on or before the To date.</div>}
+
+      {q.isFetching && !d && <div className="text-sm text-text-muted p-8 text-center">Reading the Profit & Loss from Tally Prime...</div>}
+      {q.isError && <div role="alert" className="text-sm text-error p-4 border border-error/30 rounded-xl bg-error/5">{(q.error as any)?.response?.data?.detail || 'Could not read the Profit & Loss from Tally Prime.'}</div>}
+
+      {d && t && (
+        <>
+          {d.pending_count > 0 && (
+            <div role="status" data-testid="pl-pending" className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-text">
+              <AlertTriangle className="w-4 h-4 text-warn shrink-0" /> {d.pending_count} {d.pending_count === 1 ? 'entry is' : 'entries are'} in Pending and not in Tally yet, so {d.pending_count === 1 ? 'it is' : 'they are'} left out of this account.</div>)}
+          {d.warnings.map((w, i) => (
+            <div key={i} role="status" className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-text"><AlertTriangle className="w-4 h-4 text-warn shrink-0" /> {w}</div>))}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <StatCard label="Total revenue" value={formatINR(d.cards.revenue)} sub="Sales and other income" />
+            <StatCard label="Gross profit" value={formatINR(d.cards.gross)} tone={d.cards.gross < 0 ? 'error' : 'default'} sub={d.cards.gross_pct == null ? 'No sales in this period' : `${d.cards.gross_pct}% of sales`} />
+            <StatCard label="Total expenses" value={formatINR(d.cards.expenses)} sub="Purchases and expenses" />
+            <StatCard label={net >= 0 ? 'Nett profit' : 'Nett loss'} value={formatINR(Math.abs(net))} tone={net >= 0 ? 'success' : 'error'}
+              sub={d.check.checked ? (d.check.match ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" /> Matches Tally's Balance Sheet</span> : <span className="text-error">Does not match Tally's Balance Sheet</span>) : 'For this period'} />
+          </div>
+
+          <section aria-label="Trading account" className="bg-surface border border-border rounded-xl overflow-hidden">
+            <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trading Account</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
+              <Column title="Particulars (Dr)" rows={t.tradingDr} total={d.trading.debit_total} onDrill={setDrill} />
+              <Column title="Particulars (Cr)" rows={t.tradingCr} total={d.trading.credit_total} onDrill={setDrill} />
+            </div>
+          </section>
+          <section aria-label="Profit and Loss account" className="bg-surface border border-border rounded-xl overflow-hidden">
+            <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Profit &amp; Loss Account</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
+              <Column title="Particulars (Dr) " rows={t.plDr} total={d.profit_loss.debit_total} onDrill={setDrill} />
+              <Column title="Particulars (Cr) " rows={t.plCr} total={d.profit_loss.credit_total} onDrill={setDrill} />
+            </div>
+          </section>
+        </>
+      )}
+      {drill && <VouchersDrawer company={company} from={d?.date_from || from} to={d?.date_to || to} name={drill} onClose={() => setDrill(null)} />}
+    </div>
+  );
+};

@@ -1,0 +1,132 @@
+{
+ "pl_xml": "<ENVELOPE>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Sales Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>394050.00</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Course Fees</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>15000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Sales</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>380050.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Sales Returns</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-1000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Cost of Sales :</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Purchase Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Direct Expenses</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Freight</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Indirect Incomes</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</PLAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Indirect Expenses</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>-30.00</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Discount Allowed</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-30.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "bs_xml": "<ENVELOPE>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Capital Account</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Loans (Liability)</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Liabilities</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>6560.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Duties &amp; Taxes</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>1800.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Creditors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>4760.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Profit &amp; Loss A/c</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>394020.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Fixed Assets</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-22560.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA Course</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-22560.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Assets</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-387020.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Closing Stock</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Debtors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-171250.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Cash-in-Hand</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-146000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Bank Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-65600.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>QA TDS Receivable</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-4170.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "groups": [
+  [
+   "Bank Accounts",
+   "Current Assets"
+  ],
+  [
+   "Bank OD A/c",
+   "Loans (Liability)"
+  ],
+  [
+   "Branch / Divisions",
+   "Primary"
+  ],
+  [
+   "Capital Account",
+   "Primary"
+  ],
+  [
+   "Cash-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Current Assets",
+   "Primary"
+  ],
+  [
+   "Current Liabilities",
+   "Primary"
+  ],
+  [
+   "Deposits (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Direct Expenses",
+   "Primary"
+  ],
+  [
+   "Direct Incomes",
+   "Primary"
+  ],
+  [
+   "Duties & Taxes",
+   "Current Liabilities"
+  ],
+  [
+   "Fixed Assets",
+   "Primary"
+  ],
+  [
+   "Indirect Expenses",
+   "Primary"
+  ],
+  [
+   "Indirect Incomes",
+   "Primary"
+  ],
+  [
+   "Investments",
+   "Primary"
+  ],
+  [
+   "Loans & Advances (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Loans (Liability)",
+   "Primary"
+  ],
+  [
+   "Misc. Expenses (ASSET)",
+   "Primary"
+  ],
+  [
+   "Provisions",
+   "Current Liabilities"
+  ],
+  [
+   "Purchase Accounts",
+   "Primary"
+  ],
+  [
+   "QA Batch 16921",
+   "Sundry Debtors"
+  ],
+  [
+   "QA Students",
+   "Sundry Debtors"
+  ],
+  [
+   "Reserves & Surplus",
+   "Capital Account"
+  ],
+  [
+   "Sales Accounts",
+   "Primary"
+  ],
+  [
+   "Secured Loans",
+   "Loans (Liability)"
+  ],
+  [
+   "Stock-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Sundry Creditors",
+   "Current Liabilities"
+  ],
+  [
+   "Sundry Debtors",
+   "Current Assets"
+  ],
+  [
+   "Suspense A/c",
+   "Primary"
+  ],
+  [
+   "Unsecured Loans",
+   "Loans (Liability)"
+  ]
+ ],
+ "books_from": "2026-04-01",
+ "company": "TF QA Co",
+ "period": [
+  "2026-04-01",
+  "2026-12-31"
+ ]
+}

@@ -1,0 +1,124 @@
+{
+ "pl_xml": "<ENVELOPE>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Sales Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>340447.56</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Course Fees</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>302317.02</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Internship Fees</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>38130.54</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Indirect Incomes</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>0.86</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Round Off</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>0.86</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <DSPACCNAME>\r\n  <DSPDISPNAME>Indirect Expenses</DSPDISPNAME>\r\n</DSPACCNAME>\r\n <PLAMT>\r\n  <PLSUBAMT></PLSUBAMT>\r\n  <BSMAINAMT>-733238.43</BSMAINAMT>\r\n</PLAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Bank Charges</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-832.50</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Discount Allowed</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-5.93</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Office rent</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-203900.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Rent</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-24000.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Salaries and Fees Paid</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-504500.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "bs_xml": "<ENVELOPE>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Capital Account</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>457700.00</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Capital Account Funds</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>457700.00</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Loans (Liability)</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Liabilities</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>61130.73</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Duties &amp; Taxes</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>61130.73</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Creditors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Profit &amp; Loss A/c</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-392790.01</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Current Assets</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT>-175923.13</BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Closing Stock</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Sundry Debtors</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>-183698.07</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Cash-in-Hand</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT></BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n <BSNAME>\r\n  <DSPACCNAME>\r\n   <DSPDISPNAME>Bank Accounts</DSPDISPNAME>\r\n</DSPACCNAME>\r\n</BSNAME>\r\n <BSAMT>\r\n  <BSSUBAMT>7774.94</BSSUBAMT>\r\n  <BSMAINAMT></BSMAINAMT>\r\n</BSAMT>\r\n</ENVELOPE>\r\n",
+ "groups": [
+  [
+   "Bank Accounts",
+   "Current Assets"
+  ],
+  [
+   "Bank OD A/c",
+   "Loans (Liability)"
+  ],
+  [
+   "Branch / Divisions",
+   "Primary"
+  ],
+  [
+   "Capital Account",
+   "Primary"
+  ],
+  [
+   "Cash-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Current Assets",
+   "Primary"
+  ],
+  [
+   "Current Liabilities",
+   "Primary"
+  ],
+  [
+   "Deposits (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Direct Expenses",
+   "Primary"
+  ],
+  [
+   "Direct Incomes",
+   "Primary"
+  ],
+  [
+   "Duties & Taxes",
+   "Current Liabilities"
+  ],
+  [
+   "Fixed Assets",
+   "Primary"
+  ],
+  [
+   "Indirect Expenses",
+   "Primary"
+  ],
+  [
+   "Indirect Incomes",
+   "Primary"
+  ],
+  [
+   "Investments",
+   "Primary"
+  ],
+  [
+   "Loans & Advances (Asset)",
+   "Current Assets"
+  ],
+  [
+   "Loans (Liability)",
+   "Primary"
+  ],
+  [
+   "Misc. Expenses (ASSET)",
+   "Primary"
+  ],
+  [
+   "Provisions",
+   "Current Liabilities"
+  ],
+  [
+   "Purchase Accounts",
+   "Primary"
+  ],
+  [
+   "Reserves & Surplus",
+   "Capital Account"
+  ],
+  [
+   "Sales Accounts",
+   "Primary"
+  ],
+  [
+   "Secured Loans",
+   "Loans (Liability)"
+  ],
+  [
+   "Stock-in-Hand",
+   "Current Assets"
+  ],
+  [
+   "Sundry Creditors",
+   "Current Liabilities"
+  ],
+  [
+   "Sundry Debtors",
+   "Current Assets"
+  ],
+  [
+   "Suspense A/c",
+   "Primary"
+  ],
+  [
+   "Unsecured Loans",
+   "Loans (Liability)"
+  ]
+ ],
+ "books_from": "2026-04-01",
+ "company": "Pratice",
+ "period": [
+  "2026-04-01",
+  "2026-12-31"
+ ]
+}

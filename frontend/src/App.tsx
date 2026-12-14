@@ -14,6 +14,7 @@ import { GstPage } from './pages/GstPage';
 // Each screen is its own chunk, loaded when first opened (smaller first load).
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const AddBillPage = lazy(() => import('./pages/AddBillPage').then((m) => ({ default: m.AddBillPage })));
+const ProfitLossPage = lazy(() => import('./pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
 const PayBillPage = lazy(() => import('./pages/PayBillPage').then((m) => ({ default: m.PayBillPage })));
 const SupplierStatementsPage = lazy(() =>
   import('./pages/SupplierStatementsPage').then((m) => ({ default: m.SupplierStatementsPage })),
@@ -109,6 +110,7 @@ export default function App() {
                     <Route path="audit-logs" element={<AuditLogsPage />} />
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />
+                    <Route path="profit-loss" element={<ProfitLossPage />} />
                     <Route path="to-pay" element={<ToPayPage />} />
                     <Route path="dashboard" element={<Navigate to="/reports" replace />} />
                     <Route path="add-invoice" element={<AddInvoicePage />} />

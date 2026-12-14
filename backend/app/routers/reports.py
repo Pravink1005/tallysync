@@ -13,7 +13,7 @@ from backend.app.deps import get_current_active_user, require_admin, require_per
 from backend.app.models import PendingEntry, User
 from pydantic import BaseModel, Field
 
-from backend.app.services import cash_limit, credit_terms, pending_queue, supplier_report, tally_gateway, to_pay
+from backend.app.services import cash_limit, credit_terms, pending_queue, profit_loss, supplier_report, tally_gateway, to_pay
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
@@ -85,6 +85,74 @@ def bills_payments_report(
     name = f"Bills_Payments_{company}_{vendor or 'All'}_{d_from}_{d_to}.{format}"
     name = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
     return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _pl_period(company: str, date_from: str, date_to: str):
+    d_from, d_to = supplier_report.iso(date_from), supplier_report.iso(date_to)
+    if not d_from or not d_to or d_from > d_to:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="Choose a valid period: the From date must be on or before the To date.")
+    return d_from, d_to
+
+
+@router.get("/profit-loss")
+def profit_loss_report(
+    company: str = Query(...),
+    date_from: str = Query(..., description="YYYY-MM-DD"),
+    date_to: str = Query(..., description="YYYY-MM-DD"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """Profit & Loss A/c (Trading + P&L) for the period, read from Tally's own report."""
+    verify_company_scope(company, current_user)
+    d_from, d_to = _pl_period(company, date_from, date_to)
+    tally_gateway.ensure_tally_online()
+    data = tally_gateway.fetch_profit_loss_data(company, d_from, d_to)
+    books = data.get("books_from") or ""
+    note = []
+    if books and d_from < books:
+        note.append(f"The books begin on {books}; the report starts from then.")
+        d_from = books
+        if d_from > d_to:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"The books of {company} begin on {books}. Choose a period from then.")
+        data = tally_gateway.fetch_profit_loss_data(company, d_from, d_to)
+    pending = db.query(PendingEntry).filter(
+        PendingEntry.company == company, PendingEntry.kind.in_(pending_queue.FIRST_KINDS),
+        PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).count()
+    try:
+        report = profit_loss.build(company, d_from, d_to, data["pl_xml"], data["groups"], data["bs_xml"], books, pending)
+    except Exception:  # noqa: BLE001 - a reply that cannot be read is Tally's, not ours to guess at
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Tally's Profit & Loss reply could not be read. Try again, or check the report in Tally.")
+    report["warnings"] = note + report["warnings"]
+    return profit_loss.to_json(report)
+
+
+@router.get("/profit-loss/vouchers")
+def profit_loss_vouchers(
+    company: str = Query(...),
+    date_from: str = Query(...),
+    date_to: str = Query(...),
+    name: str = Query(..., min_length=1, description="A ledger, or a group, from the statement"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """The vouchers behind one line of the statement. A group gives the vouchers of every ledger inside it."""
+    verify_company_scope(company, current_user)
+    d_from, d_to = _pl_period(company, date_from, date_to)
+    tally_gateway.ensure_tally_online()
+    if company not in tally_gateway.fetch_open_companies():
+        raise tally_gateway._not_open(company)
+    groups = tally_gateway.fetch_group_list(company)
+    names = [name]
+    if name.strip().lower() in {g.strip().lower() for g, _ in groups}:
+        names = profit_loss.group_ledgers(name, tally_gateway.fetch_ledger_parents(company), groups)
+    try:
+        vouchers = tally_gateway.fetch_gst_vouchers(company, d_from, d_to)
+    except ConnectionError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tally Prime is offline. Open Tally Prime and try again.")
+    rows = profit_loss.ledger_vouchers(vouchers, names)
+    return {"company": company, "name": name, "date_from": d_from, "date_to": d_to, "ledgers": len(names),
+            "vouchers": [{**r, "amount": float(r["amount"])} for r in rows], "total": float(sum((r["amount"] for r in rows), profit_loss.ZERO))}
 
 
 def _perms(user: User) -> set:

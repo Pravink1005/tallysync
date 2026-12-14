@@ -746,6 +746,23 @@ def _group_list(company: str, host: str | None = None, port: int | None = None) 
     return out
 
 
+def get_ledger_parents(company: str, host: str | None = None, port: int | None = None) -> dict[str, str]:
+    """{ledger name: its group} for the whole company (for drilling from a group line to its ledgers)."""
+    query = (
+        f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFLedgerParents</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="TFLedgerParents"><TYPE>Ledger</TYPE><FETCH>Name,Parent</FETCH></COLLECTION></TDLMESSAGE></TDL>'
+        f'</DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+    root = ET.fromstring(send_tally_xml(query, host, port, timeout=60))
+    out: dict[str, str] = {}
+    for l in root.findall(".//LEDGER"):
+        name = (l.get("NAME") or l.findtext("NAME") or "").strip()
+        if name:
+            out[name] = (l.findtext("PARENT") or "").strip()
+    return out
+
+
 def _is_under(group: str | None, target: str, parents: dict[str, str]) -> bool:
     """Is `group` the `target` group or a group inside it (any depth)?"""
     g = (group or "").strip().lower()
@@ -1478,6 +1495,35 @@ def get_books_from(company: str, host: str | None = None, port: int | None = Non
             d = (c.findtext("BOOKSFROM") or "").strip()
             return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else ""
     raise LookupError(f"{company} was not in Tally's answer.")        # not found: do not remember '' for five minutes
+
+
+def _report_xml(report: str, company: str, date_from: str, date_to: str, host: str | None, port: int | None, timeout: int = 60) -> str:
+    """Tally's own built-in report (e.g. 'Profit and Loss') for the period, fully exploded, as XML text.
+    Dates are YYYY-MM-DD. Raises ConnectionError when Tally cannot be reached or refuses the request."""
+    f, t = date_from.replace("-", ""), date_to.replace("-", "")
+    xml = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE><ID>{report}</ID></HEADER>'
+           f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY>'
+           f'<SVFROMDATE>{f}</SVFROMDATE><SVTODATE>{t}</SVTODATE><EXPLODEFLAG>Yes</EXPLODEFLAG>'
+           f'<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES></DESC></BODY></ENVELOPE>').encode("utf-8")
+    raw = send_tally_xml(xml, host, port, timeout=timeout)
+    if "<STATUS>Failed</STATUS>" in raw[:400] or not raw.strip():
+        raise ConnectionError("Tally Prime did not return the report. Check that Tally is open and responding.")
+    return raw
+
+
+def get_profit_loss_data(company: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None) -> dict:
+    """What the Profit & Loss screen needs, straight from Tally: the P&L report, the Balance Sheet report (used only to
+    cross-check the profit), the group tree and the date the books begin. Raises ConnectionError / LookupError."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    return {
+        "pl_xml": _report_xml("Profit and Loss", company, date_from, date_to, host, port),
+        "bs_xml": _report_xml("Balance Sheet", company, date_from, date_to, host, port),
+        "groups": _group_list(company, host, port),
+        "books_from": get_books_from(company, host, port),
+    }
 
 
 def create_bank_account(company: str, name: str, opening: float = 0.0, host: str | None = None, port: int | None = None) -> dict:

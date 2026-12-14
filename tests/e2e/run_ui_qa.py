@@ -245,6 +245,97 @@ def run(page):
         return "Supplier statement shows the QA bill and its payment"
     step("Reports", "Supplier statement shows QA bill", stmt, page)
 
+    # 8b PROFIT & LOSS
+    def pl_api(frm="2026-04-01", to="2026-12-31"):
+        r = api("GET", f"/reports/profit-loss?company={A.company}&date_from={frm}&date_to={to}"); assert r.status_code == 200, r.text
+        return r.json()
+    def money(t):
+        return round(float(t.replace("\u20b9", "").replace(",", "").strip().split()[0]), 2)
+    def pl_open():
+        goto(page, "/"); page.get_by_role("link", name="Profit & Loss").click(); page.wait_for_url("**/profit-loss", timeout=10000)
+        page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        assert "Gross profit" in page.inner_text("body") and "Total revenue" in page.inner_text("body")
+        return "Opened from the menu; cards, Trading Account and Profit & Loss Account shown"
+    step("Profit & Loss", "Opens from the Reports menu", pl_open, page)
+    def pl_matches_tally():
+        page.get_by_text("Matches Tally's Balance Sheet").wait_for(timeout=20000)
+        j = pl_api(); assert j["check"]["match"] is True, j["check"]
+        return f"{j['profit_loss']['net_label']} {abs(j['profit_loss']['net']):,.2f} equals the Profit & Loss A/c line of Tally's Balance Sheet"
+    step("Profit & Loss", "Nett profit matches Tally's own Balance Sheet", pl_matches_tally, page)
+    def pl_totals():
+        j = pl_api()
+        tot = {t.get_attribute("data-testid"): money(t.inner_text()) for t in page.locator('[data-testid^="total-"]').all()}
+        dr = [v for k, v in tot.items() if "(Dr)" in k]; cr = [v for k, v in tot.items() if "(Cr)" in k]
+        assert len(dr) == 2 and len(cr) == 2, tot
+        assert dr[0] == cr[0] == round(j["trading"]["debit_total"], 2), (dr, cr)
+        assert dr[1] == cr[1] == round(j["profit_loss"]["debit_total"], 2), (dr, cr)
+        return f"Debit and credit totals agree: Trading {dr[0]:,.2f}, Profit & Loss {dr[1]:,.2f}"
+    step("Profit & Loss", "Both sides of each account add to the same total", pl_totals, page)
+    PL_REF = f"PL-{UID}"
+    def pl_live_update():
+        before = pl_api()["sections"]["indirect_expense"]["amount"]
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": PL_REF, "date": "2026-12-11", "amount": 777.0, "item": f"QA PL Expense {UID}", "group": "Indirect Expenses"})
+        assert r.status_code == 201, r.text
+        page.reload(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        after = pl_api()["sections"]["indirect_expense"]["amount"]
+        assert round(after - before, 2) == 777.0, f"indirect expenses moved {after - before}"
+        assert f"QA PL Expense {UID}" in page.inner_text("body"), "new ledger line missing on screen"
+        return f"A Rs.777 bill posted to Tally raised Indirect Expenses by exactly 777.00 ({before:,.2f} -> {after:,.2f}) and shows on screen"
+    step("Profit & Loss", "New voucher in Tally shows up (exact paise)", pl_live_update, page)
+    def pl_drill():
+        page.get_by_role("button", name=f"Vouchers of QA PL Expense {UID}").click()
+        dlg = page.get_by_role("dialog"); dlg.wait_for(timeout=10000); dlg.get_by_text(VENDOR, exact=False).first.wait_for(timeout=30000)
+        txt = dlg.inner_text(); assert "777.00" in txt, txt[:300]
+        dlg.get_by_role("button", name="Close").click(); page.wait_for_timeout(500)
+        page.get_by_role("button", name="Vouchers of Indirect Expenses").click()
+        dlg = page.get_by_role("dialog"); dlg.get_by_text("Net of these vouchers").wait_for(timeout=40000)
+        n = dlg.locator("tbody tr").count(); assert n >= 1
+        dlg.get_by_role("button", name="Close").click()
+        return f"Ledger opens its voucher (Rs.777.00); the Indirect Expenses group opens {n} vouchers"
+    step("Profit & Loss", "Click a ledger / group to see its vouchers", pl_drill, page)
+    def pl_dates():
+        page.get_by_label("From", exact=True).fill("2030-01-01"); page.wait_for_timeout(800)
+        assert "From date must be on or before" in page.inner_text("body"); page.get_by_label("From", exact=True).fill("2026-04-01"); page.wait_for_timeout(800)
+        page.get_by_role("button", name="This month").click(); page.wait_for_timeout(500)
+        page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        page.get_by_role("button", name="This FY").click(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        return "Backwards dates refused; This month and This FY presets reload the account"
+    step("Profit & Loss", "Period: bad dates blocked, presets work", pl_dates, page)
+    def pl_mobile():
+        phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
+        try:
+            m.goto(A.base + "/login"); m.fill("input[type=text]", A.user); m.fill("input[type=password]", A.password); m.click("button[type=submit]")
+            m.wait_for_url(lambda u: "/login" not in u, timeout=15000)
+            m.goto(A.base + "/profit-loss"); m.get_by_text("Trading Account").first.wait_for(); m.wait_for_timeout(1500)
+            m.screenshot(path=str(SHOTS / "phone_pl.png"), full_page=False)
+            over = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            cols = m.locator('section[aria-label="Trading account"] > div > div')
+            left, right = cols.nth(0).bounding_box(), cols.nth(1).bounding_box()
+            assert over <= 2, f"page is {over}px too wide on a phone"
+            assert right["y"] > left["y"], "columns did not stack"
+            assert m.get_by_role("button", name="This FY").is_visible()
+        finally:
+            phone.close()
+        return "At 390px wide: no sideways scroll; the Dr and Cr columns stack; period buttons visible"
+    step("Profit & Loss", "Phone width (390px) is usable", pl_mobile, page)
+    try:
+        api("DELETE", f"/bills/{PL_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Profit and Loss test bill"})
+    except Exception: pass
+    def pl_other_companies():
+        out = []
+        for c in ("Pratice", "PK"):
+            r = api("GET", f"/reports/profit-loss?company={c}&date_from=2026-04-01&date_to=2026-12-31")
+            if r.status_code == 409: continue
+            assert r.status_code == 200, f"{c}: {r.status_code} {r.text[:200]}"
+            j = r.json(); assert j["check"]["match"] is True, (c, j["check"]); out.append(f"{c} {j['profit_loss']['net']:,.2f}")
+        assert out, "no other company open"
+        return "Other companies also match Tally: " + "; ".join(out)
+    step("Profit & Loss", "Other companies match Tally too", pl_other_companies, page)
+    def pl_denied():
+        r = requests.get(f"{A.base}/api/reports/profit-loss?company={A.company}&date_from=2026-04-01&date_to=2026-12-31", timeout=30)
+        assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
+    step("Profit & Loss", "API refuses a request without login", pl_denied, page)
+
     # 9 LOGOUT
     def logout():
         page.locator('button[title*="ign out" i], button[aria-label*="out" i]').last.click(); page.wait_for_timeout(2000)
