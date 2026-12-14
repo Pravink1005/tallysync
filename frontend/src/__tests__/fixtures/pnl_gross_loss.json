@@ -1,0 +1,562 @@
+{
+ "company": "PK",
+ "date_from": "2026-04-01",
+ "date_to": "2026-12-31",
+ "sections": {
+  "sales": {
+   "kind": "sales",
+   "name": "Sales Accounts",
+   "amount": 22000.0,
+   "lines": [
+    {
+     "name": "Consulting Income",
+     "amount": 0.0,
+     "is_group": false
+    },
+    {
+     "name": "Course Fees",
+     "amount": 0.0,
+     "is_group": false
+    },
+    {
+     "name": "Sales",
+     "amount": 22000.0,
+     "is_group": false
+    },
+    {
+     "name": "Service Charges",
+     "amount": 0.0,
+     "is_group": false
+    },
+    {
+     "name": "Software Sales",
+     "amount": 0.0,
+     "is_group": false
+    }
+   ]
+  },
+  "direct_income": {
+   "kind": "direct_income",
+   "name": "Direct Incomes",
+   "amount": 0.0,
+   "lines": []
+  },
+  "purchase": {
+   "kind": "purchase",
+   "name": "Purchase Accounts",
+   "amount": 100000.0,
+   "lines": []
+  },
+  "direct_expense": {
+   "kind": "direct_expense",
+   "name": "Direct Expenses",
+   "amount": 36000.0,
+   "lines": [
+    {
+     "name": "Course",
+     "amount": 15000.0,
+     "is_group": false
+    },
+    {
+     "name": "Local goods transport",
+     "amount": 18000.0,
+     "is_group": false
+    },
+    {
+     "name": "Packaging & freight",
+     "amount": 3000.0,
+     "is_group": false
+    }
+   ]
+  },
+  "indirect_income": {
+   "kind": "indirect_income",
+   "name": "Indirect Incomes",
+   "amount": 0.0,
+   "lines": []
+  },
+  "indirect_expense": {
+   "kind": "indirect_expense",
+   "name": "Indirect Expenses",
+   "amount": 198500.0,
+   "lines": [
+    {
+     "name": "Loan interest charges",
+     "amount": 12000.0,
+     "is_group": false
+    },
+    {
+     "name": "Office rewiring contract",
+     "amount": 42000.0,
+     "is_group": false
+    },
+    {
+     "name": "Printer cartridges & paper",
+     "amount": 4500.0,
+     "is_group": false
+    },
+    {
+     "name": "Statutory audit & tax advisory",
+     "amount": 75000.0,
+     "is_group": false
+    },
+    {
+     "name": "Warehouse monthly rent",
+     "amount": 65000.0,
+     "is_group": false
+    }
+   ]
+  },
+  "opening_stock": {
+   "kind": "opening_stock",
+   "name": "Opening Stock",
+   "amount": 0.0,
+   "lines": []
+  },
+  "closing_stock": {
+   "kind": "closing_stock",
+   "name": "Closing Stock",
+   "amount": 0.0,
+   "lines": []
+  }
+ },
+ "trading": {
+  "debit_total": 136000.0,
+  "credit_total": 136000.0,
+  "gross": -114000.0,
+  "gross_label": "Gross Loss"
+ },
+ "profit_loss": {
+  "debit_total": 312500.0,
+  "credit_total": 312500.0,
+  "net": -312500.0,
+  "net_label": "Nett Loss"
+ },
+ "cards": {
+  "revenue": 22000.0,
+  "gross": -114000.0,
+  "gross_pct": -518.18,
+  "expenses": 334500.0,
+  "net": -312500.0
+ },
+ "check": {
+  "checked": true,
+  "tally_net_profit": -312500.0,
+  "match": true
+ },
+ "warnings": [],
+ "pending_count": 0,
+ "layout": {
+  "t": {
+   "trading_dr": [
+    {
+     "key": "opening_stock",
+     "label": "Opening Stock",
+     "amount": 0.0,
+     "level": 0,
+     "drill": null,
+     "zero": true
+    },
+    {
+     "key": "purchase",
+     "label": "Purchase Accounts",
+     "amount": 100000.0,
+     "level": 0,
+     "drill": "Purchase Accounts",
+     "zero": false
+    },
+    {
+     "key": "direct_expense",
+     "label": "Direct Expenses",
+     "amount": 36000.0,
+     "level": 0,
+     "drill": "Direct Expenses",
+     "zero": false
+    },
+    {
+     "key": "direct_expense-0",
+     "label": "Course",
+     "amount": 15000.0,
+     "level": 1,
+     "drill": "Course",
+     "zero": false
+    },
+    {
+     "key": "direct_expense-1",
+     "label": "Local goods transport",
+     "amount": 18000.0,
+     "level": 1,
+     "drill": "Local goods transport",
+     "zero": false
+    },
+    {
+     "key": "direct_expense-2",
+     "label": "Packaging & freight",
+     "amount": 3000.0,
+     "level": 1,
+     "drill": "Packaging & freight",
+     "zero": false
+    }
+   ],
+   "trading_cr": [
+    {
+     "key": "sales",
+     "label": "Sales Accounts",
+     "amount": 22000.0,
+     "level": 0,
+     "drill": "Sales Accounts",
+     "zero": false
+    },
+    {
+     "key": "sales-0",
+     "label": "Consulting Income",
+     "amount": 0.0,
+     "level": 1,
+     "drill": "Consulting Income",
+     "zero": true
+    },
+    {
+     "key": "sales-1",
+     "label": "Course Fees",
+     "amount": 0.0,
+     "level": 1,
+     "drill": "Course Fees",
+     "zero": true
+    },
+    {
+     "key": "sales-2",
+     "label": "Sales",
+     "amount": 22000.0,
+     "level": 1,
+     "drill": "Sales",
+     "zero": false
+    },
+    {
+     "key": "sales-3",
+     "label": "Service Charges",
+     "amount": 0.0,
+     "level": 1,
+     "drill": "Service Charges",
+     "zero": true
+    },
+    {
+     "key": "sales-4",
+     "label": "Software Sales",
+     "amount": 0.0,
+     "level": 1,
+     "drill": "Software Sales",
+     "zero": true
+    },
+    {
+     "key": "direct_income",
+     "label": "Direct Incomes",
+     "amount": 0.0,
+     "level": 0,
+     "drill": "Direct Incomes",
+     "zero": true
+    },
+    {
+     "key": "closing_stock",
+     "label": "Closing Stock",
+     "amount": 0.0,
+     "level": 0,
+     "drill": null,
+     "zero": true
+    },
+    {
+     "key": "gl-co",
+     "label": "Gross Loss c/o",
+     "amount": 114000.0,
+     "level": 0,
+     "tone": "bad",
+     "drill": null,
+     "zero": false
+    }
+   ],
+   "pl_dr": [
+    {
+     "key": "gl-bf",
+     "label": "Gross Loss b/f",
+     "amount": 114000.0,
+     "level": 0,
+     "tone": "bad",
+     "drill": null,
+     "zero": false
+    },
+    {
+     "key": "indirect_expense",
+     "label": "Indirect Expenses",
+     "amount": 198500.0,
+     "level": 0,
+     "drill": "Indirect Expenses",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-0",
+     "label": "Loan interest charges",
+     "amount": 12000.0,
+     "level": 1,
+     "drill": "Loan interest charges",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-1",
+     "label": "Office rewiring contract",
+     "amount": 42000.0,
+     "level": 1,
+     "drill": "Office rewiring contract",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-2",
+     "label": "Printer cartridges & paper",
+     "amount": 4500.0,
+     "level": 1,
+     "drill": "Printer cartridges & paper",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-3",
+     "label": "Statutory audit & tax advisory",
+     "amount": 75000.0,
+     "level": 1,
+     "drill": "Statutory audit & tax advisory",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-4",
+     "label": "Warehouse monthly rent",
+     "amount": 65000.0,
+     "level": 1,
+     "drill": "Warehouse monthly rent",
+     "zero": false
+    }
+   ],
+   "pl_cr": [
+    {
+     "key": "indirect_income",
+     "label": "Indirect Incomes",
+     "amount": 0.0,
+     "level": 0,
+     "drill": "Indirect Incomes",
+     "zero": true
+    },
+    {
+     "key": "nl",
+     "label": "Nett Loss",
+     "amount": 312500.0,
+     "level": 0,
+     "tone": "bad",
+     "drill": null,
+     "zero": false
+    }
+   ]
+  },
+  "vertical": [
+   {
+    "key": "sales",
+    "label": "Sales Accounts",
+    "amount": 22000.0,
+    "level": 0,
+    "drill": "Sales Accounts",
+    "zero": false
+   },
+   {
+    "key": "sales-0",
+    "label": "Consulting Income",
+    "amount": 0.0,
+    "level": 1,
+    "drill": "Consulting Income",
+    "zero": true
+   },
+   {
+    "key": "sales-1",
+    "label": "Course Fees",
+    "amount": 0.0,
+    "level": 1,
+    "drill": "Course Fees",
+    "zero": true
+   },
+   {
+    "key": "sales-2",
+    "label": "Sales",
+    "amount": 22000.0,
+    "level": 1,
+    "drill": "Sales",
+    "zero": false
+   },
+   {
+    "key": "sales-3",
+    "label": "Service Charges",
+    "amount": 0.0,
+    "level": 1,
+    "drill": "Service Charges",
+    "zero": true
+   },
+   {
+    "key": "sales-4",
+    "label": "Software Sales",
+    "amount": 0.0,
+    "level": 1,
+    "drill": "Software Sales",
+    "zero": true
+   },
+   {
+    "key": "direct_income",
+    "label": "Direct Incomes",
+    "amount": 0.0,
+    "level": 0,
+    "drill": "Direct Incomes",
+    "zero": true
+   },
+   {
+    "key": "closing_stock",
+    "label": "Closing Stock",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "v-income",
+    "label": "Total income (trading)",
+    "amount": 22000.0,
+    "level": 0,
+    "tone": "total",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "opening_stock",
+    "label": "Opening Stock",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "purchase",
+    "label": "Purchase Accounts",
+    "amount": 100000.0,
+    "level": 0,
+    "drill": "Purchase Accounts",
+    "zero": false
+   },
+   {
+    "key": "direct_expense",
+    "label": "Direct Expenses",
+    "amount": 36000.0,
+    "level": 0,
+    "drill": "Direct Expenses",
+    "zero": false
+   },
+   {
+    "key": "direct_expense-0",
+    "label": "Course",
+    "amount": 15000.0,
+    "level": 1,
+    "drill": "Course",
+    "zero": false
+   },
+   {
+    "key": "direct_expense-1",
+    "label": "Local goods transport",
+    "amount": 18000.0,
+    "level": 1,
+    "drill": "Local goods transport",
+    "zero": false
+   },
+   {
+    "key": "direct_expense-2",
+    "label": "Packaging & freight",
+    "amount": 3000.0,
+    "level": 1,
+    "drill": "Packaging & freight",
+    "zero": false
+   },
+   {
+    "key": "v-cost",
+    "label": "Total cost (trading)",
+    "amount": 136000.0,
+    "level": 0,
+    "tone": "total",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "v-gross",
+    "label": "Gross Loss",
+    "amount": 114000.0,
+    "level": 0,
+    "tone": "bad",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "indirect_income",
+    "label": "Indirect Incomes",
+    "amount": 0.0,
+    "level": 0,
+    "drill": "Indirect Incomes",
+    "zero": true
+   },
+   {
+    "key": "indirect_expense",
+    "label": "Indirect Expenses",
+    "amount": 198500.0,
+    "level": 0,
+    "drill": "Indirect Expenses",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-0",
+    "label": "Loan interest charges",
+    "amount": 12000.0,
+    "level": 1,
+    "drill": "Loan interest charges",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-1",
+    "label": "Office rewiring contract",
+    "amount": 42000.0,
+    "level": 1,
+    "drill": "Office rewiring contract",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-2",
+    "label": "Printer cartridges & paper",
+    "amount": 4500.0,
+    "level": 1,
+    "drill": "Printer cartridges & paper",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-3",
+    "label": "Statutory audit & tax advisory",
+    "amount": 75000.0,
+    "level": 1,
+    "drill": "Statutory audit & tax advisory",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-4",
+    "label": "Warehouse monthly rent",
+    "amount": 65000.0,
+    "level": 1,
+    "drill": "Warehouse monthly rent",
+    "zero": false
+   },
+   {
+    "key": "v-net",
+    "label": "Nett Loss",
+    "amount": 312500.0,
+    "level": 0,
+    "tone": "bad",
+    "drill": null,
+    "zero": false
+   }
+  ]
+ }
+}

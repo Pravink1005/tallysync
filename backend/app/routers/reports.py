@@ -100,10 +100,14 @@ def profit_loss_report(
     company: str = Query(...),
     date_from: str = Query(..., description="YYYY-MM-DD"),
     date_to: str = Query(..., description="YYYY-MM-DD"),
+    format: str = Query("json", pattern="^(json|xlsx|pdf)$"),
+    view: str = Query("t", pattern="^(t|vertical)$", description="t = Dr | Cr as Tally prints it; vertical = one column"),
+    detail: str = Query("detailed", pattern="^(detailed|condensed)$", description="condensed = group totals only"),
+    show_zero: bool = Query(False, description="also list ledgers with nothing in the period"),
     current_user: User = Depends(require_permission("reports")),
     db: Session = Depends(get_db),
 ):
-    """Profit & Loss A/c (Trading + P&L) for the period, read from Tally's own report."""
+    """Profit & Loss A/c (Trading + P&L) for the period, read from Tally's own report. Also as an Excel file or a PDF."""
     verify_company_scope(company, current_user)
     d_from, d_to = _pl_period(company, date_from, date_to)
     tally_gateway.ensure_tally_online()
@@ -124,6 +128,12 @@ def profit_loss_report(
     except Exception:  # noqa: BLE001 - a reply that cannot be read is Tally's, not ours to guess at
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Tally's Profit & Loss reply could not be read. Try again, or check the report in Tally.")
     report["warnings"] = note + report["warnings"]
+    if format != "json":
+        detailed = detail == "detailed"
+        body = (profit_loss.to_xlsx if format == "xlsx" else profit_loss.to_pdf)(report, view, show_zero, detailed)
+        name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"Profit_Loss_{company}_{report['date_from']}_{report['date_to']}.{format}")
+        return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    report["layout"] = profit_loss.layout(report)
     return profit_loss.to_json(report)
 
 

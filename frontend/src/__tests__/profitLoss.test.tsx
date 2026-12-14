@@ -6,6 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const m = vi.hoisted(() => ({ get: vi.fn(), perms: true }));
 const get = m.get;
 vi.mock('../services/api', () => ({ api: { get: (...a: unknown[]) => m.get(...a) } }));
+const dl = vi.hoisted(() => ({ downloadFile: vi.fn((..._a: unknown[]) => Promise.resolve()), error: vi.fn() }));
+vi.mock('../utils/download', () => ({ downloadFile: dl.downloadFile, downloadError: async (_e: unknown, f: string) => f }));
+vi.mock('../context/ToastContext', () => ({ useToast: () => ({ error: dl.error, success: vi.fn() }) }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => m.perms }) }));
 vi.mock('../components/Common/useCompanies', () => ({
   useTallyOnline: () => true,
@@ -14,49 +17,52 @@ vi.mock('../components/Common/useCompanies', () => ({
 
 import { ProfitLossPage, period, tFormat, type ProfitLossReport } from '../pages/ProfitLossPage';
 
-const sec = (kind: string, name: string, amount: number, lines: [string, number, boolean?][] = []) =>
-  ({ kind, name, amount, lines: lines.map(([n, a, g]) => ({ name: n, amount: a, is_group: !!g })) });
-const base = (over: Partial<ProfitLossReport> = {}): ProfitLossReport => ({
-  company: 'Pratice', date_from: '2026-04-01', date_to: '2026-12-31',
-  sections: {
-    opening_stock: sec('opening_stock', 'Opening Stock', 0), purchase: sec('purchase', 'Purchase Accounts', 0), direct_expense: sec('direct_expense', 'Direct Expenses', 0),
-    sales: sec('sales', 'Sales Accounts', 340447.56, [['Course Fees', 302317.02], ['Internship Fees', 38130.54], ['Zero Fees', 0]]),
-    direct_income: sec('direct_income', 'Direct Incomes', 0), closing_stock: sec('closing_stock', 'Closing Stock', 0),
-    indirect_income: sec('indirect_income', 'Indirect Incomes', 0.86, [['Round Off', 0.86]]),
-    indirect_expense: sec('indirect_expense', 'Indirect Expenses', 733238.43, [['Salaries and Fees Paid', 504500], ['Rent', 24000]]),
-  } as ProfitLossReport['sections'],
-  trading: { debit_total: 340447.56, credit_total: 340447.56, gross: 340447.56, gross_label: 'Gross Profit' },
-  profit_loss: { debit_total: 733238.43, credit_total: 733238.43, net: -392790.01, net_label: 'Nett Loss' },
-  cards: { revenue: 340448.42, gross: 340447.56, gross_pct: 100, expenses: 733238.43, net: -392790.01 },
-  check: { checked: true, tally_net_profit: -392790.01, match: true }, warnings: [], pending_count: 0, ...over,
-});
+import profitJson from './fixtures/pnl_profit.json';          // real backend output for a profit-and-loss company (see backend/tests/fixtures/pnl)
+import grossLossJson from './fixtures/pnl_gross_loss.json';    // ... and for one with a gross loss and a Cost of Sales group
+const profit = () => structuredClone(profitJson) as unknown as ProfitLossReport;
+const grossLoss = () => structuredClone(grossLossJson) as unknown as ProfitLossReport;
+const base = (over: Partial<ProfitLossReport> = {}): ProfitLossReport => ({ ...profit(), ...over });
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ProfitLossPage /></QueryClientProvider>);
 
-describe('tFormat (the two columns)', () => {
+describe('tFormat (the columns, from the server rows)', () => {
+  const sum = (rows: { amount: number; level: number; tone?: string }[]) => rows.filter((x) => x.level === 0 && x.tone !== 'total').reduce((a, x) => a + x.amount, 0);
   it('profit: Gross Profit c/o on the debit side, Nett Loss on the credit side, both sides add to the same total', () => {
-    const r = base(), t = tFormat(r);
+    const r = profit(), t = tFormat(r);
     expect(t.tradingDr.at(-1)).toMatchObject({ label: 'Gross Profit c/o', amount: 340447.56 });
     expect(t.plCr.at(-1)).toMatchObject({ label: 'Nett Loss', amount: 392790.01 });
     expect(t.plCr[0]).toMatchObject({ label: 'Gross Profit b/f' });
-    const sum = (rows: { amount: number; level: number }[]) => rows.filter((x) => x.level === 0).reduce((a, x) => a + x.amount, 0);
     expect(sum(t.tradingDr)).toBeCloseTo(r.trading.debit_total, 2); expect(sum(t.tradingCr)).toBeCloseTo(r.trading.credit_total, 2);
     expect(sum(t.plDr)).toBeCloseTo(r.profit_loss.debit_total, 2); expect(sum(t.plCr)).toBeCloseTo(r.profit_loss.credit_total, 2);
   });
-  it('loss at gross level puts Gross Loss c/o on the credit side and Gross Loss b/f on the debit side of the P&L', () => {
-    const r = base({ trading: { debit_total: 136000, credit_total: 136000, gross: -114000, gross_label: 'Gross Loss' } });
-    const t = tFormat(r);
-    expect(t.tradingCr.at(-1)).toMatchObject({ label: 'Gross Loss c/o', amount: 114000 });
+  it('gross loss: Gross Loss c/o on the credit side and Gross Loss b/f on the debit side of the P&L', () => {
+    const r = grossLoss(), t = tFormat(r);
+    expect(t.tradingCr.at(-1)).toMatchObject({ label: 'Gross Loss c/o', amount: 114000, tone: 'bad' });
     expect(t.plDr[0]).toMatchObject({ label: 'Gross Loss b/f', amount: 114000 });
+    expect(sum(t.tradingDr)).toBeCloseTo(r.trading.debit_total, 2); expect(sum(t.tradingCr)).toBeCloseTo(r.trading.credit_total, 2);
+    expect(sum(t.plDr)).toBeCloseTo(r.profit_loss.debit_total, 2); expect(sum(t.plCr)).toBeCloseTo(r.profit_loss.credit_total, 2);
   });
-  it('nett profit sits on the debit side', () => {
-    const t = tFormat(base({ profit_loss: { debit_total: 5, credit_total: 5, net: 5, net_label: 'Nett Profit' } }));
-    expect(t.plDr.at(-1)).toMatchObject({ label: 'Nett Profit', amount: 5 });
+  it('hides nil lines unless asked, and empty groups with them', () => {
+    const r = profit();
+    r.layout.t.trading_cr.push({ key: 'z', label: 'Zero Fees', amount: 0, level: 1, zero: true });
+    expect(tFormat(r).tradingCr.map((x) => x.label)).not.toContain('Zero Fees');
+    expect(tFormat(r, true).tradingCr.map((x) => x.label)).toContain('Zero Fees');
+    expect(tFormat(r).tradingDr.map((x) => x.label)).not.toContain('Purchase Accounts');
   });
-  it('hides nil ledgers unless asked, and keeps empty groups out', () => {
-    expect(tFormat(base()).tradingCr.map((r) => r.label)).not.toContain('Zero Fees');
-    expect(tFormat(base(), true).tradingCr.map((r) => r.label)).toContain('Zero Fees');
-    expect(tFormat(base()).tradingDr.map((r) => r.label)).not.toContain('Purchase Accounts');
+  it('condensed keeps group totals and drops the ledger lines', () => {
+    const r = profit();
+    expect(tFormat(r).plDr.map((x) => x.label)).toContain('Salaries and Fees Paid');
+    const c = tFormat(r, false, false);
+    expect(c.plDr.map((x) => x.label)).toEqual(['Indirect Expenses']);
+    expect(c.plDr[0].amount).toBe(733238.43);
+    expect(c.tradingCr.map((x) => x.label)).toEqual(['Sales Accounts', 'Gross Profit c/o'].filter((l) => l === 'Sales Accounts'));
+  });
+  it('vertical: income, cost, gross, then the rest down to the nett result', () => {
+    const v = tFormat(grossLoss()).vertical.filter((x) => x.level === 0).map((x) => x.label);
+    expect(v).toEqual(['Sales Accounts', 'Total income (trading)', 'Purchase Accounts', 'Direct Expenses', 'Total cost (trading)', 'Gross Loss', 'Indirect Expenses', 'Nett Loss']);
+    const g = tFormat(grossLoss()).vertical;
+    expect(g.find((x) => x.label === 'Gross Loss')).toMatchObject({ amount: 114000, tone: 'bad' });
+    expect(g.at(-1)).toMatchObject({ label: 'Nett Loss', amount: 312500 });
   });
 });
 
@@ -70,7 +76,7 @@ describe('period presets', () => {
 });
 
 describe('Profit & Loss page', () => {
-  beforeEach(() => { get.mockReset(); m.perms = true; });
+  beforeEach(() => { get.mockReset(); m.perms = true; dl.downloadFile.mockClear(); dl.error.mockClear(); localStorage.clear(); });
 
   it('shows the cards, both accounts, and that it matches Tally', async () => {
     get.mockResolvedValue({ data: base() });
@@ -122,6 +128,58 @@ describe('Profit & Loss page', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2030-01-01' } });
     expect(await screen.findByText(/From date must be on or before/)).toBeTruthy();
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it('Vertical shows one column; T-Format brings the two accounts back; the choice is remembered', async () => {
+    get.mockResolvedValue({ data: grossLoss() });
+    const view = show();
+    await screen.findByText('Trading Account');
+    fireEvent.click(screen.getByRole('button', { name: 'Vertical' }));
+    expect(screen.queryByText('Trading Account')).toBeNull();
+    expect(screen.getByText('Total cost (trading)')).toBeTruthy();
+    expect(screen.getByText('Gross Loss')).toBeTruthy();
+    expect(localStorage.getItem('tf_pl_view')).toBe('vertical');
+    view.unmount();
+    show();                                                              // reopened: still vertical
+    await screen.findByText('Total cost (trading)');
+    fireEvent.click(screen.getByRole('button', { name: 'T-Format (Tally)' }));
+    expect(await screen.findByText('Trading Account')).toBeTruthy();
+  });
+
+  it('Condensed hides the ledger lines and Detailed brings them back', async () => {
+    get.mockResolvedValue({ data: profit() });
+    show();
+    expect(await screen.findByText('Salaries and Fees Paid')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    expect(screen.queryByText('Salaries and Fees Paid')).toBeNull();
+    expect(screen.getByText('Indirect Expenses')).toBeTruthy();
+    expect(localStorage.getItem('tf_pl_detail')).toBe('condensed');
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }));
+    expect(await screen.findByText('Salaries and Fees Paid')).toBeTruthy();
+  });
+
+  it('Excel and PDF ask for the same period and layout that is on screen', async () => {
+    get.mockResolvedValue({ data: profit() });
+    show();
+    await screen.findByText('Trading Account');
+    fireEvent.click(screen.getByRole('button', { name: 'Vertical' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+    await waitFor(() => expect(dl.downloadFile).toHaveBeenCalledTimes(1));
+    expect(dl.downloadFile.mock.calls[0]).toMatchObject(['/reports/profit-loss', { company: 'Pratice', format: 'xlsx', view: 'vertical', detail: 'condensed', show_zero: true }, 'Profit_Loss.xlsx']);
+    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    await waitFor(() => expect(dl.downloadFile).toHaveBeenCalledTimes(2));
+    expect(dl.downloadFile.mock.calls[1][1]).toMatchObject({ format: 'pdf', view: 'vertical' });
+  });
+
+  it('tells the user when a download fails', async () => {
+    get.mockResolvedValue({ data: profit() });
+    dl.downloadFile.mockRejectedValueOnce(new Error('x'));
+    show();
+    await screen.findByText('Trading Account');
+    fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+    await waitFor(() => expect(dl.error).toHaveBeenCalledWith('Download failed', 'Could not make the Excel file.'));
   });
 
   it('needs the Reports permission', () => {

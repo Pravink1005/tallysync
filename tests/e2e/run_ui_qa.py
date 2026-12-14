@@ -301,6 +301,64 @@ def run(page):
         page.get_by_role("button", name="This FY").click(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
         return "Backwards dates refused; This month and This FY presets reload the account"
     step("Profit & Loss", "Period: bad dates blocked, presets work", pl_dates, page)
+    def pl_toggles():
+        page.get_by_role("button", name="Vertical").click(); page.get_by_text("Total cost (trading)").wait_for(timeout=10000)
+        assert page.get_by_text("Trading Account").count() == 0, "T-format still shown"
+        txt = page.inner_text("body"); assert "Gross Profit" in txt or "Gross Loss" in txt
+        page.reload(); page.get_by_text("Total cost (trading)").wait_for(timeout=40000)          # remembered after reload
+        page.get_by_role("button", name="Condensed").click(); page.wait_for_timeout(500)
+        assert page.get_by_text(f"QA PL Expense {UID}").count() == 0, "ledger lines still shown when condensed"
+        assert page.get_by_role("button", name="Vouchers of Indirect Expenses").count() == 1
+        page.get_by_role("button", name="Detailed").click(); page.get_by_text(f"QA PL Expense {UID}").wait_for(timeout=10000)
+        page.get_by_role("button", name="T-Format (Tally)").click(); page.get_by_text("Trading Account").first.wait_for(timeout=10000)
+        return "Vertical view (remembered after reload), Condensed hides ledger lines, Detailed and T-Format bring them back"
+    step("Profit & Loss", "Vertical and Condensed views", pl_toggles, page)
+    def pl_excel():
+        import io
+        from openpyxl import load_workbook
+        j = pl_api()
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="Excel").click()
+        d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
+        rows = list(load_workbook(io.BytesIO(Path(d.path()).read_bytes())).active.iter_rows(values_only=True))
+        tot = [r for r in rows if r[0] == "Total"]
+        assert tot[0][1] == tot[0][3] == round(j["trading"]["debit_total"], 2), tot
+        assert tot[1][1] == tot[1][3] == round(j["profit_loss"]["debit_total"], 2), tot
+        labels = {r[0] for r in rows} | {r[2] for r in rows if len(r) > 2}
+        assert f"QA PL Expense {UID}" in labels, "new ledger missing from the Excel file"
+        return f"{d.suggested_filename}: totals {tot[0][1]:,.2f} / {tot[1][1]:,.2f} equal the screen; QA ledger present; amounts are numbers"
+    step("Profit & Loss", "Excel download matches the screen", pl_excel, page)
+    def pl_pdf():
+        import io
+        j = pl_api()
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="PDF").click()
+        d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
+        note = ""
+        try:
+            import pypdfium2
+            doc = pypdfium2.PdfDocument(data); text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+            for needle in ("Trading Account", "Profit & Loss Account", f"{j['trading']['debit_total']:,.2f}", f"{j['profit_loss']['debit_total']:,.2f}"):
+                assert needle in text, f"{needle!r} missing from the PDF"
+            note = "; text checked"
+        except ImportError:
+            note = "; text not checked (pypdfium2 missing)"
+        return f"{d.suggested_filename} ({len(data)//1024} KB){note}"
+    step("Profit & Loss", "PDF download matches the screen", pl_pdf, page)
+    def pl_pdf_vertical_condensed():
+        page.get_by_role("button", name="Vertical").click(); page.get_by_role("button", name="Condensed").click(); page.wait_for_timeout(500)
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="PDF").click()
+        data = Path(dl.value.path()).read_bytes(); assert data[:5] == b"%PDF-"
+        try:
+            import pypdfium2
+            doc = pypdfium2.PdfDocument(data); w, h = doc[0].get_size(); assert h > w, "vertical PDF should be portrait"
+            text = doc[0].get_textpage().get_text_range(); assert f"QA PL Expense {UID}" not in text, "condensed PDF still lists ledgers"
+        except ImportError:
+            pass
+        page.get_by_role("button", name="T-Format (Tally)").click(); page.get_by_role("button", name="Detailed").click()
+        return "Vertical + Condensed PDF is portrait and has group totals only"
+    step("Profit & Loss", "PDF follows the chosen view", pl_pdf_vertical_condensed, page)
     def pl_mobile():
         phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
         try:

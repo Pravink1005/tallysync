@@ -187,6 +187,200 @@ def to_json(report: Dict[str, Any]) -> Dict[str, Any]:
     return conv(report)
 
 
+# ---------------------------------------------------------------------------
+# Layout: one list of rows, used by the screen, the Excel file and the PDF so they never differ
+# ---------------------------------------------------------------------------
+def _section_rows(sec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    heading = {"key": sec["kind"], "label": sec["name"], "amount": sec["amount"], "level": 0,
+               "drill": None if sec["kind"] in ("opening_stock", "closing_stock") else sec["name"],
+               "zero": sec["amount"] == ZERO and not any(l["amount"] != ZERO for l in sec["lines"])}
+    return [heading] + [{"key": f"{sec['kind']}-{i}", "label": l["name"], "amount": l["amount"], "level": 1, "drill": l["name"],
+                         "zero": l["amount"] == ZERO} for i, l in enumerate(sec["lines"])]
+
+
+def layout(report: Dict[str, Any]) -> Dict[str, Any]:
+    """The statement as rows. 'zero' marks a nil row and 'level' 1 a ledger line (a condensed view keeps level 0 only).
+    t: the four columns of the Dr | Cr (Tally) form. vertical: one column, income then cost."""
+    S, g, n = report["sections"], report["trading"]["gross"], report["profit_loss"]["net"]
+    rows = lambda *k: [r for x in k for r in _section_rows(S[x])]  # noqa: E731
+    tone = lambda key, label, amount, tn: {"key": key, "label": label, "amount": amount, "level": 0, "tone": tn, "drill": None, "zero": False}  # noqa: E731
+    t_dr, t_cr = rows("opening_stock", "purchase", "direct_expense"), rows("sales", "direct_income", "closing_stock")
+    (t_dr if g >= 0 else t_cr).append(tone("gp-co" if g >= 0 else "gl-co", "Gross Profit c/o" if g >= 0 else "Gross Loss c/o", abs(g), "good" if g >= 0 else "bad"))
+    p_dr = ([tone("gl-bf", "Gross Loss b/f", -g, "bad")] if g < 0 else []) + rows("indirect_expense")
+    p_cr = ([tone("gp-bf", "Gross Profit b/f", g, "good")] if g > 0 else []) + rows("indirect_income")
+    (p_dr if n >= 0 else p_cr).append(tone("np" if n >= 0 else "nl", "Nett Profit" if n >= 0 else "Nett Loss", abs(n), "good" if n >= 0 else "bad"))
+    tr, pl_ = report["trading"], report["profit_loss"]
+    total = lambda key, label, amount: {"key": key, "label": label, "amount": amount, "level": 0, "tone": "total", "drill": None, "zero": False}  # noqa: E731
+    vertical = (rows("sales", "direct_income", "closing_stock")
+                + [total("v-income", "Total income (trading)", sum((S[k]["amount"] for k in TRADING_CREDIT), ZERO))]
+                + rows("opening_stock", "purchase", "direct_expense")
+                + [total("v-cost", "Total cost (trading)", sum((S[k]["amount"] for k in TRADING_DEBIT), ZERO)),
+                   tone("v-gross", tr["gross_label"], abs(g), "good" if g >= 0 else "bad")]
+                + rows("indirect_income", "indirect_expense")
+                + [tone("v-net", pl_["net_label"], abs(n), "good" if n >= 0 else "bad")])
+    return {"t": {"trading_dr": t_dr, "trading_cr": t_cr, "pl_dr": p_dr, "pl_cr": p_cr}, "vertical": vertical}
+
+
+def pick(rows: List[Dict[str, Any]], show_zero: bool = False, detailed: bool = True) -> List[Dict[str, Any]]:
+    """Rows to show: nil ones only when asked for, ledger lines only in the detailed view."""
+    out = []
+    for r in rows:
+        if r["level"] > 0 and not detailed:
+            continue
+        if r["zero"] and not show_zero:
+            continue
+        out.append(r)
+    return out
+
+
+def _title(report: Dict[str, Any]) -> List[str]:
+    def d(x: str) -> str:
+        return f"{x[8:10]}-{x[5:7]}-{x[0:4]}"
+    c = report["check"]
+    lines = [report["company"], "Profit & Loss A/c", f"{d(report['date_from'])} to {d(report['date_to'])}  -  as read from Tally Prime"]
+    if c["checked"]:
+        lines.append("Nett profit " + ("matches Tally's Balance Sheet." if c["match"] else "DOES NOT match Tally's Balance Sheet: compare with Tally."))
+    if report.get("pending_count"):
+        n = report["pending_count"]
+        lines.append(f"Note: {n} {'entry is' if n == 1 else 'entries are'} still in TallyFlow's Pending list and not in Tally, so left out.")
+    lines += [f"Note: {w}" for w in report["warnings"]]
+    return lines
+
+
+def _blocks(report: Dict[str, Any], view: str, show_zero: bool, detailed: bool):
+    """[(heading, left rows, right rows, left total, right total)] for the T form, or [(heading, rows, None, None, None)] vertical."""
+    lay = layout(report)
+    if view == "vertical":
+        return [("Profit & Loss A/c", pick(lay["vertical"], show_zero, detailed), None, None, None)]
+    t, tr, pl_ = lay["t"], report["trading"], report["profit_loss"]
+    return [("Trading Account", pick(t["trading_dr"], show_zero, detailed), pick(t["trading_cr"], show_zero, detailed), tr["debit_total"], tr["credit_total"]),
+            ("Profit & Loss Account", pick(t["pl_dr"], show_zero, detailed), pick(t["pl_cr"], show_zero, detailed), pl_["debit_total"], pl_["credit_total"])]
+
+
+def to_xlsx(report: Dict[str, Any], view: str = "t", show_zero: bool = False, detailed: bool = True) -> bytes:
+    import io
+    from itertools import zip_longest
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    money = "#,##0.00"
+    ws = Workbook().active
+    ws.title = "Profit & Loss"
+    for i, line in enumerate(_title(report)):
+        ws.append([line])
+        ws.cell(row=i + 1, column=1).font = Font(bold=(i < 2), size=13 if i == 0 else 10)
+    ws.append([])
+    head_fill, bold, top = PatternFill("solid", fgColor="E8EEF7"), Font(bold=True), Border(top=Side(style="thin"))
+    green, red = Font(bold=True, color="15803D"), Font(bold=True, color="B91C1C")
+
+    def put(cells):
+        ws.append(cells)
+        return ws.max_row
+
+    def style(rown, row, col):
+        if row is None:
+            return
+        c, a = ws.cell(row=rown, column=col), ws.cell(row=rown, column=col + 1)
+        a.number_format = money
+        a.alignment = Alignment(horizontal="right")
+        if row["level"] == 0:
+            c.font = a.font = {"good": green, "bad": red}.get(row.get("tone"), bold)
+        else:
+            c.alignment = Alignment(indent=2)
+        if row.get("tone") == "total":
+            c.border = a.border = top
+
+    for heading, left, right, lt, rt in _blocks(report, view, show_zero, detailed):
+        r = put([heading]); ws.cell(row=r, column=1).font = Font(bold=True, size=11)
+        if right is None:
+            r = put(["Particulars", "Amount (Rs.)"])
+            for col in (1, 2):
+                ws.cell(row=r, column=col).font = bold; ws.cell(row=r, column=col).fill = head_fill
+            for row in left:
+                rn = put([row["label"], float(row["amount"])]); style(rn, row, 1)
+        else:
+            r = put(["Particulars (Dr)", "Amount (Rs.)", "Particulars (Cr)", "Amount (Rs.)"])
+            for col in range(1, 5):
+                ws.cell(row=r, column=col).font = bold; ws.cell(row=r, column=col).fill = head_fill
+            for a, b in zip_longest(left, right):
+                rn = put([a["label"] if a else None, float(a["amount"]) if a else None, b["label"] if b else None, float(b["amount"]) if b else None])
+                style(rn, a, 1); style(rn, b, 3)
+            rn = put(["Total", float(lt), "Total", float(rt)])
+            for col in range(1, 5):
+                ws.cell(row=rn, column=col).font = bold; ws.cell(row=rn, column=col).border = top
+            ws.cell(row=rn, column=2).number_format = ws.cell(row=rn, column=4).number_format = money
+        put([])
+    for col, w in zip("ABCD", (44, 18, 44, 18) if view != "vertical" else (54, 20, 4, 4)):
+        ws.column_dimensions[col].width = w
+    out = io.BytesIO()
+    ws.parent.save(out)
+    return out.getvalue()
+
+
+def to_pdf(report: Dict[str, Any], view: str = "t", show_zero: bool = False, detailed: bool = True) -> bytes:
+    import io
+    from itertools import zip_longest
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    styles = getSampleStyleSheet()
+    small = styles["BodyText"].clone("pl_small", fontSize=8, leading=10)
+    m = lambda x: f"{x:,.2f}"  # noqa: E731
+    vertical = view == "vertical"
+    page = A4 if vertical else landscape(A4)
+    out = io.BytesIO()
+    doc = SimpleDocTemplate(out, pagesize=page, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
+                            title=f"Profit & Loss A/c - {report['company']}")
+    lines = _title(report)
+    story = [Paragraph(f"<b>{escape(lines[0])}</b>", styles["Title"]), Paragraph(f"<b>{escape(lines[1])}</b>", styles["Heading3"]),
+             Paragraph(escape(lines[2]), small)]
+    for extra in lines[3:]:
+        story.append(Paragraph(f"<font color='#92400E'>{escape(extra)}</font>", small))
+    story.append(Spacer(1, 4 * mm))
+    usable = page[0] - 28 * mm
+    GOOD, BAD = colors.HexColor("#15803D"), colors.HexColor("#B91C1C")
+
+    def cells(row, label_w):
+        if row is None:
+            return ["", ""]
+        pad = "&nbsp;" * (6 if row["level"] else 0)
+        lab = Paragraph(f"{pad}{'<b>' if row['level'] == 0 else ''}{escape(row['label'])}{'</b>' if row['level'] == 0 else ''}", small)
+        return [lab, m(row["amount"])]
+
+    for heading, left, right, lt, rt in _blocks(report, view, show_zero, detailed):
+        story.append(Paragraph(f"<b>{heading}</b>", styles["Heading4"]))
+        style = [("FONT", (0, 0), (-1, -1), "Helvetica", 8), ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8),
+                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8EEF7")), ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#B8C2D0")),
+                 ("VALIGN", (0, 0), (-1, -1), "TOP")]
+        if right is None:
+            data = [["Particulars", "Amount (Rs.)"]] + [cells(r, 0) for r in left]
+            widths, money_cols, pairs = [usable * 0.72, usable * 0.28], (1,), [(left, 0)]
+        else:
+            data = [["Particulars (Dr)", "Amount (Rs.)", "Particulars (Cr)", "Amount (Rs.)"]]
+            data += [cells(a, 0) + cells(b, 0) for a, b in zip_longest(left, right)]
+            data.append(["Total", m(lt), "Total", m(rt)])
+            style += [("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8), ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]
+            widths, money_cols, pairs = [usable * 0.31, usable * 0.19, usable * 0.31, usable * 0.19], (1, 3), [(left, 0), (right, 2)]
+        for rows_, col in pairs:
+            for i, r in enumerate(rows_, start=1):
+                if r.get("tone") in ("good", "bad"):
+                    style += [("TEXTCOLOR", (col + 1, i), (col + 1, i), GOOD if r["tone"] == "good" else BAD), ("FONT", (col + 1, i), (col + 1, i), "Helvetica-Bold", 8)]
+                elif r["level"] == 0:
+                    style.append(("FONT", (col + 1, i), (col + 1, i), "Helvetica-Bold", 8))
+                if r.get("tone") == "total":
+                    style.append(("LINEABOVE", (col, i), (col + 1, i), 0.6, colors.black))
+        style += [("ALIGN", (c, 0), (c, -1), "RIGHT") for c in money_cols]
+        tb = Table(data, colWidths=widths, repeatRows=1)
+        tb.setStyle(TableStyle(style))
+        story += [tb, Spacer(1, 5 * mm)]
+    doc.build(story)
+    return out.getvalue()
+
+
 def group_ledgers(group: str, ledger_parents: Dict[str, str], groups: List[Tuple[str, str]]) -> List[str]:
     """Every ledger in `group` or in a group inside it, at any depth."""
     tree = _group_tree(groups)

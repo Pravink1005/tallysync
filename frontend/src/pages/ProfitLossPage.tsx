@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, TrendingUp, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, FileText, TrendingUp, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { downloadError, downloadFile } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
 import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
@@ -20,6 +22,7 @@ export interface ProfitLossReport {
   cards: { revenue: number; gross: number; gross_pct: number | null; expenses: number; net: number };
   check: { checked: boolean; tally_net_profit: number | null; match: boolean | null };
   warnings: string[]; pending_count: number;
+  layout: { t: { trading_dr: Row[]; trading_cr: Row[]; pl_dr: Row[]; pl_cr: Row[] }; vertical: Row[] };
 }
 interface Vch { date: string; type: string; number: string; party: string; ref: string; narration: string; amount: number }
 
@@ -36,37 +39,27 @@ export function period(kind: Preset, today = new Date()): [string, string] {
   return [iso(new Date(fy, 3, 1)), iso(new Date(fy + 1, 2, 31))];
 }
 
-type Row = { key: string; label: string; amount: number; level: 0 | 1 | 2; drill?: string; tone?: 'good' | 'bad' | 'total' };
+/** One printed line. level 0 is a heading (a group or a total), level 1 a ledger line; `zero` marks a nil line. */
+export type Row = { key: string; label: string; amount: number; level: 0 | 1; drill?: string | null; tone?: 'good' | 'bad' | 'total'; zero: boolean };
 
-/** The rows of one section: its heading with Tally's total, then its lines. Lines of nil are left out unless asked for. */
-function sectionRows(s: Section, showZero: boolean): Row[] {
-  const lines = s.lines.filter((l) => showZero || Math.abs(l.amount) >= 0.005);
-  if (Math.abs(s.amount) < 0.005 && lines.length === 0 && !showZero) return [];
-  const heading: Row = { key: s.kind, label: s.name, amount: s.amount, level: 0, drill: s.kind === 'opening_stock' || s.kind === 'closing_stock' ? undefined : s.name };
-  return [heading, ...lines.map((l, i): Row => ({ key: `${s.kind}-${i}`, label: l.name, amount: l.amount, level: 1, drill: l.name }))];
+/** The rows to show: nil lines only when asked for, ledger lines only in the detailed view. The rows themselves come from the server,
+ *  so the screen, the Excel file and the PDF always agree. */
+export function pick(rows: Row[], showZero: boolean, detailed: boolean): Row[] {
+  return rows.filter((r) => (detailed || r.level === 0) && (showZero || !r.zero));
 }
 
-/** Build the two columns (Dr | Cr) of the Trading account and of the Profit & Loss account. Pure, so it can be tested. */
-export function tFormat(d: ProfitLossReport, showZero = false) {
-  const S = d.sections, g = d.trading.gross, n = d.profit_loss.net;
-  const rows = (...k: Kind[]) => k.flatMap((x) => sectionRows(S[x], showZero));
-  const tradingDr: Row[] = [...rows('opening_stock', 'purchase', 'direct_expense')];
-  const tradingCr: Row[] = [...rows('sales', 'direct_income', 'closing_stock')];
-  if (g >= 0) tradingDr.push({ key: 'gp-co', label: 'Gross Profit c/o', amount: g, level: 0, tone: 'good' });
-  else tradingCr.push({ key: 'gl-co', label: 'Gross Loss c/o', amount: -g, level: 0, tone: 'bad' });
-  const plDr: Row[] = [...(g < 0 ? [{ key: 'gl-bf', label: 'Gross Loss b/f', amount: -g, level: 0, tone: 'bad' } as Row] : []), ...rows('indirect_expense')];
-  const plCr: Row[] = [...(g > 0 ? [{ key: 'gp-bf', label: 'Gross Profit b/f', amount: g, level: 0, tone: 'good' } as Row] : []), ...rows('indirect_income')];
-  if (n >= 0) plDr.push({ key: 'np', label: 'Nett Profit', amount: n, level: 0, tone: 'good' });
-  else plCr.push({ key: 'nl', label: 'Nett Loss', amount: -n, level: 0, tone: 'bad' });
-  return { tradingDr, tradingCr, plDr, plCr };
+export function tFormat(d: ProfitLossReport, showZero = false, detailed = true) {
+  const t = d.layout.t;
+  return { tradingDr: pick(t.trading_dr, showZero, detailed), tradingCr: pick(t.trading_cr, showZero, detailed),
+    plDr: pick(t.pl_dr, showZero, detailed), plCr: pick(t.pl_cr, showZero, detailed), vertical: pick(d.layout.vertical, showZero, detailed) };
 }
 
-const Column: React.FC<{ title: string; rows: Row[]; total: number; onDrill: (name: string) => void }> = ({ title, rows, total, onDrill }) => (
+const Column: React.FC<{ title: string; rows: Row[]; total?: number; onDrill: (name: string) => void }> = ({ title, rows, total, onDrill }) => (
   <div className="min-w-0">
     <div className="flex justify-between px-4 py-2 text-xs font-bold uppercase tracking-wide text-text-muted bg-surface-raised border-b border-border"><span>{title}</span><span>Amount (₹)</span></div>
     <ul>
       {rows.map((r) => (
-        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : ''}`}>
+        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : ''} ${r.tone === 'total' ? 'border-t border-border bg-surface-raised' : ''}`}>
           {r.drill ? (
             <button type="button" onClick={() => onDrill(r.drill!)} aria-label={`Vouchers of ${r.drill}`} className="flex items-center gap-1 text-left hover:text-primary hover:underline min-w-0">
               <span className="truncate">{r.label}</span><ChevronRight className="w-3 h-3 shrink-0 opacity-50" /></button>
@@ -76,7 +69,7 @@ const Column: React.FC<{ title: string; rows: Row[]; total: number; onDrill: (na
       ))}
       {rows.length === 0 && <li className="px-4 py-3 text-sm text-text-muted">Nothing in this period.</li>}
     </ul>
-    <div className="flex justify-between px-4 py-2 text-sm font-bold border-t border-border bg-surface-raised"><span>Total</span><span className="font-mono tabular-nums" data-testid={`total-${title}`}>{formatINR(total)}</span></div>
+    {total != null && <div className="flex justify-between px-4 py-2 text-sm font-bold border-t border-border bg-surface-raised"><span>Total</span><span className="font-mono tabular-nums" data-testid={`total-${title}`}>{formatINR(total)}</span></div>}
   </div>
 );
 
@@ -118,6 +111,13 @@ export const ProfitLossPage: React.FC = () => {
   const [preset, setPreset] = useState<Preset | 'custom'>('fy');
   const [[from, to], setRange] = useState<[string, string]>(() => period('fy'));
   const [showZero, setShowZero] = useState(false);
+  const stored = (k: string, ok: string[], dflt: string) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : dflt; } catch { return dflt; } };
+  const [view, setViewState] = useState<'t' | 'vertical'>(() => stored('tf_pl_view', ['t', 'vertical'], 't') as 't' | 'vertical');
+  const [detail, setDetailState] = useState<'detailed' | 'condensed'>(() => stored('tf_pl_detail', ['detailed', 'condensed'], 'detailed') as 'detailed' | 'condensed');
+  const setView = (v: 't' | 'vertical') => { setViewState(v); try { localStorage.setItem('tf_pl_view', v); } catch { /* ok */ } };
+  const setDetail = (v: 'detailed' | 'condensed') => { setDetailState(v); try { localStorage.setItem('tf_pl_detail', v); } catch { /* ok */ } };
+  const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
+  const { error } = useToast();
   const [drill, setDrill] = useState<string | null>(null);
   const allowed = hasPermission('reports');
 
@@ -127,8 +127,14 @@ export const ProfitLossPage: React.FC = () => {
     enabled: allowed && !!company && !!from && !!to && from <= to, retry: false,
   });
   const d = q.data;
-  const t = useMemo(() => (d ? tFormat(d, showZero) : null), [d, showZero]);
+  const t = useMemo(() => (d ? tFormat(d, showZero, detail === 'detailed') : null), [d, showZero, detail]);
   const choose = (k: Preset) => { setPreset(k); setRange(period(k)); };
+  const exportAs = async (format: 'xlsx' | 'pdf') => {
+    setBusy(format);
+    try { await downloadFile('/reports/profit-loss', { company, date_from: from, date_to: to, format, view, detail, show_zero: showZero }, `Profit_Loss.${format}`); }
+    catch (e) { error('Download failed', await downloadError(e, `Could not make the ${format === 'xlsx' ? 'Excel file' : 'PDF'}.`)); }
+    finally { setBusy(''); }
+  };
   if (!allowed) return <div className="p-8 text-center text-text-muted">The Profit & Loss account needs the Reports permission.</div>;
   const net = d?.cards.net ?? 0;
   return (
@@ -152,7 +158,23 @@ export const ProfitLossPage: React.FC = () => {
           <input type="date" aria-label="From" value={from} onChange={(e) => { setPreset('custom'); setRange([e.target.value, to]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
         <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">To
           <input type="date" aria-label="To" value={to} onChange={(e) => { setPreset('custom'); setRange([from, e.target.value]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
+        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Layout">
+          {([['t', 'T-Format (Tally)'], ['vertical', 'Vertical']] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}
+              className={`px-3 py-2.5 font-semibold ${view === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
+        </div>
+        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Detail">
+          {([['detailed', 'Detailed'], ['condensed', 'Condensed']] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={detail === k} onClick={() => setDetail(k)}
+              className={`px-3 py-2.5 font-semibold ${detail === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
+        </div>
         <label className="flex items-center gap-2 pb-2.5 text-text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} /> Show ₹0 ledgers</label>
+        <div className="flex gap-2 sm:ml-auto">
+          <button type="button" onClick={() => exportAs('xlsx')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface font-semibold text-text hover:bg-surface-raised disabled:opacity-50">
+            <Download className="w-4 h-4" /> {busy === 'xlsx' ? 'Making...' : 'Excel'}</button>
+          <button type="button" onClick={() => exportAs('pdf')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50">
+            <FileText className="w-4 h-4" /> {busy === 'pdf' ? 'Making...' : 'PDF'}</button>
+        </div>
       </div>
       {from > to && <div className="text-sm text-error">The From date must be on or before the To date.</div>}
 
@@ -175,20 +197,28 @@ export const ProfitLossPage: React.FC = () => {
               sub={d.check.checked ? (d.check.match ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" /> Matches Tally's Balance Sheet</span> : <span className="text-error">Does not match Tally's Balance Sheet</span>) : 'For this period'} />
           </div>
 
-          <section aria-label="Trading account" className="bg-surface border border-border rounded-xl overflow-hidden">
-            <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trading Account</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
-              <Column title="Particulars (Dr)" rows={t.tradingDr} total={d.trading.debit_total} onDrill={setDrill} />
-              <Column title="Particulars (Cr)" rows={t.tradingCr} total={d.trading.credit_total} onDrill={setDrill} />
-            </div>
-          </section>
-          <section aria-label="Profit and Loss account" className="bg-surface border border-border rounded-xl overflow-hidden">
-            <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Profit &amp; Loss Account</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
-              <Column title="Particulars (Dr) " rows={t.plDr} total={d.profit_loss.debit_total} onDrill={setDrill} />
-              <Column title="Particulars (Cr) " rows={t.plCr} total={d.profit_loss.credit_total} onDrill={setDrill} />
-            </div>
-          </section>
+          {view === 't' ? (
+            <>
+              <section aria-label="Trading account" className="bg-surface border border-border rounded-xl overflow-hidden">
+                <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trading Account</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
+                  <Column title="Particulars (Dr)" rows={t.tradingDr} total={d.trading.debit_total} onDrill={setDrill} />
+                  <Column title="Particulars (Cr)" rows={t.tradingCr} total={d.trading.credit_total} onDrill={setDrill} />
+                </div>
+              </section>
+              <section aria-label="Profit and Loss account" className="bg-surface border border-border rounded-xl overflow-hidden">
+                <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Profit &amp; Loss Account</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
+                  <Column title="Particulars (Dr) " rows={t.plDr} total={d.profit_loss.debit_total} onDrill={setDrill} />
+                  <Column title="Particulars (Cr) " rows={t.plCr} total={d.profit_loss.credit_total} onDrill={setDrill} />
+                </div>
+              </section>
+            </>
+          ) : (
+            <section aria-label="Profit and Loss, vertical" className="bg-surface border border-border rounded-xl overflow-hidden max-w-3xl">
+              <Column title="Particulars" rows={t.vertical} onDrill={setDrill} />
+            </section>
+          )}
         </>
       )}
       {drill && <VouchersDrawer company={company} from={d?.date_from || from} to={d?.date_to || to} name={drill} onClose={() => setDrill(null)} />}

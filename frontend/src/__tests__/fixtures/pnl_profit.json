@@ -1,0 +1,457 @@
+{
+ "company": "Pratice",
+ "date_from": "2026-04-01",
+ "date_to": "2026-12-31",
+ "sections": {
+  "sales": {
+   "kind": "sales",
+   "name": "Sales Accounts",
+   "amount": 340447.56,
+   "lines": [
+    {
+     "name": "Course Fees",
+     "amount": 302317.02,
+     "is_group": false
+    },
+    {
+     "name": "Internship Fees",
+     "amount": 38130.54,
+     "is_group": false
+    }
+   ]
+  },
+  "direct_income": {
+   "kind": "direct_income",
+   "name": "Direct Incomes",
+   "amount": 0.0,
+   "lines": []
+  },
+  "purchase": {
+   "kind": "purchase",
+   "name": "Purchase Accounts",
+   "amount": 0.0,
+   "lines": []
+  },
+  "direct_expense": {
+   "kind": "direct_expense",
+   "name": "Direct Expenses",
+   "amount": 0.0,
+   "lines": []
+  },
+  "indirect_income": {
+   "kind": "indirect_income",
+   "name": "Indirect Incomes",
+   "amount": 0.86,
+   "lines": [
+    {
+     "name": "Round Off",
+     "amount": 0.86,
+     "is_group": false
+    }
+   ]
+  },
+  "indirect_expense": {
+   "kind": "indirect_expense",
+   "name": "Indirect Expenses",
+   "amount": 733238.43,
+   "lines": [
+    {
+     "name": "Bank Charges",
+     "amount": 832.5,
+     "is_group": false
+    },
+    {
+     "name": "Discount Allowed",
+     "amount": 5.93,
+     "is_group": false
+    },
+    {
+     "name": "Office rent",
+     "amount": 203900.0,
+     "is_group": false
+    },
+    {
+     "name": "Rent",
+     "amount": 24000.0,
+     "is_group": false
+    },
+    {
+     "name": "Salaries and Fees Paid",
+     "amount": 504500.0,
+     "is_group": false
+    }
+   ]
+  },
+  "opening_stock": {
+   "kind": "opening_stock",
+   "name": "Opening Stock",
+   "amount": 0.0,
+   "lines": []
+  },
+  "closing_stock": {
+   "kind": "closing_stock",
+   "name": "Closing Stock",
+   "amount": 0.0,
+   "lines": []
+  }
+ },
+ "trading": {
+  "debit_total": 340447.56,
+  "credit_total": 340447.56,
+  "gross": 340447.56,
+  "gross_label": "Gross Profit"
+ },
+ "profit_loss": {
+  "debit_total": 733238.43,
+  "credit_total": 733238.43,
+  "net": -392790.01,
+  "net_label": "Nett Loss"
+ },
+ "cards": {
+  "revenue": 340448.42,
+  "gross": 340447.56,
+  "gross_pct": 100.0,
+  "expenses": 733238.43,
+  "net": -392790.01
+ },
+ "check": {
+  "checked": true,
+  "tally_net_profit": -392790.01,
+  "match": true
+ },
+ "warnings": [],
+ "pending_count": 0,
+ "layout": {
+  "t": {
+   "trading_dr": [
+    {
+     "key": "opening_stock",
+     "label": "Opening Stock",
+     "amount": 0.0,
+     "level": 0,
+     "drill": null,
+     "zero": true
+    },
+    {
+     "key": "purchase",
+     "label": "Purchase Accounts",
+     "amount": 0.0,
+     "level": 0,
+     "drill": "Purchase Accounts",
+     "zero": true
+    },
+    {
+     "key": "direct_expense",
+     "label": "Direct Expenses",
+     "amount": 0.0,
+     "level": 0,
+     "drill": "Direct Expenses",
+     "zero": true
+    },
+    {
+     "key": "gp-co",
+     "label": "Gross Profit c/o",
+     "amount": 340447.56,
+     "level": 0,
+     "tone": "good",
+     "drill": null,
+     "zero": false
+    }
+   ],
+   "trading_cr": [
+    {
+     "key": "sales",
+     "label": "Sales Accounts",
+     "amount": 340447.56,
+     "level": 0,
+     "drill": "Sales Accounts",
+     "zero": false
+    },
+    {
+     "key": "sales-0",
+     "label": "Course Fees",
+     "amount": 302317.02,
+     "level": 1,
+     "drill": "Course Fees",
+     "zero": false
+    },
+    {
+     "key": "sales-1",
+     "label": "Internship Fees",
+     "amount": 38130.54,
+     "level": 1,
+     "drill": "Internship Fees",
+     "zero": false
+    },
+    {
+     "key": "direct_income",
+     "label": "Direct Incomes",
+     "amount": 0.0,
+     "level": 0,
+     "drill": "Direct Incomes",
+     "zero": true
+    },
+    {
+     "key": "closing_stock",
+     "label": "Closing Stock",
+     "amount": 0.0,
+     "level": 0,
+     "drill": null,
+     "zero": true
+    }
+   ],
+   "pl_dr": [
+    {
+     "key": "indirect_expense",
+     "label": "Indirect Expenses",
+     "amount": 733238.43,
+     "level": 0,
+     "drill": "Indirect Expenses",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-0",
+     "label": "Bank Charges",
+     "amount": 832.5,
+     "level": 1,
+     "drill": "Bank Charges",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-1",
+     "label": "Discount Allowed",
+     "amount": 5.93,
+     "level": 1,
+     "drill": "Discount Allowed",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-2",
+     "label": "Office rent",
+     "amount": 203900.0,
+     "level": 1,
+     "drill": "Office rent",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-3",
+     "label": "Rent",
+     "amount": 24000.0,
+     "level": 1,
+     "drill": "Rent",
+     "zero": false
+    },
+    {
+     "key": "indirect_expense-4",
+     "label": "Salaries and Fees Paid",
+     "amount": 504500.0,
+     "level": 1,
+     "drill": "Salaries and Fees Paid",
+     "zero": false
+    }
+   ],
+   "pl_cr": [
+    {
+     "key": "gp-bf",
+     "label": "Gross Profit b/f",
+     "amount": 340447.56,
+     "level": 0,
+     "tone": "good",
+     "drill": null,
+     "zero": false
+    },
+    {
+     "key": "indirect_income",
+     "label": "Indirect Incomes",
+     "amount": 0.86,
+     "level": 0,
+     "drill": "Indirect Incomes",
+     "zero": false
+    },
+    {
+     "key": "indirect_income-0",
+     "label": "Round Off",
+     "amount": 0.86,
+     "level": 1,
+     "drill": "Round Off",
+     "zero": false
+    },
+    {
+     "key": "nl",
+     "label": "Nett Loss",
+     "amount": 392790.01,
+     "level": 0,
+     "tone": "bad",
+     "drill": null,
+     "zero": false
+    }
+   ]
+  },
+  "vertical": [
+   {
+    "key": "sales",
+    "label": "Sales Accounts",
+    "amount": 340447.56,
+    "level": 0,
+    "drill": "Sales Accounts",
+    "zero": false
+   },
+   {
+    "key": "sales-0",
+    "label": "Course Fees",
+    "amount": 302317.02,
+    "level": 1,
+    "drill": "Course Fees",
+    "zero": false
+   },
+   {
+    "key": "sales-1",
+    "label": "Internship Fees",
+    "amount": 38130.54,
+    "level": 1,
+    "drill": "Internship Fees",
+    "zero": false
+   },
+   {
+    "key": "direct_income",
+    "label": "Direct Incomes",
+    "amount": 0.0,
+    "level": 0,
+    "drill": "Direct Incomes",
+    "zero": true
+   },
+   {
+    "key": "closing_stock",
+    "label": "Closing Stock",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "v-income",
+    "label": "Total income (trading)",
+    "amount": 340447.56,
+    "level": 0,
+    "tone": "total",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "opening_stock",
+    "label": "Opening Stock",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "purchase",
+    "label": "Purchase Accounts",
+    "amount": 0.0,
+    "level": 0,
+    "drill": "Purchase Accounts",
+    "zero": true
+   },
+   {
+    "key": "direct_expense",
+    "label": "Direct Expenses",
+    "amount": 0.0,
+    "level": 0,
+    "drill": "Direct Expenses",
+    "zero": true
+   },
+   {
+    "key": "v-cost",
+    "label": "Total cost (trading)",
+    "amount": 0.0,
+    "level": 0,
+    "tone": "total",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "v-gross",
+    "label": "Gross Profit",
+    "amount": 340447.56,
+    "level": 0,
+    "tone": "good",
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "indirect_income",
+    "label": "Indirect Incomes",
+    "amount": 0.86,
+    "level": 0,
+    "drill": "Indirect Incomes",
+    "zero": false
+   },
+   {
+    "key": "indirect_income-0",
+    "label": "Round Off",
+    "amount": 0.86,
+    "level": 1,
+    "drill": "Round Off",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense",
+    "label": "Indirect Expenses",
+    "amount": 733238.43,
+    "level": 0,
+    "drill": "Indirect Expenses",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-0",
+    "label": "Bank Charges",
+    "amount": 832.5,
+    "level": 1,
+    "drill": "Bank Charges",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-1",
+    "label": "Discount Allowed",
+    "amount": 5.93,
+    "level": 1,
+    "drill": "Discount Allowed",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-2",
+    "label": "Office rent",
+    "amount": 203900.0,
+    "level": 1,
+    "drill": "Office rent",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-3",
+    "label": "Rent",
+    "amount": 24000.0,
+    "level": 1,
+    "drill": "Rent",
+    "zero": false
+   },
+   {
+    "key": "indirect_expense-4",
+    "label": "Salaries and Fees Paid",
+    "amount": 504500.0,
+    "level": 1,
+    "drill": "Salaries and Fees Paid",
+    "zero": false
+   },
+   {
+    "key": "v-net",
+    "label": "Nett Loss",
+    "amount": 392790.01,
+    "level": 0,
+    "tone": "bad",
+    "drill": null,
+    "zero": false
+   }
+  ]
+ }
+}
