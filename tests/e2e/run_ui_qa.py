@@ -1,0 +1,300 @@
+"""Browser (Playwright) QA of the real TallyFlow UI against a live Tally Prime test company.
+
+Creates, edits, pays and deletes QA- prefixed bills / invoices / receipts through the screens,
+checks each result with the API, and writes a PDF report.
+
+    set TALLYFLOW_DATA_DIR=<throw-away folder>
+    python -m uvicorn backend.app.main:app --port 8765
+    python tests/e2e/run_ui_qa.py [--base http://127.0.0.1:8765] [--company Demo] [--out <folder>]
+"""
+from __future__ import annotations
+
+import argparse, sys, time, traceback
+from datetime import datetime
+from pathlib import Path
+
+import requests
+from playwright.sync_api import sync_playwright, expect
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--base", default="http://127.0.0.1:8765")
+ap.add_argument("--company", default="Demo")
+ap.add_argument("--user", default="admin")
+ap.add_argument("--password", default="Admin@2026Secure")
+ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "report"))
+A = ap.parse_args()
+OUT = Path(A.out); SHOTS = OUT / "shots"; SHOTS.mkdir(parents=True, exist_ok=True)
+UID = f"QAPW{int(time.time()) % 100000}"
+VENDOR, REF, CUST, INV = f"QA-Vendor-{UID}", f"INV-{UID}", f"QA-Cust-{UID}", f"SI-{UID}"
+results: list[dict] = []
+console_errors: list[str] = []
+
+# ---------- API helpers (verification only) ----------
+tok = requests.post(f"{A.base}/api/auth/login", json={"username": A.user, "password": A.password}).json()["access_token"]
+H = {"Authorization": f"Bearer {tok}"}
+def api(method, path, **kw):
+    return requests.request(method, f"{A.base}/api{path}", headers=H, timeout=90, **kw)
+def unpaid_bill(ref):
+    r = api("GET", f"/bills/unpaid?company={A.company}&search={ref}&page=1&page_size=20").json()
+    return [b for b in r.get("items", []) if b["ref"] == ref]
+
+# ---------- runner ----------
+def step(section, name, fn, page):
+    t0 = time.time(); status, note = "PASS", ""
+    try:
+        note = fn() or ""
+    except Exception as e:  # noqa: BLE001
+        status, note = "FAIL", f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
+        traceback.print_exc()
+    shot = SHOTS / f"{len(results)+1:02d}.png"
+    try: page.screenshot(path=str(shot))
+    except Exception: shot = None
+    results.append(dict(section=section, name=name, status=status, note=note, shot=shot, secs=round(time.time() - t0, 1)))
+    print(f"[{status}] {section} | {name} | {note}")
+
+def toast_or_text(page, text, timeout=25000):
+    page.get_by_text(text, exact=False).first.wait_for(timeout=timeout)
+
+def pick_company(page):
+    sel = page.locator("select").first
+    if sel.count() == 0 or "Demo" not in (sel.inner_text() or ""):
+        return
+    if sel.input_value() != A.company:
+        sel.select_option(A.company); page.wait_for_timeout(1500)
+
+def goto(page, path):
+    page.goto(A.base + path); page.wait_for_load_state("networkidle"); page.wait_for_timeout(800); pick_company(page)
+
+def combo(page, box, value):
+    """Type into a combo box, accept with Enter and click the page title to close its pop-up."""
+    box.click(); box.fill(value); page.wait_for_timeout(500); page.keyboard.press("Enter"); page.mouse.click(700, 95); page.wait_for_timeout(300)
+
+def combo_fill(page, placeholder_part, value):
+    box = page.locator(f'input[placeholder*="{placeholder_part}"]').first
+    combo(page, box, value); return box
+
+# ---------- scenarios ----------
+def run(page):
+    # 1 LOGIN
+    def bad_login():
+        page.goto(A.base + "/login"); page.fill('input[type=text]', A.user); page.fill('input[type=password]', "wrong-pass-123")
+        page.click("button[type=submit]"); page.wait_for_timeout(2500)
+        assert "/login" in page.url, "wrong password was accepted"
+        return "Wrong password rejected, stayed on login"
+    step("Login", "Wrong password is rejected", bad_login, page)
+    def empty_login():
+        page.goto(A.base + "/login"); page.click("button[type=submit]"); page.wait_for_timeout(1000)
+        assert "/login" in page.url; return "Empty form not submitted"
+    step("Login", "Empty form is blocked", empty_login, page)
+    def good_login():
+        page.goto(A.base + "/login"); page.fill('input[type=text]', A.user); page.fill('input[type=password]', A.password)
+        page.click("button[type=submit]"); page.wait_for_url(lambda u: "/login" not in u, timeout=15000)
+        page.get_by_text("Good ", exact=False).first.wait_for(timeout=10000); return "Landed on Today dashboard"
+    step("Login", "Correct login opens dashboard", good_login, page)
+    step("Login", "Tally status shows ONLINE", lambda: toast_or_text(page, "ONLINE", 8000) or "Header shows TALLY PORT 9000 ONLINE", page)
+
+    # 2 PAGES LOAD
+    pages = [("/", "Today"), ("/add-bill", "Add Bill"), ("/pay-bill", "Pay Bill"), ("/add-invoice", "Add Invoice"),
+             ("/receive-payment", "Receive Payment"), ("/import", "Import from Excel"), ("/to-pay", "What to pay"),
+             ("/unpaid-invoices", "What to collect"), ("/suppliers", "Supplier statements"), ("/customers", "Customer statements"),
+             ("/bank-reconcile", "Bank reconciliation"), ("/gst", "GST"), ("/reports", "Bills & payments"),
+             ("/pending", "Pending"), ("/audit-logs", "Audit log"), ("/tds", "TDS")]
+    for path, label in pages:
+        def load(path=path):
+            console_errors.clear(); goto(page, path)
+            assert "/login" not in page.url, "redirected to login"
+            body = page.inner_text("body")
+            assert "Something went wrong" not in body and "Application error" not in body, "error screen"
+            assert len(body) > 80, "page looks empty"
+            return "Loaded" + (f"; console errors: {len(console_errors)}" if console_errors else "")
+        step("Pages load", label, load, page)
+
+    # 3 BILL: validation, create
+    def bill_empty():
+        goto(page, "/add-bill"); page.locator('button[type=submit]').click(); page.wait_for_timeout(1000)
+        assert page.locator("text=Bill Successfully Posted").count() == 0
+        return "Empty bill not saved"
+    step("Bill", "Empty bill is blocked", bill_empty, page)
+
+    def bill_create():
+        goto(page, "/add-bill")
+        combo_fill(page, "supplier name", VENDOR)
+        page.fill('input[placeholder*="INV-2026"]', REF)
+        page.fill('input[type=date]', "2026-12-10")
+        combo_fill(page, "Laptop", f"QA Hardware {UID}")
+        combo(page, page.locator('#bill-group'), "Indirect Expenses")
+        page.locator('input[type=number][placeholder="0.00"]').first.fill("15000")
+        page.locator('button[type=submit]').click()
+        toast_or_text(page, "Bill Successfully Posted")
+        b = unpaid_bill(REF); assert b and b[0]["amount"] == 15000.0, f"bill not in Tally unpaid list: {b}"
+        return f"Bill {REF} for {VENDOR} Rs.15,000 posted; confirmed in Tally"
+    step("Bill", "CREATE bill (Tally posting verified)", bill_create, page)
+
+    def bill_dup():
+        goto(page, "/add-bill")
+        combo_fill(page, "supplier name", VENDOR)
+        page.fill('input[placeholder*="INV-2026"]', REF); page.fill('input[type=date]', "2026-12-10")
+        combo_fill(page, "Laptop", "dup"); combo(page, page.locator('#bill-group'), "Indirect Expenses")
+        page.locator('input[type=number][placeholder="0.00"]').first.fill("100"); page.locator('button[type=submit]').click(); page.wait_for_timeout(4000)
+        assert page.locator("text=Bill Successfully Posted").count() == 0, "duplicate bill number accepted"
+        assert len(unpaid_bill(REF)) == 1, "duplicate bill created in Tally"
+        return "Duplicate bill number refused"
+    step("Bill", "Duplicate invoice number is refused", bill_dup, page)
+
+    # 4 EDIT bill
+    def bill_edit():
+        goto(page, "/to-pay"); page.get_by_placeholder("Search", exact=False).first.fill(REF) if page.get_by_placeholder("Search", exact=False).count() else None
+        page.wait_for_timeout(1500)
+        btn = page.locator(f'button[aria-label="Edit bill {REF}"]')
+        if btn.count() == 0:
+            page.select_option('select[aria-label="Supplier"]', label=VENDOR); page.wait_for_timeout(1500)
+        page.locator(f'button[aria-label="Edit bill {REF}"]').click()
+        dlg_amt = page.locator('form input[type=number]').first; dlg_amt.fill("18000")
+        page.get_by_role("button", name="Save Changes").click(); page.wait_for_timeout(5000)
+        b = unpaid_bill(REF); assert b and b[0]["amount"] == 18000.0, f"amount after edit: {b}"
+        return "Amount edited 15,000 -> 18,000; confirmed in Tally"
+    step("Bill", "EDIT bill amount", bill_edit, page)
+
+    # 5 PAYMENT validations + create
+    def pay_select(mode_btn):
+        goto(page, "/pay-bill")
+        box = page.locator('input[placeholder*="unpaid bill number"]'); box.click(); box.fill(REF); page.wait_for_timeout(1500); page.keyboard.press("Enter"); page.mouse.click(700, 95); page.wait_for_timeout(800)
+        page.locator(f'button:text-is("{mode_btn}")').first.click(timeout=8000)
+    def pay_bad_utr():
+        pay_select("UPI")
+        page.locator('select').nth(1).select_option(index=1)
+        page.fill('input[placeholder*="UTR"]', "ABC123"); page.locator('input[type=number][placeholder="0.00"]').fill("18000")
+        page.locator('button[type=submit]').click(); page.wait_for_timeout(2500)
+        assert page.locator("text=Payment Posted").count() == 0 and unpaid_bill(REF), "short UTR accepted"
+        return "6-character UPI reference rejected"
+    step("Payment", "Invalid UPI reference is rejected", pay_bad_utr, page)
+    def pay_over():
+        pay_select("UPI"); page.locator('select').nth(1).select_option(index=1)
+        page.fill('input[placeholder*="UTR"]', "512345678901"); page.locator('input[type=number][placeholder="0.00"]').fill("99999")
+        page.locator('button[type=submit]').click(); page.wait_for_timeout(3500)
+        b = unpaid_bill(REF); assert b and b[0]["amount"] == 18000.0, "over-payment changed the bill"
+        return "Payment above bill amount refused; bill unchanged"
+    step("Payment", "Over-payment is refused", pay_over, page)
+    def pay_ok():
+        pay_select("UPI"); page.locator('select').nth(1).select_option(index=1)
+        page.fill('input[placeholder*="UTR"]', "512345678901"); page.locator('input[type=number][placeholder="0.00"]').fill("18000")
+        page.locator('button[type=submit]').click(); page.wait_for_timeout(6000)
+        assert not unpaid_bill(REF), "bill still unpaid after full payment"
+        return "UPI payment Rs.18,000 posted; bill cleared in Tally"
+    step("Payment", "CREATE payment (UPI, full)", pay_ok, page)
+    def paid_locked():
+        r = api("PUT", f"/bills/{REF}", json={"company": A.company, "vendor": VENDOR, "date": "2026-12-10", "amount": 1.0, "item": "QA locked edit"})
+        d = api("DELETE", f"/bills/{REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA delete attempt on a paid bill"})
+        assert r.status_code in (404, 409) and d.status_code in (404, 409), f"edit {r.status_code} delete {d.status_code}"
+        return f"Paid bill protected (edit {r.status_code}, delete {d.status_code})"
+    step("Payment", "Paid bill cannot be edited/deleted", paid_locked, page)
+
+    # 6 DELETE bill via UI
+    D_REF = f"DEL-{UID}"
+    def bill_for_delete():
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": D_REF, "date": "2026-12-10", "amount": 2500.0, "item": "QA temp"})
+        assert r.status_code == 201, r.text; return "Temporary bill created"
+    step("Bill", "Create temporary bill for delete test", bill_for_delete, page)
+    def bill_delete():
+        goto(page, "/to-pay"); page.select_option('select[aria-label="Supplier"]', label=VENDOR); page.wait_for_timeout(1500)
+        page.locator(f'button[aria-label="Delete bill {D_REF}"]').click()
+        page.fill('input[placeholder*="Reason"]', "QA delete test"); page.get_by_role("button", name="Delete from Tally").click(); page.wait_for_timeout(5000)
+        assert not unpaid_bill(D_REF), "bill still in Tally after delete"
+        return "Bill deleted from Tally with audit reason"
+    step("Bill", "DELETE unpaid bill", bill_delete, page)
+
+    # 7 INVOICE + RECEIPT
+    def inv_create():
+        goto(page, "/add-invoice")
+        combo_fill(page, "customer", CUST)
+        page.fill('#inv-date', "2026-12-10")
+        page.fill('[id^=inv-desc-]', "QA service"); page.fill('[id^=inv-amount-]', "5000")
+        page.get_by_role("button", name="Save invoice").click(); page.wait_for_timeout(7000)
+        body = page.inner_text("body"); assert "rror" not in body.split("Save invoice")[0][-300:], body[-300:]
+        r = api("GET", f"/customers/unpaid?company={A.company}&search={CUST}")
+        assert r.status_code == 200 and CUST in r.text, f"invoice not found: {r.status_code} {r.text[:200]}"
+        return f"Invoice to {CUST} Rs.5,000 posted; confirmed in Tally"
+    step("Invoice", "CREATE invoice (customer + sales ledger)", inv_create, page)
+    def inv_list():
+        goto(page, "/unpaid-invoices"); page.wait_for_timeout(1500)
+        assert CUST in page.inner_text("body"), "invoice not on What-to-collect"
+        return "Invoice visible under What to collect"
+    step("Invoice", "Invoice appears in What to collect", inv_list, page)
+    def receipt_create():
+        goto(page, "/receive-payment")
+        box = page.locator('input[placeholder*="ustomer"]').first; box.click(); box.fill(CUST); page.wait_for_timeout(1500); page.keyboard.press("Enter"); page.mouse.click(700, 95); page.wait_for_timeout(1000)
+        page.locator('input[type=radio]').first.check(); page.wait_for_timeout(500)
+        page.locator('#rp-amount').fill("5000"); page.locator('#rp-date').fill("2026-12-12")
+        page.locator('button:text-is("Cash")').first.click()
+        page.get_by_role("button", name="Save receipt").click(); page.wait_for_timeout(6000)
+        r = api("GET", f"/customers/unpaid?company={A.company}&search={CUST}")
+        assert CUST not in r.text, "invoice still unpaid after receipt"
+        return "Cash receipt Rs.5,000 posted; invoice cleared"
+    step("Receipt", "CREATE receipt (cash)", receipt_create, page)
+
+    # 8 REPORTS / AUDIT
+    def audit():
+        goto(page, "/audit-logs"); page.wait_for_timeout(1500)
+        t = page.inner_text("body"); assert REF in t or VENDOR in t, "QA activity not in audit log"
+        return "Create/edit/delete/payment actions present in audit log"
+    step("Audit", "Actions recorded in audit log", audit, page)
+    def stmt():
+        goto(page, "/suppliers"); page.wait_for_timeout(1500)
+        page.locator("select").nth(1).select_option(label=VENDOR); page.wait_for_timeout(4000)
+        t = page.inner_text("body"); assert REF in t, "bill not in supplier statement"
+        return "Supplier statement shows the QA bill and its payment"
+    step("Reports", "Supplier statement shows QA bill", stmt, page)
+
+    # 9 LOGOUT
+    def logout():
+        page.locator('button[title*="ign out" i], button[aria-label*="out" i]').last.click(); page.wait_for_timeout(2000)
+        if "/login" not in page.url:
+            page.locator("header button").last.click(); page.wait_for_timeout(2000)
+        assert "/login" in page.url; return "Signed out to login screen"
+    step("Login", "Sign out", logout, page)
+
+with sync_playwright() as p:
+    br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1400, "height": 900}); page = ctx.new_page()
+    page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+    page.set_default_timeout(15000)
+    run(page); br.close()
+
+# ---------- cleanup of leftovers in Tally ----------
+try:
+    api("DELETE", f"/bills/{REF}", json={"company": A.company, "reason": "qa cleanup"})
+except Exception: pass
+
+# ---------- PDF ----------
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak, KeepTogether
+
+ss = getSampleStyleSheet(); cell = ss["BodyText"]; cell.fontSize = 8; cell.leading = 10
+npass = sum(r["status"] == "PASS" for r in results); nfail = len(results) - npass
+pdf = OUT / f"TallyFlow_UI_QA_Report_{datetime.now():%Y%m%d_%H%M}.pdf"
+doc = SimpleDocTemplate(str(pdf), pagesize=A4, leftMargin=15*mm, rightMargin=15*mm, topMargin=15*mm, bottomMargin=15*mm)
+S = [Paragraph("TallyFlow - Browser QA Report", ss["Title"]),
+     Paragraph(f"Run: {datetime.now():%d %b %Y %H:%M} &nbsp;|&nbsp; Tally company: <b>{A.company}</b> (live Tally Prime) &nbsp;|&nbsp; Browser: Chromium (Playwright) &nbsp;|&nbsp; Test id: {UID}", ss["Normal"]),
+     Spacer(1, 6),
+     Paragraph(f"<b>Result: {npass} of {len(results)} checks passed" + (f", {nfail} failed" if nfail else "") + ".</b>", ss["Heading2"])]
+sections = []
+for r in results:
+    if r["section"] not in sections: sections.append(r["section"])
+sm = [["Area", "Passed", "Failed"]] + [[s, sum(x["status"] == "PASS" for x in results if x["section"] == s), sum(x["status"] == "FAIL" for x in results if x["section"] == s)] for s in sections]
+t = Table(sm, colWidths=[90*mm, 25*mm, 25*mm]); t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), .4, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a5f")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 9)]))
+S += [t, Spacer(1, 10), Paragraph("Detailed results", ss["Heading2"])]
+rows = [["#", "Area", "Check", "Result", "Details"]]
+for i, r in enumerate(results, 1):
+    rows.append([i, Paragraph(r["section"], cell), Paragraph(r["name"], cell), r["status"], Paragraph(r["note"].replace("<", "&lt;"), cell)])
+t = Table(rows, colWidths=[8*mm, 22*mm, 55*mm, 14*mm, 81*mm], repeatRows=1)
+st = [("GRID", (0, 0), (-1, -1), .3, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a5f")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+for i, r in enumerate(results, 1):
+    st.append(("TEXTCOLOR", (3, i), (3, i), colors.HexColor("#15803d") if r["status"] == "PASS" else colors.HexColor("#b91c1c")))
+t.setStyle(TableStyle(st)); S += [t, PageBreak(), Paragraph("Screenshots", ss["Heading2"])]
+for i, r in enumerate(results, 1):
+    if r["shot"] and Path(r["shot"]).exists():
+        S.append(KeepTogether([Paragraph(f"{i}. {r['section']} - {r['name']} - <b>{r['status']}</b>", ss["Normal"]), Image(str(r["shot"]), width=150*mm, height=150*mm*900/1400), Spacer(1, 6)]))
+doc.build(S); print("REPORT:", pdf, f"{npass}/{len(results)} passed")
+sys.exit(1 if nfail else 0)

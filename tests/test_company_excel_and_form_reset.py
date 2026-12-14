@@ -8,6 +8,7 @@ from datetime import date
 import openpyxl
 
 from src.tally_service import (
+    get_data_dir,
     sanitize_company_folder_name,
     get_company_excel_path,
     append_bill_to_excel,
@@ -28,17 +29,18 @@ def test_sanitize_company_folder_name():
 def test_get_company_excel_path():
     p_bill = get_company_excel_path("Demo_new", "bill")
     p_pay = get_company_excel_path("Demo_new", "payment")
-    assert p_bill == Path("data/input/Demo_new/Bill_Entry.xlsx")
-    assert p_pay == Path("data/input/Demo_new/Payment_Entry.xlsx")
+    base = get_data_dir() / "data" / "input"
+    assert p_bill == base / "Demo_new" / "Bill_Entry.xlsx"
+    assert p_pay == base / "Demo_new" / "Payment_Entry.xlsx"
 
     # When no company is provided, fallback to root input
     p_root_bill = get_company_excel_path(None, "bill")
-    assert p_root_bill == Path("data/input/Bill_Entry.xlsx")
+    assert p_root_bill == base / "Bill_Entry.xlsx"
 
 
 def test_company_excel_isolation():
     test_comp = "Test_Demo_New"
-    comp_dir = Path("data/input") / test_comp
+    comp_dir = get_data_dir() / "data" / "input" / test_comp
 
     # Ensure clean state before test
     if comp_dir.exists():

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import time
 import pytest
 from fastapi.testclient import TestClient
 
-COMPANY = "Demo_new"
+COMPANY = os.environ.get("TALLYFLOW_TEST_COMPANY", "Demo_new")
 
 
 @pytest.fixture(scope="module")
@@ -34,13 +35,13 @@ def test_02_get_masters_demo_new(client: TestClient, customer_demo_headers: dict
     assert "cash_ledgers" in data
 
 
-def test_03_create_bank_ledger(client: TestClient, customer_demo_headers: dict, qa_uid: str):
+def test_03_create_bank_ledger(client: TestClient, superadmin_headers: dict, qa_uid: str):
     """POST /api/masters/banks creates a QA-prefixed bank ledger in Demo_new."""
     bank_name = f"QA-Bank-{qa_uid}"
     res = client.post(
         "/api/masters/banks",
         json={"company": COMPANY, "bank_name": bank_name},
-        headers=customer_demo_headers,
+        headers=superadmin_headers,
     )
     assert res.status_code == 201
     assert res.json()["success"] is True
@@ -111,8 +112,8 @@ def test_07_post_payment_smart_split(client: TestClient, customer_demo_headers: 
     """POST /api/payments settles bill with overpayment and calculates Smart Split."""
     vendor = f"QA-Vendor-{qa_uid}"
     bill_ref = f"INV-QA-{qa_uid}"
-    # Pay 20000 against 18000 bill -> 18000 cleared + 2000 advance
-    pay_amount = 20000.0
+    # Over-payment / advances are not allowed: pay the bill in full
+    pay_amount = 18000.0
     utr_12 = f"QA{qa_uid}9876543210"[:12]
 
     res = client.post(

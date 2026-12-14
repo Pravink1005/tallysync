@@ -98,7 +98,7 @@ class TestTallyService(unittest.TestCase):
 
     def test_05_multi_mode_cash_and_gpay(self):
         # Test Cash payment (no bank allocation)
-        c_vendor = "Test Local Stationery Mart"
+        c_vendor = f"Test Local Stationery Mart {int(__import__('time').time()) % 100000}"
         c_bill = post_single_bill("Demo", "20260320", c_vendor, "Sundry Creditors", "Office Supplies (Direct Expenses)", "Direct Expenses", 1500.00)
         self.assertTrue(c_bill["success"])
         c_pay = post_single_payment("Demo", "20260320", c_vendor, 1500.00, "Cash", "Cash")
@@ -108,7 +108,7 @@ class TestTallyService(unittest.TestCase):
         print("[TEST 05A] Cash Mode Test: Bill Rs. 1,500 + Cash Payment Rs. 1,500 -> Balance Rs. 0.00")
 
         # Test GPay / UPI payment
-        u_vendor = "Test Digital Cloud Hosting"
+        u_vendor = f"Test Digital Cloud Hosting {int(__import__('time').time()) % 100000}"
         u_bill = post_single_bill("Demo", "20260322", u_vendor, "Sundry Creditors", "Software Cloud Subscriptions", "Indirect Expenses", 3500.00)
         self.assertTrue(u_bill["success"])
         u_pay = post_single_payment("Demo", "20260322", u_vendor, 3500.00, "GPay / UPI", "Canara Bank", cheque_no="UPI-REF-98124098")

@@ -1,6 +1,7 @@
 """Concurrency (20 parallel writers) and Parity verification between src/ and API."""
 
 from __future__ import annotations
+import os
 
 import concurrent.futures
 import json
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from src.tally_service import post_single_bill, get_vendor_statement
 
-COMPANY = "Demo_new"
+COMPANY = os.environ.get("TALLYFLOW_TEST_COMPANY", "Demo_new")
 
 
 def test_concurrency_20_parallel_bills(client: TestClient, customer_demo_headers: dict):

@@ -52,3 +52,6 @@ Thumbs.db
 
 # Voucher folders TallyFlow writes when it runs from this folder (user data, not source)
 vouchers/
+
+# Generated browser QA reports
+tests/e2e/report/

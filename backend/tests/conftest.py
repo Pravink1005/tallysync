@@ -119,7 +119,7 @@ def seed_test_users(TestingSessionLocal):
             password_hash=hash_password("DemoCustomerPass123!"),
             role="customer",
             full_name="QA Customer Demo",
-            assigned_companies="Demo_new",
+            assigned_companies=os.environ.get("TALLYFLOW_TEST_COMPANY", "Demo_new"),
             permissions="add_bill,pay_bill,unpaid_bills,all_suppliers",
             is_active=1,
             created_by="superadmin",
@@ -235,7 +235,7 @@ def customer_demo_token() -> str:
         "sub": "qa_customer_demo",
         "role": "customer",
         "permissions": ["add_bill", "pay_bill", "unpaid_bills", "all_suppliers"],
-        "assigned_companies": ["Demo_new"],
+        "assigned_companies": [os.environ.get("TALLYFLOW_TEST_COMPANY", "Demo_new")],
         "must_change_password": False,
         "full_name": "QA Customer Demo",
     }
