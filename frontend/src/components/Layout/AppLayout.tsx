@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -15,15 +15,32 @@ export const AppLayout: React.FC = () => {
   const { user } = useAuth();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserMgmtOpen, setIsUserMgmtOpen] = useState(false);
-  // The menu is open on a wide screen and a narrow strip of icons on a small one; the button remembers the choice
-  const [rail, setRail] = useState<boolean>(() => {
+  // The menu is open on a wide screen and a narrow strip of icons on a small one; the button remembers the choice.
+  // On a phone-width window it is always the strip unless opened just now, whatever was saved on a wide screen.
+  const [saved, setSaved] = useState<boolean | null>(() => {
     try {
-      const saved = localStorage.getItem('tallyflow_menu');
-      if (saved === 'rail' || saved === 'open') return saved === 'rail';
+      const v = localStorage.getItem('tallyflow_menu');
+      if (v === 'rail' || v === 'open') return v === 'rail';
     } catch { /* not important */ }
-    return typeof window !== 'undefined' && window.innerWidth < 1400;
+    return null;
   });
-  const toggleRail = () => setRail((r) => { try { localStorage.setItem('tallyflow_menu', r ? 'open' : 'rail'); } catch { /* ok */ } return !r; });
+  const [width, setWidth] = useState(() => window.innerWidth);
+  const [openedOnPhone, setOpenedOnPhone] = useState(false);
+  useEffect(() => {
+    const onResize = () => {
+      setWidth(window.innerWidth);
+      if (window.innerWidth >= 768) setOpenedOnPhone(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const phone = width < 768;
+  const rail = phone ? !openedOnPhone : saved ?? width < 1400;
+  const toggleRail = () => {
+    if (phone) { setOpenedOnPhone((o) => !o); return; }
+    try { localStorage.setItem('tallyflow_menu', rail ? 'open' : 'rail'); } catch { /* ok */ }
+    setSaved(!rail);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-text">

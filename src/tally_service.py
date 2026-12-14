@@ -123,7 +123,7 @@ def send_tally_xml(xml_bytes: bytes, host: str | None = None, port: int | None =
         with urlopen(req, timeout=timeout) as resp:
             return sanitize_xml(resp.read())
     except Exception as exc:
-        return f"<RESPONSE><STATUS>Failed</STATUS><LINEERROR>{exc}</LINEERROR><ERRORS>1</ERRORS></RESPONSE>"
+        return f"<RESPONSE><STATUS>Failed</STATUS><LINEERROR>{_xml_escape(str(exc))}</LINEERROR><ERRORS>1</ERRORS></RESPONSE>"
 
 
 def parse_response_status(response_text: str) -> dict:
@@ -341,6 +341,13 @@ def voucher_with_tag_exists(
     return find_voucher_by_tag(company, date_str, narration_tag, host, port) is not None
 
 
+def _in_books(v: ET.Element) -> bool:
+    """False for a cancelled or optional voucher. A collection returns both, but neither is in the accounts
+    (Tally leaves them out of every report), so they must not count as a bill, payment or entry. Queries that
+    use this must FETCH IsCancelled and IsOptional."""
+    return not any((v.findtext(tag) or "").strip().lower() == "yes" for tag in ("ISCANCELLED", "ISOPTIONAL"))
+
+
 def get_cash_payments(
     company: str,
     date_from: str,
@@ -363,7 +370,7 @@ def get_cash_payments(
         f'<SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">{date_from}</SVFROMDATE><SVTODATE TYPE="Date">{date_to}</SVTODATE>'
         '</STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="TFCashPayments"><TYPE>Voucher</TYPE>'
-        '<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        '<FETCH>Date,VoucherTypeName,VoucherNumber,Narration,IsCancelled,IsOptional,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
         '</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
     raw = send_tally_xml(query, host, port)
@@ -374,6 +381,8 @@ def get_cash_payments(
     cash = {c.strip().lower() for c in cash_ledgers}
     out = []
     for v in root.iter("VOUCHER"):
+        if not _in_books(v):
+            continue
         entries = []
         for e in v.findall(".//ALLLEDGERENTRIES.LIST"):
             name = (e.findtext("LEDGERNAME") or "").strip()
@@ -800,6 +809,36 @@ def set_ledger_pan(company: str, ledger_name: str, pan: str, host: str | None = 
     return parse_response_status(send_tally_xml(xml_bytes, host, port))
 
 
+def _master_names(company: str, kind: str, host: str | None = None, port: int | None = None) -> set[str] | None:
+    """The company's LEDGER or GROUP names (lower case); None when Tally's answer cannot be read.
+
+    Needed because Tally treats a 'Create' for a name it already has as an 'Alter': it would MOVE the
+    user's ledger or group to the parent sent. So a master is only ever created after this check."""
+    query = (
+        f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>TFNames</ID></HEADER>'
+        f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>'
+        f'<TDL><TDLMESSAGE><COLLECTION NAME="TFNames"><TYPE>{kind.title()}</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL>'
+        f'</DESC></BODY></ENVELOPE>'
+    ).encode("utf-8")
+    raw = send_tally_xml(query, host, port)
+    if "<LINEERROR>" in raw:
+        return None
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return None
+    return {(m.get("NAME") or m.findtext("NAME") or "").strip().lower() for m in root.findall(f".//{kind.upper()}")} - {""}
+
+
+def _already_there() -> dict:
+    return {"success": True, "created": 0, "altered": 0, "deleted": 0, "errors": 0, "line_error": None, "already_exists": True}
+
+
+def _names_unreadable(name: str) -> dict:
+    why = f"Could not read the list of names from Tally, so '{name}' was not created (nothing was changed)."
+    return {"success": False, "created": 0, "altered": 0, "deleted": 0, "errors": 1, "line_error": why, "message": why}
+
+
 def ensure_master_ledger(
     company: str,
     ledger_name: str,
@@ -812,6 +851,12 @@ def ensure_master_ledger(
     `billwise=True`: keep bill-by-bill details (a supplier in a sub-group of Sundry Creditors, e.g. "Local Suppliers")."""
     ledger_name = ledger_name.strip()
     parent_group = parent_group.strip()
+
+    ledgers = _master_names(company, "ledger", host, port)
+    if ledgers is None:
+        return _names_unreadable(ledger_name)
+    if ledger_name.lower() in ledgers:
+        return _already_there()                        # an existing ledger keeps its group and settings
 
     envelope = ET.Element("ENVELOPE")
     header = ET.SubElement(envelope, "HEADER")
@@ -827,7 +872,10 @@ def ensure_master_ledger(
 
     # If parent is a custom / user-defined group not built into Tally Prime,
     # automatically create the Group in Tally Prime first!
-    if parent_group and parent_group.strip().lower() not in STANDARD_TALLY_BUILTIN_GROUPS:
+    groups = None
+    if parent_group and parent_group.lower() not in STANDARD_TALLY_BUILTIN_GROUPS:
+        groups = _master_names(company, "group", host, port)
+    if groups is not None and parent_group.lower() not in groups:
         low = parent_group.strip().lower()
         if any(w in low for w in ["asset", "machine", "machinery", "computer", "laptop", "equipment", "vehicle", "furniture", "building"]):
             super_group = "Fixed Assets"
@@ -881,29 +929,6 @@ def ensure_master_ledger(
         retry_resp = send_tally_xml(xml_bytes, host, port)
         status = parse_response_status(retry_resp)
 
-    # If ledger already exists in Tally, send Alter to ensure any updated parent group is applied
-    if status.get("errors", 0) > 0 and "already exists" in (status.get("line_error") or "").lower():
-        alt_envelope = ET.Element("ENVELOPE")
-        alt_header = ET.SubElement(alt_envelope, "HEADER")
-        ET.SubElement(alt_header, "VERSION").text = "1"
-        ET.SubElement(alt_header, "TALLYREQUEST").text = "Import"
-        ET.SubElement(alt_header, "TYPE").text = "Data"
-        ET.SubElement(alt_header, "ID").text = "All Masters"
-        alt_body = ET.SubElement(alt_envelope, "BODY")
-        alt_desc = ET.SubElement(alt_body, "DESC")
-        alt_static_vars = ET.SubElement(alt_desc, "STATICVARIABLES")
-        ET.SubElement(alt_static_vars, "SVCURRENTCOMPANY").text = company
-        alt_data = ET.SubElement(alt_body, "DATA")
-        alt_msg = ET.SubElement(alt_data, "TALLYMESSAGE")
-        alt_l = ET.SubElement(alt_msg, "LEDGER", {"NAME": ledger_name, "ACTION": "Alter"})
-        ET.SubElement(alt_l, "NAME").text = ledger_name
-        ET.SubElement(alt_l, "PARENT").text = parent_group
-        alt_bytes = ET.tostring(alt_envelope, encoding="utf-8", xml_declaration=True)
-        alt_resp = send_tally_xml(alt_bytes, host, port)
-        alt_status = parse_response_status(alt_resp)
-        if alt_status.get("success"):
-            return alt_status
-
     return status
 
 
@@ -919,6 +944,12 @@ def ensure_tally_group(
     parent_group = parent_group.strip() or "Primary"
     if not check_tally_online(host, port):
         return {"success": True, "created": 1, "errors": 0, "offline": True}
+
+    groups = _master_names(company, "group", host, port)
+    if groups is None:
+        return _names_unreadable(group_name)
+    if group_name.lower() in groups:
+        return _already_there()                        # an existing group is never moved
 
     grp_env = ET.Element("ENVELOPE")
     g_h = ET.SubElement(grp_env, "HEADER")
@@ -1469,8 +1500,13 @@ def create_master_if_new(
     host: str | None = None,
     port: int | None = None,
 ) -> dict:
-    """Create a LEDGER or GROUP. Only ever 'Create': an existing master is never altered or moved."""
+    """Create a LEDGER or GROUP. An existing master is never altered or moved: nothing is sent for it."""
     tag = "GROUP" if kind.upper() == "GROUP" else "LEDGER"
+    names = _master_names(company, tag, host, port)
+    if names is None:
+        return _names_unreadable(name)
+    if name.strip().lower() in names:
+        return _already_there()
     extra = "<ISBILLWISEON>Yes</ISBILLWISEON>" if billwise and tag == "LEDGER" else ""
     xml = (f'<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>All Masters</ID></HEADER>'
            f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></DESC>'
@@ -1976,7 +2012,7 @@ def _vendor_vouchers_query(company: str) -> bytes:
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="VendorVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Narration,Reference,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount,AllLedgerEntries.BillAllocations.BillCreditPeriod</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Narration,Reference,IsCancelled,IsOptional,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount,AllLedgerEntries.BillAllocations.Name,AllLedgerEntries.BillAllocations.BillType,AllLedgerEntries.BillAllocations.Amount,AllLedgerEntries.BillAllocations.BillCreditPeriod</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
@@ -1996,7 +2032,7 @@ def _party_transactions(root: ET.Element, names_lower: set[str], side: str = "su
         v_narr = v.findtext("NARRATION") or ""
         v_ref = v.findtext("REFERENCE") or ""
         v_mid = (v.findtext("MASTERID") or "").strip()
-        if not v_date or not v_type:
+        if not v_date or not v_type or not _in_books(v):
             continue
         entries = v.findall(".//ALLLEDGERENTRIES.LIST")
         ledgers = [(e.findtext("LEDGERNAME") or "").strip() for e in entries]
@@ -2441,7 +2477,7 @@ def get_all_vouchers_summary(company: str = "Demo", host: str | None = None, por
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{company}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">20200101</SVFROMDATE><SVTODATE TYPE="Date">20351231</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="SummaryColl"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,IsCancelled,IsOptional</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
@@ -2461,6 +2497,8 @@ def get_all_vouchers_summary(company: str = "Demo", host: str | None = None, por
     journals = 0
     payments = 0
     for v in root.findall(".//VOUCHER"):
+        if not _in_books(v):
+            continue
         t = v.findtext("VOUCHERTYPENAME")
         if t == "Journal":
             journals += 1
@@ -2950,7 +2988,7 @@ def _gst_vouchers_query(company: str, date_from: str, date_to: str) -> bytes:
         f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
         f'<SVFROMDATE TYPE="Date">{date_from}</SVFROMDATE><SVTODATE TYPE="Date">{date_to}</SVTODATE></STATICVARIABLES>'
         f'<TDL><TDLMESSAGE><COLLECTION NAME="GstVouchers"><TYPE>Voucher</TYPE>'
-        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,PartyLedgerName,Narration,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
+        f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,PartyLedgerName,Narration,IsCancelled,IsOptional,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>'
         f'</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
     ).encode("utf-8")
 
@@ -2967,7 +3005,7 @@ def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | Non
     out: list[dict] = []
     for v in root.findall(".//VOUCHER"):
         d = (v.findtext("DATE") or "").strip()
-        if not d or not (f <= d[:8] <= t):          # a collection can ignore the dates: filter here as well
+        if not d or not (f <= d[:8] <= t) or not _in_books(v):   # a collection can ignore the dates: filter here as well
             continue
         lines = []
         for e in v.findall(".//ALLLEDGERENTRIES.LIST"):
@@ -3151,7 +3189,7 @@ def get_bank_entries(company: str, bank_ledger: str, date_from: str, date_to: st
          f'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>{_xml_escape(company)}</SVCURRENTCOMPANY><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'
          f'<SVFROMDATE TYPE="Date">{f}</SVFROMDATE><SVTODATE TYPE="Date">{t}</SVTODATE></STATICVARIABLES>'
          f'<TDL><TDLMESSAGE><COLLECTION NAME="TFBankVch"><TYPE>Voucher</TYPE>'
-         f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,Narration,PartyLedgerName,AllLedgerEntries.LedgerName,'
+         f'<FETCH>Date,VoucherTypeName,VoucherNumber,MasterID,Reference,Narration,PartyLedgerName,IsCancelled,IsOptional,AllLedgerEntries.LedgerName,'
          f'AllLedgerEntries.Amount,AllLedgerEntries.BankAllocations.InstrumentNumber,AllLedgerEntries.BankAllocations.InstrumentDate,'
          f'AllLedgerEntries.BankAllocations.TransactionType</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>').encode("utf-8")
     root = ET.fromstring(send_tally_xml(q, host, port, timeout=90))
@@ -3159,7 +3197,7 @@ def get_bank_entries(company: str, bank_ledger: str, date_from: str, date_to: st
     out: list[dict] = []
     for v in root.findall(".//VOUCHER"):
         d = (v.findtext("DATE") or "").strip()[:8]
-        if not d or not (f <= d <= t):
+        if not d or not (f <= d <= t) or not _in_books(v):
             continue
         total, refs, others = Decimal(0), [], []
         for e in v.findall(".//ALLLEDGERENTRIES.LIST"):

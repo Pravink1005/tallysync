@@ -5,12 +5,15 @@ checks each result with the API, and writes a PDF report.
 
     set TALLYFLOW_DATA_DIR=<throw-away folder>
     python -m uvicorn backend.app.main:app --port 8765
-    python tests/e2e/run_ui_qa.py [--base http://127.0.0.1:8765] [--company Demo] [--out <folder>]
+    python tests/e2e/run_ui_qa.py [--base http://127.0.0.1:8765] [--company Demo] [--date YYYY-MM-DD] [--out <folder>]
+
+--company must be a test company open in Tally with at least one bank ledger. --date is the day the
+vouchers are posted around (default today).
 """
 from __future__ import annotations
 
 import argparse, sys, time, traceback
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -21,11 +24,15 @@ ap.add_argument("--base", default="http://127.0.0.1:8765")
 ap.add_argument("--company", default="Demo")
 ap.add_argument("--user", default="admin")
 ap.add_argument("--password", default="Admin@2026Secure")
+ap.add_argument("--date", type=date.fromisoformat, default=date.today())
 ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "report"))
 A = ap.parse_args()
 OUT = Path(A.out); SHOTS = OUT / "shots"; SHOTS.mkdir(parents=True, exist_ok=True)
 UID = f"QAPW{int(time.time()) % 100000}"
 VENDOR, REF, CUST, INV = f"QA-Vendor-{UID}", f"INV-{UID}", f"QA-Cust-{UID}", f"SI-{UID}"
+BILL_DATE, LATER_DATE, PAY_DATE = [(A.date - timedelta(days=n)).isoformat() for n in (2, 1, 0)]
+_fy = A.date - timedelta(days=2)
+FY_START = date(_fy.year if _fy.month >= 4 else _fy.year - 1, 4, 1).isoformat()
 results: list[dict] = []
 console_errors: list[str] = []
 
@@ -57,10 +64,18 @@ def toast_or_text(page, text, timeout=25000):
 
 def pick_company(page):
     sel = page.locator("select").first
-    if sel.count() == 0 or "Demo" not in (sel.inner_text() or ""):
-        return
+    if sel.count() == 0 or A.company not in sel.locator("option").evaluate_all("os => os.map(o => o.value)"):
+        return                                              # the first list on this page is not the company list
     if sel.input_value() != A.company:
         sel.select_option(A.company); page.wait_for_timeout(1500)
+
+def pick_bank(page):
+    """Choose the first real bank in the bank list (the second list on the payment screen)."""
+    box = page.locator('select').nth(1)
+    values = box.locator("option").evaluate_all("os => os.map(o => o.value)")
+    real = [v for v in values if v]
+    assert real, f"company {A.company} has no bank ledger"
+    box.select_option(real[0])
 
 def goto(page, path):
     page.goto(A.base + path); page.wait_for_load_state("networkidle"); page.wait_for_timeout(800); pick_company(page)
@@ -120,7 +135,7 @@ def run(page):
         goto(page, "/add-bill")
         combo_fill(page, "supplier name", VENDOR)
         page.fill('input[placeholder*="INV-2026"]', REF)
-        page.fill('input[type=date]', "2026-12-10")
+        page.fill('input[type=date]', BILL_DATE)
         combo_fill(page, "Laptop", f"QA Hardware {UID}")
         combo(page, page.locator('#bill-group'), "Indirect Expenses")
         page.locator('input[type=number][placeholder="0.00"]').first.fill("15000")
@@ -133,7 +148,7 @@ def run(page):
     def bill_dup():
         goto(page, "/add-bill")
         combo_fill(page, "supplier name", VENDOR)
-        page.fill('input[placeholder*="INV-2026"]', REF); page.fill('input[type=date]', "2026-12-10")
+        page.fill('input[placeholder*="INV-2026"]', REF); page.fill('input[type=date]', BILL_DATE)
         combo_fill(page, "Laptop", "dup"); combo(page, page.locator('#bill-group'), "Indirect Expenses")
         page.locator('input[type=number][placeholder="0.00"]').first.fill("100"); page.locator('button[type=submit]').click(); page.wait_for_timeout(4000)
         assert page.locator("text=Bill Successfully Posted").count() == 0, "duplicate bill number accepted"
@@ -162,28 +177,28 @@ def run(page):
         page.locator(f'button:text-is("{mode_btn}")').first.click(timeout=8000)
     def pay_bad_utr():
         pay_select("UPI")
-        page.locator('select').nth(1).select_option(index=1)
+        pick_bank(page)
         page.fill('input[placeholder*="UTR"]', "ABC123"); page.locator('input[type=number][placeholder="0.00"]').fill("18000")
         page.locator('button[type=submit]').click(); page.wait_for_timeout(2500)
         assert page.locator("text=Payment Posted").count() == 0 and unpaid_bill(REF), "short UTR accepted"
         return "6-character UPI reference rejected"
     step("Payment", "Invalid UPI reference is rejected", pay_bad_utr, page)
     def pay_over():
-        pay_select("UPI"); page.locator('select').nth(1).select_option(index=1)
+        pay_select("UPI"); pick_bank(page)
         page.fill('input[placeholder*="UTR"]', "512345678901"); page.locator('input[type=number][placeholder="0.00"]').fill("99999")
         page.locator('button[type=submit]').click(); page.wait_for_timeout(3500)
         b = unpaid_bill(REF); assert b and b[0]["amount"] == 18000.0, "over-payment changed the bill"
         return "Payment above bill amount refused; bill unchanged"
     step("Payment", "Over-payment is refused", pay_over, page)
     def pay_ok():
-        pay_select("UPI"); page.locator('select').nth(1).select_option(index=1)
+        pay_select("UPI"); pick_bank(page)
         page.fill('input[placeholder*="UTR"]', "512345678901"); page.locator('input[type=number][placeholder="0.00"]').fill("18000")
         page.locator('button[type=submit]').click(); page.wait_for_timeout(6000)
         assert not unpaid_bill(REF), "bill still unpaid after full payment"
         return "UPI payment Rs.18,000 posted; bill cleared in Tally"
     step("Payment", "CREATE payment (UPI, full)", pay_ok, page)
     def paid_locked():
-        r = api("PUT", f"/bills/{REF}", json={"company": A.company, "vendor": VENDOR, "date": "2026-12-10", "amount": 1.0, "item": "QA locked edit"})
+        r = api("PUT", f"/bills/{REF}", json={"company": A.company, "vendor": VENDOR, "date": BILL_DATE, "amount": 1.0, "item": "QA locked edit"})
         d = api("DELETE", f"/bills/{REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA delete attempt on a paid bill"})
         assert r.status_code in (404, 409) and d.status_code in (404, 409), f"edit {r.status_code} delete {d.status_code}"
         return f"Paid bill protected (edit {r.status_code}, delete {d.status_code})"
@@ -192,7 +207,7 @@ def run(page):
     # 6 DELETE bill via UI
     D_REF = f"DEL-{UID}"
     def bill_for_delete():
-        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": D_REF, "date": "2026-12-10", "amount": 2500.0, "item": "QA temp"})
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": D_REF, "date": BILL_DATE, "amount": 2500.0, "item": "QA temp"})
         assert r.status_code == 201, r.text; return "Temporary bill created"
     step("Bill", "Create temporary bill for delete test", bill_for_delete, page)
     def bill_delete():
@@ -207,7 +222,7 @@ def run(page):
     def inv_create():
         goto(page, "/add-invoice")
         combo_fill(page, "customer", CUST)
-        page.fill('#inv-date', "2026-12-10")
+        page.fill('#inv-date', BILL_DATE)
         page.fill('[id^=inv-desc-]', "QA service"); page.fill('[id^=inv-amount-]', "5000")
         page.get_by_role("button", name="Save invoice").click(); page.wait_for_timeout(7000)
         body = page.inner_text("body"); assert "rror" not in body.split("Save invoice")[0][-300:], body[-300:]
@@ -224,7 +239,7 @@ def run(page):
         goto(page, "/receive-payment")
         box = page.locator('input[placeholder*="ustomer"]').first; box.click(); box.fill(CUST); page.wait_for_timeout(1500); page.keyboard.press("Enter"); page.mouse.click(700, 95); page.wait_for_timeout(1000)
         page.locator('input[type=radio]').first.check(); page.wait_for_timeout(500)
-        page.locator('#rp-amount').fill("5000"); page.locator('#rp-date').fill("2026-12-12")
+        page.locator('#rp-amount').fill("5000"); page.locator('#rp-date').fill(PAY_DATE)
         page.locator('button:text-is("Cash")').first.click()
         page.get_by_role("button", name="Save receipt").click(); page.wait_for_timeout(6000)
         r = api("GET", f"/customers/unpaid?company={A.company}&search={CUST}")
@@ -246,7 +261,7 @@ def run(page):
     step("Reports", "Supplier statement shows QA bill", stmt, page)
 
     # 8b PROFIT & LOSS
-    def pl_api(frm="2026-04-01", to="2026-12-31"):
+    def pl_api(frm=FY_START, to=PAY_DATE):
         r = api("GET", f"/reports/profit-loss?company={A.company}&date_from={frm}&date_to={to}"); assert r.status_code == 200, r.text
         return r.json()
     def money(t):
@@ -274,7 +289,7 @@ def run(page):
     PL_REF = f"PL-{UID}"
     def pl_live_update():
         before = pl_api()["sections"]["indirect_expense"]["amount"]
-        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": PL_REF, "date": "2026-12-11", "amount": 777.0, "item": f"QA PL Expense {UID}", "group": "Indirect Expenses"})
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": PL_REF, "date": LATER_DATE, "amount": 777.0, "item": f"QA PL Expense {UID}", "group": "Indirect Expenses"})
         assert r.status_code == 201, r.text
         page.reload(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
         after = pl_api()["sections"]["indirect_expense"]["amount"]
@@ -295,7 +310,7 @@ def run(page):
     step("Profit & Loss", "Click a ledger / group to see its vouchers", pl_drill, page)
     def pl_dates():
         page.get_by_label("From", exact=True).fill("2030-01-01"); page.wait_for_timeout(800)
-        assert "From date must be on or before" in page.inner_text("body"); page.get_by_label("From", exact=True).fill("2026-04-01"); page.wait_for_timeout(800)
+        assert "From date must be on or before" in page.inner_text("body"); page.get_by_label("From", exact=True).fill(FY_START); page.wait_for_timeout(800)
         page.get_by_role("button", name="This month").click(); page.wait_for_timeout(500)
         page.get_by_text("Trading Account").first.wait_for(timeout=40000)
         page.get_by_role("button", name="This FY").click(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
@@ -381,16 +396,19 @@ def run(page):
     except Exception: pass
     def pl_other_companies():
         out = []
-        for c in ("Pratice", "PK"):
-            r = api("GET", f"/reports/profit-loss?company={c}&date_from=2026-04-01&date_to=2026-12-31")
+        others = [c for c in api("GET", "/companies").json()["companies"] if c != A.company]
+        for c in others:
+            r = api("GET", f"/reports/profit-loss?company={c}&date_from={FY_START}&date_to={PAY_DATE}")
             if r.status_code == 409: continue
             assert r.status_code == 200, f"{c}: {r.status_code} {r.text[:200]}"
-            j = r.json(); assert j["check"]["match"] is True, (c, j["check"]); out.append(f"{c} {j['profit_loss']['net']:,.2f}")
-        assert out, "no other company open"
-        return "Other companies also match Tally: " + "; ".join(out)
+            j = r.json()
+            if not j["check"]["checked"]: continue          # books begin elsewhere: nothing to compare with
+            assert j["check"]["match"] is True, (c, j["check"]); out.append(f"{c} {j['profit_loss']['net']:,.2f}")
+            if len(out) == 2: break
+        return "Other companies also match Tally: " + "; ".join(out) if out else "Skipped: no other comparable company is open"
     step("Profit & Loss", "Other companies match Tally too", pl_other_companies, page)
     def pl_denied():
-        r = requests.get(f"{A.base}/api/reports/profit-loss?company={A.company}&date_from=2026-04-01&date_to=2026-12-31", timeout=30)
+        r = requests.get(f"{A.base}/api/reports/profit-loss?company={A.company}&date_from={FY_START}&date_to={PAY_DATE}", timeout=30)
         assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
     step("Profit & Loss", "API refuses a request without login", pl_denied, page)
 

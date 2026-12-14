@@ -402,3 +402,18 @@ def test_live_matches_tally_balance_sheet(client, superadmin_headers):
     assert totals[0][1] == totals[0][3] == j["trading"]["debit_total"] and totals[1][1] == totals[1][3] == j["profit_loss"]["debit_total"]
     p = client.get(f"/api/reports/profit-loss?company={company}&date_from={books}&date_to=2026-12-31&format=pdf", headers=superadmin_headers)
     assert p.status_code == 200 and p.content[:5] == b"%PDF-"
+
+
+def test_pdf_profit_and_loss_lines_are_coloured_label_and_amount(monkeypatch):
+    """A Paragraph ignores the table's TEXTCOLOR, so the label carries its own colour."""
+    from reportlab import platypus
+    from backend.app.services import profit_loss as pl
+    seen = []
+    real = platypus.Paragraph
+    monkeypatch.setattr(platypus, "Paragraph", lambda text, *a, **kw: (seen.append(text), real(text, *a, **kw))[1])
+    row = lambda label, tone: {"key": label, "label": label, "amount": 5, "level": 0, "tone": tone, "zero": False}  # noqa: E731
+    monkeypatch.setattr(pl, "_blocks", lambda *a: [("Vertical", [row("Gross Profit", "good"), row("Nett Loss", "bad")], None, 0, 0)])
+    monkeypatch.setattr(pl, "_title", lambda r: ["Co", "Profit & Loss A/c", "period"])
+    assert pl.to_pdf({"company": "Co"}, view="vertical").startswith(b"%PDF")
+    assert "<font color='#15803D'><b>Gross Profit</b></font>" in seen
+    assert "<font color='#B91C1C'><b>Nett Loss</b></font>" in seen

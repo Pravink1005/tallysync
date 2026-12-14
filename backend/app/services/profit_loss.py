@@ -348,7 +348,11 @@ def to_pdf(report: Dict[str, Any], view: str = "t", show_zero: bool = False, det
         if row is None:
             return ["", ""]
         pad = "&nbsp;" * (6 if row["level"] else 0)
-        lab = Paragraph(f"{pad}{'<b>' if row['level'] == 0 else ''}{escape(row['label'])}{'</b>' if row['level'] == 0 else ''}", small)
+        bold = row["level"] == 0 or row.get("tone") in ("good", "bad")
+        text = f"<b>{escape(row['label'])}</b>" if bold else escape(row["label"])
+        if row.get("tone") in ("good", "bad"):                      # a Paragraph ignores the table's TEXTCOLOR
+            text = f"<font color='{'#15803D' if row['tone'] == 'good' else '#B91C1C'}'>{text}</font>"
+        lab = Paragraph(pad + text, small)
         return [lab, m(row["amount"])]
 
     for heading, left, right, lt, rt in _blocks(report, view, show_zero, detailed):

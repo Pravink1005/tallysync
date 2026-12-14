@@ -191,7 +191,7 @@ export const ProfitLossPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
             <StatCard label="Total revenue" value={formatINR(d.cards.revenue)} sub="Sales and other income" />
-            <StatCard label="Gross profit" value={formatINR(d.cards.gross)} tone={d.cards.gross < 0 ? 'error' : 'default'} sub={d.cards.gross_pct == null ? 'No sales in this period' : `${d.cards.gross_pct}% of sales`} />
+            <StatCard label="Gross profit" value={formatINR(d.cards.gross)} tone={d.cards.gross < 0 ? 'error' : 'default'} sub={d.cards.gross_pct == null ? 'No sales in this period' : `${d.cards.gross_pct}% of ${Number(d.sections.direct_income.amount) ? 'sales & direct income' : 'sales'}`} />
             <StatCard label="Total expenses" value={formatINR(d.cards.expenses)} sub="Purchases and expenses" />
             <StatCard label={net >= 0 ? 'Nett profit' : 'Nett loss'} value={formatINR(Math.abs(net))} tone={net >= 0 ? 'success' : 'error'}
               sub={d.check.checked ? (d.check.match ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" /> Matches Tally's Balance Sheet</span> : <span className="text-error">Does not match Tally's Balance Sheet</span>) : 'For this period'} />
