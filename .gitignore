@@ -33,6 +33,7 @@ dist/
 release/
 archive/
 *.exe
+Master Split.xlsx
 
 # Backups & scratch
 data/backup/
