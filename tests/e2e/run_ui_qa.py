@@ -51,7 +51,7 @@ def step(section, name, fn, page):
     try:
         note = fn() or ""
     except Exception as e:  # noqa: BLE001
-        status, note = "FAIL", f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
+        status, note = "FAIL", f"{type(e).__name__}: {(str(e).splitlines() or ['(no message)'])[0][:300]}"
         traceback.print_exc()
     shot = SHOTS / f"{len(results)+1:02d}.png"
     try: page.screenshot(path=str(shot))
@@ -411,6 +411,88 @@ def run(page):
         r = requests.get(f"{A.base}/api/reports/profit-loss?company={A.company}&date_from={FY_START}&date_to={PAY_DATE}", timeout=30)
         assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
     step("Profit & Loss", "API refuses a request without login", pl_denied, page)
+
+    # 8c JOURNAL (F7) + AUDIT FILTER
+    JREF, JDR, JCR, JAMT = f"JV-{UID}", "Electricity Charges", "Laptop", 1234.56
+    jstate: dict = {}
+    def jfill(ref=JREF, amt2="1234.56", narration=f"QA journal {UID}"):
+        goto(page, "/journal")
+        page.get_by_label("Company", exact=True).select_option(A.company); page.wait_for_timeout(1500)
+        page.fill('#journal-date', PAY_DATE); page.get_by_label("Reference").fill(ref)
+        for i, (side, led, amt) in enumerate([("Dr", JDR, "1234.56"), ("Cr", JCR, amt2)], start=1):
+            page.get_by_label(f"Line {i} side").select_option(side)
+            box = page.get_by_label(f"Line {i} ledger", exact=True); box.click(); box.fill(led); page.keyboard.press("Tab")
+            page.get_by_label(f"Line {i} amount", exact=True).fill(amt)
+        page.get_by_label("Narration").fill(narration)
+    submit = lambda: page.get_by_role("button", name="Post Journal to Tally")
+    def j_open():
+        goto(page, "/"); page.get_by_role("link", name="Journal", exact=True).click(); page.wait_for_url("**/journal", timeout=10000)
+        page.get_by_label("Line 1 ledger", exact=True).wait_for(timeout=15000); return "Journal (F7) opens from the menu"
+    step("Journal", "Opens from the menu", j_open, page)
+    def j_unbalanced():
+        jfill(amt2="1000")
+        assert submit().is_disabled(), "unbalanced Journal can be submitted"
+        assert "Out by" in page.get_by_test_id("balance-status").inner_text(), "no 'Out by' warning shown"
+        return "Debit 1,234.56 vs Credit 1,000.00: Post button stays disabled"
+    step("Journal", "Unbalanced entry is blocked", j_unbalanced, page)
+    def j_no_narration():
+        jfill(narration=""); assert submit().is_disabled(), "Journal without narration can be submitted"
+        return "Journal without a narration cannot be posted"
+    step("Journal", "Narration is required", j_no_narration, page)
+    def j_post():
+        before = pl_api()["sections"]["indirect_expense"]["amount"]
+        jfill(); assert "Balanced" in page.get_by_test_id("balance-status").inner_text(), "not shown as Balanced"
+        assert submit().is_enabled(), "balanced Journal cannot be submitted"
+        submit().click(); page.get_by_test_id("journal-saved-banner").wait_for(timeout=40000)
+        items = api("GET", f"/journals?company={A.company}").json()["items"]
+        mine = [j for j in items if j["reference"] == JREF]; assert mine, "Journal not in the recent list"
+        j = mine[0]; jstate.update(id=j["id"], master_id=j["master_id"])
+        assert round(j["total"], 2) == JAMT and j["dr"][0]["ledger"].lower() == JDR.lower() and j["cr"][0]["ledger"].lower() == JCR.lower(), j
+        after = pl_api()["sections"]["indirect_expense"]["amount"]
+        assert round(after - before, 2) == JAMT, f"Indirect Expenses moved {after - before}"
+        return f"Journal {JREF} Rs.1,234.56 posted (MasterID {j['master_id']}); Indirect Expenses rose by exactly 1,234.56"
+    step("Journal", "POST balanced Journal (P&L verified)", j_post, page)
+    def j_recent_copy():
+        page.get_by_test_id("open-recent-journals").click()
+        page.get_by_test_id(f"recent-journal-{jstate['id']}").wait_for(timeout=15000)
+        page.get_by_role("button", name=f"Copy journal {jstate['id']} to form").click(); page.wait_for_timeout(800)
+        assert page.get_by_label("Reference").input_value() == JREF
+        assert page.get_by_label("Line 1 ledger", exact=True).input_value().lower() == JDR.lower()
+        assert page.get_by_label("Line 2 ledger", exact=True).input_value().lower() == JCR.lower()
+        assert float(page.get_by_label("Line 1 amount", exact=True).input_value()) == JAMT
+        return "Recent Journals lists it; Copy fills reference, both ledgers and amounts"
+    step("Journal", "Recent Journals and Copy to form", j_recent_copy, page)
+    def a_filter():
+        acts = api("GET", "/audit/actions").json()["actions"]
+        assert "JOURNAL_CREATED" in acts and "JOURNAL_DELETED" in acts and acts == sorted(set(acts)), acts[:5]
+        assert requests.get(f"{A.base}/api/audit/actions", timeout=20).status_code in (401, 403)
+        goto(page, "/audit-logs"); sel = page.get_by_label("Action Type")
+        sel.wait_for(timeout=15000); page.wait_for_timeout(1500)
+        opts = sel.locator("option").evaluate_all("os => os.map(o => o.value)")
+        assert {"JOURNAL_CREATED", "BANK_RECON_FINISHED", "TDS_CHALLAN_PAID"} <= set(opts), opts
+        sel.select_option("JOURNAL_CREATED"); page.wait_for_timeout(2500)
+        rows = page.locator("tbody tr"); assert rows.count() >= 1, "no rows after filtering"
+        texts = rows.all_inner_texts(); assert all("JOURNAL_CREATED" in t for t in texts), "a row with another action is shown"
+        r = api("GET", f"/audit/logs?action=JOURNAL_CREATED&company={A.company}&page=1&page_size=50").json()
+        assert r["items"] and all(i["action"] == "JOURNAL_CREATED" for i in r["items"]), "API filter leaks other actions"
+        assert any(JREF in str(i) or jstate["master_id"] in str(i) for i in r["items"]), "our Journal not in filtered log"
+        return f"Dropdown lists {len(opts)-1} actions (non-admin refused); filtering to JOURNAL_CREATED shows only those rows, incl. ours"
+    step("Audit", "Action Type filter finds the Journal", a_filter, page)
+    def j_undo():
+        before = pl_api()["sections"]["indirect_expense"]["amount"]
+        goto(page, "/journal"); page.get_by_label("Company", exact=True).select_option(A.company); page.wait_for_timeout(1200)
+        page.get_by_test_id("open-recent-journals").click()
+        page.get_by_role("button", name=f"Undo journal {jstate['id']}").click()
+        page.get_by_label("Reason").fill("qa cleanup"); page.get_by_role("button", name="Delete from Tally").click(); page.wait_for_timeout(6000)
+        j = [x for x in api("GET", f"/journals?company={A.company}").json()["items"] if x["id"] == jstate["id"]][0]
+        assert j["undone"], "Journal not marked undone"
+        after = pl_api()["sections"]["indirect_expense"]["amount"]
+        assert round(before - after, 2) == JAMT, f"Indirect Expenses moved {before - after} on undo"
+        r = api("GET", f"/audit/logs?action=JOURNAL_DELETED&company={A.company}&page=1&page_size=50").json()
+        assert any(JREF in str(i) or jstate["master_id"] in str(i) for i in r["items"]), "delete not audited"
+        page.get_by_role("button", name="Close", exact=True).first.click(); page.wait_for_timeout(500)
+        return "Undo removed the voucher from Tally (Indirect Expenses back down by 1,234.56) and JOURNAL_DELETED is in the audit log"
+    step("Journal", "UNDO Journal (Tally and audit verified)", j_undo, page)
 
     # 9 LOGOUT
     def logout():
