@@ -413,13 +413,27 @@ def run(page):
     step("Profit & Loss", "API refuses a request without login", pl_denied, page)
 
     # 8c JOURNAL (F7) + AUDIT FILTER
-    JREF, JDR, JCR, JAMT = f"JV-{UID}", "Electricity Charges", "Laptop", 1234.56
+    JREF, JAMT = f"JV-{UID}", 1234.56
     jstate: dict = {}
+    jl: dict = {}                                            # the two real Tally ledgers this section uses (set by the first step)
+    def jpick():
+        """An existing Indirect Expenses ledger (Dr) and an existing Fixed Assets ledger (Cr), read from Tally itself.
+        Never a name from the screen's built-in suggestions: a Journal on a name Tally lacks would create a new ledger."""
+        m = api("GET", f"/masters?company={A.company}").json()
+        real, groups = set(m["all_ledgers"]), m["ledger_groups"]
+        def first(group):
+            names = sorted(n for n in real if groups.get(n) == group and not any(x in n for x in ("QA", "Forbidden", "Goods/Services")))
+            assert names, f"{A.company} has no usable '{group}' ledger in Tally for the Journal test"
+            return names[0]
+        jl["dr"], jl["cr"] = first("Indirect Expenses"), first("Fixed Assets")
+        assert jl["dr"] in real and jl["cr"] in real
+        return f"Using existing Tally ledgers: Dr {jl['dr']} (Indirect Expenses), Cr {jl['cr']} (Fixed Assets)"
+    step("Journal", "Pick two real ledgers from Tally", jpick, page)
     def jfill(ref=JREF, amt2="1234.56", narration=f"QA journal {UID}"):
         goto(page, "/journal")
         page.get_by_label("Company", exact=True).select_option(A.company); page.wait_for_timeout(1500)
         page.fill('#journal-date', PAY_DATE); page.get_by_label("Reference").fill(ref)
-        for i, (side, led, amt) in enumerate([("Dr", JDR, "1234.56"), ("Cr", JCR, amt2)], start=1):
+        for i, (side, led, amt) in enumerate([("Dr", jl["dr"], "1234.56"), ("Cr", jl["cr"], amt2)], start=1):
             page.get_by_label(f"Line {i} side").select_option(side)
             box = page.get_by_label(f"Line {i} ledger", exact=True); box.click(); box.fill(led); page.keyboard.press("Tab")
             page.get_by_label(f"Line {i} amount", exact=True).fill(amt)
@@ -440,6 +454,7 @@ def run(page):
         return "Journal without a narration cannot be posted"
     step("Journal", "Narration is required", j_no_narration, page)
     def j_post():
+        n_before = len(api("GET", f"/masters?company={A.company}").json()["all_ledgers"])
         before = pl_api()["sections"]["indirect_expense"]["amount"]
         jfill(); assert "Balanced" in page.get_by_test_id("balance-status").inner_text(), "not shown as Balanced"
         assert submit().is_enabled(), "balanced Journal cannot be submitted"
@@ -447,9 +462,11 @@ def run(page):
         items = api("GET", f"/journals?company={A.company}").json()["items"]
         mine = [j for j in items if j["reference"] == JREF]; assert mine, "Journal not in the recent list"
         j = mine[0]; jstate.update(id=j["id"], master_id=j["master_id"])
-        assert round(j["total"], 2) == JAMT and j["dr"][0]["ledger"].lower() == JDR.lower() and j["cr"][0]["ledger"].lower() == JCR.lower(), j
+        assert round(j["total"], 2) == JAMT and j["dr"][0]["ledger"].lower() == jl["dr"].lower() and j["cr"][0]["ledger"].lower() == jl["cr"].lower(), j
         after = pl_api()["sections"]["indirect_expense"]["amount"]
         assert round(after - before, 2) == JAMT, f"Indirect Expenses moved {after - before}"
+        n_after = len(api("GET", f"/masters?company={A.company}").json()["all_ledgers"])
+        assert n_after == n_before, f"the Journal created {n_after - n_before} new ledger(s) in Tally"
         return f"Journal {JREF} Rs.1,234.56 posted (MasterID {j['master_id']}); Indirect Expenses rose by exactly 1,234.56"
     step("Journal", "POST balanced Journal (P&L verified)", j_post, page)
     def j_recent_copy():
@@ -457,8 +474,8 @@ def run(page):
         page.get_by_test_id(f"recent-journal-{jstate['id']}").wait_for(timeout=15000)
         page.get_by_role("button", name=f"Copy journal {jstate['id']} to form").click(); page.wait_for_timeout(800)
         assert page.get_by_label("Reference").input_value() == JREF
-        assert page.get_by_label("Line 1 ledger", exact=True).input_value().lower() == JDR.lower()
-        assert page.get_by_label("Line 2 ledger", exact=True).input_value().lower() == JCR.lower()
+        assert page.get_by_label("Line 1 ledger", exact=True).input_value().lower() == jl["dr"].lower()
+        assert page.get_by_label("Line 2 ledger", exact=True).input_value().lower() == jl["cr"].lower()
         assert float(page.get_by_label("Line 1 amount", exact=True).input_value()) == JAMT
         return "Recent Journals lists it; Copy fills reference, both ledgers and amounts"
     step("Journal", "Recent Journals and Copy to form", j_recent_copy, page)
