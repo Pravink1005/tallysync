@@ -30,6 +30,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { to: '/reports', label: 'Bills & Payments Report', keys: [{ key: '7', alt: true }], hint: 'Alt+7' },
   { to: '/add-invoice', label: 'Add Invoice (Sales)', keys: [{ key: 'F8' }], hint: 'F8' },
   { to: '/receive-payment', label: 'Receive Payment (customers)', keys: [{ key: 'F6' }, { key: '8', alt: true }], hint: 'F6' },
+  { to: '/journal', label: 'Journal Entry (adjustments)', keys: [{ key: 'F7' }], hint: 'F7' },
   { to: '/unpaid-invoices', label: 'Unpaid Invoices', keys: [{ key: '9', alt: true }], hint: 'Alt+9' },
   { to: '/customers', label: 'Customer Statements', keys: [{ key: '0', alt: true }], hint: 'Alt+0' },
 ];
@@ -43,7 +44,7 @@ export const OTHER_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'Ctrl + S  or  Ctrl + Enter', action: 'Save / post the current form' },
   { keys: 'Alt + H', action: 'Today: what needs you first' },
   { keys: 'Alt + 1 … 7', action: 'Suppliers: Add Bill, Pay Bill, Unpaid Bills, Statements; Audit Log, Pending, Reports' },
-  { keys: 'Alt + 8 / 9 / 0 (or F6)', action: 'Customers: Receive Payment, Unpaid Invoices, Customer Statements (F8: Add Invoice)' },
+  { keys: 'Alt + 8 / 9 / 0 (or F6)', action: 'Customers: Receive Payment, Unpaid Invoices, Customer Statements (F8: Add Invoice, F7: Journal)' },
   { keys: 'Ctrl + /', action: 'Show this list' },
 ];
 

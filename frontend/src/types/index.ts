@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'customer';
 
-export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers' | 'add_invoice' | 'bank_reconcile';
+export type Permission = 'add_bill' | 'pay_bill' | 'unpaid_bills' | 'all_suppliers' | 'pending' | 'reports' | 'receive_payment' | 'customers' | 'add_invoice' | 'bank_reconcile' | 'journal';
 
 export interface User {
   id?: number;

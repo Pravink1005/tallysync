@@ -19,8 +19,8 @@ router = APIRouter(prefix="/api/attachments", tags=["Attachments"])
 
 
 def _can_add(user: User) -> None:
-    """Anyone who may enter a bill, payment, invoice or receipt may attach its file."""
-    require_any_permission("add_bill", "pay_bill", "add_invoice", "receive_payment")(user)
+    """Anyone who may enter a bill, payment, invoice, receipt or journal may attach its file."""
+    require_any_permission("add_bill", "pay_bill", "add_invoice", "receive_payment", "journal")(user)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -42,7 +42,7 @@ async def upload(
 def list_attachments(
     company: str = Query(...),
     ref: Optional[str] = Query(None),
-    kind: Optional[str] = Query(None, pattern="^(bill|payment|receipt)$"),
+    kind: Optional[str] = Query(None, pattern="^(bill|payment|receipt|invoice|journal)$"),
     include_old: bool = Query(False),
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
@@ -84,7 +84,7 @@ def get_file(
 
 class LinkRequest(BaseModel):
     company: str
-    kind: str = Field(..., pattern="^(bill|payment|receipt)$")
+    kind: str = Field(..., pattern="^(bill|payment|receipt|invoice|journal)$")
     ref: str = Field(..., min_length=1)
     vendor: str = ""
     ids: List[str] = Field(..., min_length=1)

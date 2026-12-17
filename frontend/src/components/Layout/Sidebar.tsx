@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home, Scale,
-  IndianRupee, Landmark, Receipt, ShieldCheck, TrendingUp, Users,
+  IndianRupee, Landmark, NotebookPen, Receipt, ShieldCheck, TrendingUp, Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
@@ -29,6 +29,7 @@ export function useMenuGroups(): Group[] {
       { to: '/pay-bill', label: 'Payment', icon: IndianRupee, visible: hasPermission('pay_bill') },
       { to: '/add-invoice', label: 'Invoice', icon: FileText, visible: hasPermission('add_invoice') },
       { to: '/receive-payment', label: 'Receipt', icon: HandCoins, visible: hasPermission('receive_payment') },
+      { to: '/journal', label: 'Journal', hintText: 'Non-cash adjustments (depreciation, accruals, ledger transfers)', icon: NotebookPen, visible: hasPermission('journal') },
       { to: '/import', label: 'Import from Excel', hintText: 'Many bills or invoices at once from the Excel template', icon: FileSpreadsheet, visible: hasPermission('add_bill') || hasPermission('add_invoice') },
     ] },
     { title: 'Money', items: [

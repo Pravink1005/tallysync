@@ -409,3 +409,24 @@ class BankMatch(Base):
     others = Column(Integer, nullable=False, default=0)        # other entries that could also be it (suggestions)
     created_by = Column(String, nullable=False, default="")
     created_at = Column(DateTime, nullable=False, default=datetime.now)
+
+
+class JournalEntry(Base):
+    """Manual Journal (F7) vouchers posted to Tally Prime via TallyFlow."""
+
+    __tablename__ = "journal_entries"
+
+    id = Column(String, primary_key=True, index=True)
+    company = Column(String, nullable=False, index=True)
+    master_id = Column(String, nullable=False, default="", index=True)
+    voucher_date = Column(String, nullable=False)
+    reference = Column(String, nullable=False, default="")
+    narration = Column(Text, nullable=False, default="")
+    total = Column(Float, nullable=False, default=0)
+    lines_json = Column(Text, nullable=False, default="[]")
+    attachment_ids = Column(Text, nullable=False, default="[]")
+    created_by = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    undone_at = Column(DateTime, nullable=True)
+    undone_by = Column(String, nullable=True)
+    undo_reason = Column(Text, nullable=True)

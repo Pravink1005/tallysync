@@ -36,6 +36,7 @@ from backend.app.routers import (
     tds,
     imports,
     banking,
+    journals,
 )
 
 # Configure logging
@@ -126,6 +127,7 @@ app.include_router(customers.router)
 app.include_router(tds.router)
 app.include_router(imports.router)
 app.include_router(banking.router)
+app.include_router(journals.router)
 
 
 def _grant_permission_once(db, perm: str, if_any: set) -> None:
@@ -167,7 +169,7 @@ def init_system_database() -> None:
     """Ensure database directories, tables, and default admin account exist on any fresh PC setup."""
     try:
         from backend.app.db import engine, Base, SessionLocal
-        from backend.app.models import User, PendingEntry, AppSetting, Attachment, VoucherRecord, TdsSection, VendorTaxProfile  # noqa: F401  (registers tables)
+        from backend.app.models import User, PendingEntry, AppSetting, Attachment, VoucherRecord, TdsSection, VendorTaxProfile, JournalEntry  # noqa: F401  (registers tables)
         from src.audit_service import init_audit_db
         from src.auth_service import hash_password
 

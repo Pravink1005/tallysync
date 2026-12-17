@@ -3146,6 +3146,50 @@ def _plain_voucher_xml(company: str, vch_type: str, date_str: str, dr: list, cr:
     return ET.tostring(envelope, encoding="utf-8", xml_declaration=True)
 
 
+def create_journal_voucher(
+    company: str,
+    date_str: str,
+    dr: list,
+    cr: list,
+    reference: str = "",
+    narration: str = "",
+    host: str | None = None,
+    port: int | None = None,
+) -> dict:
+    """Create a manual F7 Journal voucher in Tally Prime (`sum(Dr) == sum(Cr) > 0`)."""
+    if not check_tally_online(host, port):
+        raise ConnectionError("Tally Prime is offline")
+    if company not in get_open_companies(host, port):
+        raise LookupError(f"Company '{company}' is not open in Tally Prime")
+    dr_lines = _money_lines(dr)
+    cr_lines = _money_lines(cr)
+    if not dr_lines or not cr_lines:
+        return {"success": False, "created": 0, "errors": 1, "line_error": "Journal needs at least one Debit and one Credit line."}
+    sum_dr = sum((amt for _, amt in dr_lines), Decimal("0.00"))
+    sum_cr = sum((amt for _, amt in cr_lines), Decimal("0.00"))
+    if sum_dr <= 0 or sum_dr != sum_cr:
+        return {"success": False, "created": 0, "errors": 1, "line_error": f"Debit ({sum_dr}) and Credit ({sum_cr}) must be equal and greater than zero."}
+    xml = _plain_voucher_xml(
+        company,
+        "Journal",
+        date_str,
+        dr_lines,
+        cr_lines,
+        reference=reference.strip(),
+        narration=narration.strip(),
+    )
+    res = parse_response_status(send_tally_xml(xml, host, port))
+    ok = bool(res.get("success")) and int(res.get("errors") or 0) == 0
+    return {
+        "success": ok,
+        "master_id": str(res.get("last_vch_id") or "").strip(),
+        "created": res.get("created") or 0,
+        "errors": res.get("errors") or 0,
+        "line_error": res.get("line_error") or ("" if ok else "Tally did not accept the Journal voucher."),
+        "total": float(sum_dr),
+    }
+
+
 def _money_lines(lines: list) -> list:
     out: dict = {}
     for n, a in lines:

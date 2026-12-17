@@ -166,7 +166,7 @@ def link(db: Session, atts: List[Attachment], *, kind: str, ref: str, vendor: st
          pending_id: Optional[str] = None) -> None:
     """Attach uploaded files to a bill / payment; renames them to <KIND>_<ref>_<id>.<ext>."""
     root = attachments_root()
-    prefix = {'bill': 'BILL', 'receipt': 'RCPT', 'invoice': 'INV'}.get(kind, 'PAY')
+    prefix = {'bill': 'BILL', 'receipt': 'RCPT', 'invoice': 'INV', 'journal': 'JRN'}.get(kind, 'PAY')
     for a in atts:
         was_linked = a.status == "active"
         old = root / a.stored_path
@@ -196,8 +196,8 @@ def replace(db: Session, old: Attachment, new: Attachment, user: User) -> None:
     _audit(user, "ATTACHMENT_REPLACED", old, f"{old.original_name} [{old.id}] replaced by {new.original_name} [{new.id}]")
 
 
-def mark_bill_deleted(db: Session, company: str, ref: str) -> int:
-    rows = db.query(Attachment).filter(Attachment.kind == "bill", Attachment.status == "active").all()
+def mark_deleted(db: Session, company: str, kind: str, ref: str) -> int:
+    rows = db.query(Attachment).filter(Attachment.kind == kind, Attachment.status == "active").all()
     n = 0
     for a in rows:
         if a.company.strip().lower() == company.strip().lower() and (a.ref or "").strip().lower() == ref.strip().lower():
@@ -205,6 +205,10 @@ def mark_bill_deleted(db: Session, company: str, ref: str) -> int:
             n += 1
     db.commit()
     return n
+
+
+def mark_bill_deleted(db: Session, company: str, ref: str) -> int:
+    return mark_deleted(db, company, "bill", ref)
 
 
 def list_for(db: Session, *, company: str, ref: Optional[str] = None, kind: Optional[str] = None,

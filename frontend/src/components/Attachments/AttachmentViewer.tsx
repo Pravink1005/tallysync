@@ -7,7 +7,7 @@ import { useToast } from '../../context/ToastContext';
 import { ACCEPT, AttachmentInfo, checkFile, fileUrl, formatSize, uploadFiles, useRefreshAttachments } from './attachments';
 
 type Target =
-  | { company: string; ref: string; kind: 'bill' | 'payment'; vendor?: string; title: string }
+  | { company: string; ref: string; kind: 'bill' | 'payment' | 'journal'; vendor?: string; title: string }
   | { company: string; ids: string[]; title: string };
 
 /** 📎 button: shows the number of files; opens the viewer. */
@@ -38,7 +38,7 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
   const { hasPermission } = useAuth();
   const { success } = useToast();
   const refresh = useRefreshAttachments();
-  const canChange = !!allowAdd && (hasPermission('add_bill') || hasPermission('pay_bill'));
+  const canChange = !!allowAdd && (hasPermission('add_bill') || hasPermission('pay_bill') || hasPermission('journal'));
   const byRef = 'ref' in target;
 
   const { data: files = [], refetch, isLoading } = useQuery<AttachmentInfo[]>({

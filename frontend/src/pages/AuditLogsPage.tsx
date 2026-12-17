@@ -194,8 +194,8 @@ export const AuditLogsPage: React.FC = () => {
 
   const getActionBadgeColor = (action: string) => {
     if (action.startsWith('AUTH_')) return 'bg-primary/10 text-primary border-primary/20';
-    if (action.startsWith('BILL_CREATE')) return 'bg-success/10 text-success border-success/20';
-    if (action.startsWith('BILL_DELETE')) return 'bg-error/10 text-error border-error/20';
+    if (action.startsWith('BILL_CREATE') || action === 'JOURNAL_CREATED') return 'bg-success/10 text-success border-success/20';
+    if (action.startsWith('BILL_DELETE') || action === 'JOURNAL_DELETED') return 'bg-error/10 text-error border-error/20';
     if (action.startsWith('PAYMENT_')) return 'bg-primary/15 text-primary border-primary/30';
     if (action.startsWith('USER_')) return 'bg-primary-light/10 text-primary-light border-primary-light/20';
     return 'bg-surface-raised text-text-muted border-border';
@@ -319,6 +319,8 @@ export const AuditLogsPage: React.FC = () => {
             <option value="BILL_EDIT">BILL_EDIT</option>
             <option value="BILL_DELETE">BILL_DELETE</option>
             <option value="PAYMENT_CREATE">PAYMENT_CREATE</option>
+            <option value="JOURNAL_CREATED">JOURNAL_CREATED</option>
+            <option value="JOURNAL_DELETED">JOURNAL_DELETED</option>
             <option value="USER_CREATE">USER_CREATE</option>
             <option value="USER_TOGGLE">USER_TOGGLE</option>
             <option value="USER_DELETE">USER_DELETE</option>

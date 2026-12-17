@@ -44,7 +44,7 @@ describe('the grouped menu', () => {
   it('an administrator sees every group', () => {
     auth.admin = true; auth.tdsOn = true;
     wrap(<Sidebar rail={false} onToggle={() => {}} />);
-    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'Import from Excel', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'Bank reconciliation', 'TDS', 'GST', 'Bills & payments', 'Profit & Loss', 'Pending', 'Audit log']);
+    expect(names()).toEqual(['Today', 'Bill', 'Payment', 'Invoice', 'Receipt', 'Journal', 'Import from Excel', 'What to pay', 'What to collect', 'Supplier statements', 'Customer statements', 'Bank reconciliation', 'TDS', 'GST', 'Bills & payments', 'Profit & Loss', 'Pending', 'Audit log']);
     ['Enter', 'Money', 'Tax', 'Reports', 'Admin'].forEach((g) => expect(screen.getByText(g)).toBeTruthy());
   });
 
@@ -52,6 +52,7 @@ describe('the grouped menu', () => {
     auth.perms = new Set(['add_invoice', 'customers']);
     wrap(<Sidebar rail={false} onToggle={() => {}} />);
     expect(names()).toEqual(['Today', 'Invoice', 'Import from Excel', 'What to collect', 'Customer statements']);
+    expect(names()).not.toContain('Journal');
     expect(screen.queryByText('Tax')).toBeNull();
     expect(screen.queryByText('Admin')).toBeNull();
     expect(screen.queryByText('Reports')).toBeNull();
