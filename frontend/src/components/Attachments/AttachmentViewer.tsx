@@ -53,38 +53,40 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
     },
   });
   const [current, setCurrent] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null);
+  const [preview, setPreview] = useState<{ id: string; url: string; mime: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const addInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!current && files.length) setCurrent(files[0].id);
-  }, [files, current]);
+  const activeId = current && files.some((f) => f.id === current) ? current : files[0]?.id || null;
 
   useEffect(() => {
     let url: string | null = null;
-    setPreview(null);
-    if (!current) return;
-    fileUrl(current)
+    let active = true;
+    if (!activeId) return;
+    fileUrl(activeId)
       .then((p) => {
         url = p.url;
-        setPreview(p);
+        if (active) setPreview({ id: activeId, ...p });
       })
-      .catch(() => setPreview(null));
+      .catch(() => {
+        if (active) setPreview(null);
+      });
     return () => {
+      active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [current]);
+  }, [activeId]);
 
-  const cur = files.find((f) => f.id === current);
+  const cur = files.find((f) => f.id === activeId);
+  const visiblePreview = preview && preview.id === activeId ? preview : null;
 
   const download = async () => {
-    if (!current) return;
-    const res = await api.get(`/attachments/${current}/file`, { params: { download: true }, responseType: 'blob' });
+    if (!activeId) return;
+    const res = await api.get(`/attachments/${activeId}/file`, { params: { download: true }, responseType: 'blob' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(res.data);
-    a.download = cur?.name && cur.name !== cur.id ? cur.name : `${current}`;
+    a.download = cur?.name && cur.name !== cur.id ? cur.name : `${activeId}`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -100,8 +102,8 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
     setBusy(true);
     try {
       const ids = await uploadFiles(target.company, mode === 'replace' ? chosen.slice(0, 1) : chosen);
-      if (mode === 'replace' && current) {
-        await api.post(`/attachments/${current}/replace`, { new_id: ids[0] });
+      if (mode === 'replace' && activeId) {
+        await api.post(`/attachments/${activeId}/replace`, { new_id: ids[0] });
         setCurrent(ids[0]);
         success('File replaced', 'The previous version is kept.');
       } else {
@@ -132,7 +134,7 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-border hover:bg-surface-raised disabled:opacity-50">
                   <Plus className="w-3.5 h-3.5" /> Add file
                 </button>
-                {current && (
+                {activeId && (
                   <button type="button" disabled={busy} onClick={() => replaceInput.current?.click()}
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-border hover:bg-surface-raised disabled:opacity-50">
                     <RefreshCw className="w-3.5 h-3.5" /> Replace
@@ -140,7 +142,7 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
                 )}
               </>
             )}
-            {current && (
+            {activeId && (
               <button type="button" onClick={download}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-primary text-white hover:bg-primary-hover">
                 <Download className="w-3.5 h-3.5" /> Download
@@ -162,7 +164,7 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
             {files.map((f) => (
               <li key={f.id}>
                 <button type="button" onClick={() => setCurrent(f.id)}
-                  className={`w-full text-left px-2 py-1.5 rounded text-xs ${current === f.id ? 'bg-primary/15 text-primary' : 'text-text hover:bg-surface-raised'}`}>
+                  className={`w-full text-left px-2 py-1.5 rounded text-xs ${activeId === f.id ? 'bg-primary/15 text-primary' : 'text-text hover:bg-surface-raised'}`}>
                   <div className="truncate font-semibold">{f.name}</div>
                   <div className="text-3xs text-text-muted font-mono">
                     {f.id}{f.size ? ` · ${formatSize(f.size)}` : ''}
@@ -173,12 +175,12 @@ export const AttachmentViewer: React.FC<{ target: Target; allowAdd?: boolean; on
             ))}
           </ul>
           <div className="flex-1 min-w-0 bg-background flex items-center justify-center">
-            {!current ? null : !preview ? (
+            {!activeId ? null : !visiblePreview ? (
               <div className="text-xs text-text-muted">Opening...</div>
-            ) : preview.mime === 'application/pdf' ? (
-              <iframe title="PDF" src={preview.url} className="w-full h-full border-0" />
-            ) : preview.mime.startsWith('image/') ? (
-              <img src={preview.url} alt={cur?.name || current} className="max-w-full max-h-full object-contain" />
+            ) : visiblePreview.mime === 'application/pdf' ? (
+              <iframe title="PDF" src={visiblePreview.url} className="w-full h-full border-0" />
+            ) : visiblePreview.mime.startsWith('image/') ? (
+              <img src={visiblePreview.url} alt={cur?.name || activeId} className="max-w-full max-h-full object-contain" />
             ) : (
               <div className="text-xs text-text-muted flex items-center gap-2"><FileText className="w-4 h-4" /> Use Download to open this file.</div>
             )}

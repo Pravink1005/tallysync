@@ -18,10 +18,89 @@ if str(ROOT_DIR) not in sys.path:
 from backend.app.models import User
 from backend.app.schemas import PagedAuditLogsResponse, AuditLogItem
 from backend.app.deps import require_admin
-from src.audit_service import get_audit_logs
+from src.audit_service import get_audit_actions, get_audit_logs
 from src.audit_pdf import generate_audit_pdf
 
 router = APIRouter(prefix="/api/audit", tags=["MCA Audit Trail"])
+
+STANDARD_AUDIT_ACTIONS = [
+    "ATTACHMENT_ADDED",
+    "ATTACHMENT_REPLACED",
+    "ATTACHMENT_VIEWED",
+    "AUTH_LOGIN_BLOCKED",
+    "AUTH_LOGIN_FAILED",
+    "AUTH_LOGIN_SUCCESS",
+    "AUTH_LOGOUT",
+    "AUTH_PASSWORD_CHANGED",
+    "BANK_BATCH_UNDONE",
+    "BANK_ENTRY_POSTED",
+    "BANK_LEDGER_CREATED",
+    "BANK_LINE_EXPLAINED",
+    "BANK_MATCH_ACCEPTED",
+    "BANK_MATCH_REMOVED",
+    "BANK_PAYMENT_POSTED",
+    "BANK_RECEIPT_POSTED",
+    "BANK_RECON_FINISHED",
+    "BANK_RECON_UNDONE",
+    "BANK_STATEMENT_DELETED",
+    "BANK_STATEMENT_UPLOADED",
+    "BILL_CREATE",
+    "BILL_DELETE",
+    "BILL_EDIT",
+    "CASH_LIMIT_CHANGED",
+    "COMPANY_CREATED",
+    "CREDIT_DAYS_CHANGED",
+    "DIRECT_ENTRY_POSTED",
+    "GROUP_CREATED",
+    "GST_CORRECTION_POSTED",
+    "GST_PAID",
+    "GST_PAYMENT_UNDONE",
+    "IMPORT_NEW_NAME",
+    "IMPORT_POSTED",
+    "IMPORT_ROW_EDITED",
+    "IMPORT_UNDONE",
+    "INVOICE_CREATED",
+    "INVOICE_DELETED",
+    "INVOICE_EDITED",
+    "INVOICE_PREFIX_CHANGED",
+    "JOURNAL_CREATED",
+    "JOURNAL_DELETED",
+    "LEDGER_CREATED",
+    "OFFLINE_CANCELLED",
+    "OFFLINE_EDITED",
+    "OFFLINE_POSTED",
+    "OFFLINE_POST_FAILED",
+    "OFFLINE_SAVED",
+    "PAYMENT_DELETED",
+    "PAYMENT_EDITED",
+    "PAYMENT_RECORDED",
+    "RECEIPT_DELETED",
+    "RECEIPT_EDITED",
+    "RECEIPT_RECORDED",
+    "RECEIPT_RULES_CHANGED",
+    "SUPPLIER_PAN_SET",
+    "TALLY_CONNECTION_SWITCHED",
+    "TALLY_LAUNCHED",
+    "TDS_CHALLAN_PAID",
+    "TDS_DECISION",
+    "TDS_MARKED_NOT_PAID",
+    "TDS_MASTER_CHANGED",
+    "TDS_OVERRIDE",
+    "TDS_SETTINGS_CHANGED",
+    "TDS_VOID",
+    "USER_CREATE",
+    "USER_DELETE",
+    "USER_STATUS_TOGGLE",
+    "USER_UPDATE",
+    "VOUCHER_RENUMBERED",
+]
+
+
+@router.get("/actions")
+def list_actions(current_user: User = Depends(require_admin)) -> dict:
+    """Return every distinct logged audit action plus the standard TallyFlow action catalog."""
+    combined = sorted(set(STANDARD_AUDIT_ACTIONS) | set(get_audit_actions()))
+    return {"actions": combined}
 
 
 @router.get("/logs", response_model=PagedAuditLogsResponse)

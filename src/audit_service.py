@@ -246,6 +246,15 @@ def get_audit_logs(
         return logs
 
 
+def get_audit_actions(db_path: Path | str | None = None) -> list[str]:
+    """Return every distinct action currently present in the audit log, sorted ascending."""
+    init_audit_db(db_path)
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT DISTINCT action FROM audit_logs ORDER BY action ASC;")
+        return [str(r["action"]) for r in cursor.fetchall() if r["action"]]
+
+
 def get_audit_kpis(company: str | None = None, db_path: Path | str | None = None) -> dict[str, Any]:
     """Calculate key audit metrics and MCA compliance status."""
     init_audit_db(db_path)

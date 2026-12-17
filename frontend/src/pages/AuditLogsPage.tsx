@@ -70,6 +70,20 @@ export const AuditLogsPage: React.FC = () => {
     staleTime: 60000,
   });
 
+  const { data: actionOptions = [] } = useQuery<string[]>({
+    queryKey: ['audit-actions'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<{ actions: string[] }>('/audit/actions');
+        return Array.isArray(res.data?.actions) ? res.data.actions : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: user?.role === 'admin',
+    staleTime: 60000,
+  });
+
   // Fetch paginated audit logs
   const {
     data: auditData,
@@ -193,11 +207,13 @@ export const AuditLogsPage: React.FC = () => {
   const totalPages = auditData?.pages || 1;
 
   const getActionBadgeColor = (action: string) => {
-    if (action.startsWith('AUTH_')) return 'bg-primary/10 text-primary border-primary/20';
-    if (action.startsWith('BILL_CREATE') || action === 'JOURNAL_CREATED') return 'bg-success/10 text-success border-success/20';
-    if (action.startsWith('BILL_DELETE') || action === 'JOURNAL_DELETED') return 'bg-error/10 text-error border-error/20';
-    if (action.startsWith('PAYMENT_')) return 'bg-primary/15 text-primary border-primary/30';
-    if (action.startsWith('USER_')) return 'bg-primary-light/10 text-primary-light border-primary-light/20';
+    if (/(DELETE|UNDONE|FAILED|BLOCKED|CANCELLED|VOID)/.test(action)) return 'bg-error/10 text-error border-error/20';
+    if (/AUTH_/.test(action)) return 'bg-primary/10 text-primary border-primary/20';
+    if (/(CREATE|CREATED|POSTED|RECORDED|PAID|ACCEPTED|FINISHED|ADDED|CONFIRMED|LAUNCHED)/.test(action))
+      return 'bg-success/10 text-success border-success/20';
+    if (/(EDIT|EDITED|UPDATE|CHANGED|TOGGLE|REPLACED|RENUMBERED|OVERRIDE|EXPLAINED)/.test(action))
+      return 'bg-warn/10 text-warn border-warn/20';
+    if (/(USER_|COMPANY_|TALLY_|SUPPLIER_)/.test(action)) return 'bg-info/10 text-info border-info/20';
     return 'bg-surface-raised text-text-muted border-border';
   };
 
@@ -304,6 +320,7 @@ export const AuditLogsPage: React.FC = () => {
             <span>Action Type</span>
           </label>
           <select
+            aria-label="Action Type"
             value={actionFilter}
             onChange={(e) => {
               setActionFilter(e.target.value);
@@ -312,18 +329,11 @@ export const AuditLogsPage: React.FC = () => {
             className="w-full bg-surface-raised border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:outline-none focus:border-primary cursor-pointer"
           >
             <option value="ALL">All Actions</option>
-            <option value="AUTH_LOGIN_SUCCESS">AUTH_LOGIN_SUCCESS</option>
-            <option value="AUTH_LOGIN_FAILED">AUTH_LOGIN_FAILED</option>
-            <option value="AUTH_LOGOUT">AUTH_LOGOUT</option>
-            <option value="BILL_CREATE">BILL_CREATE</option>
-            <option value="BILL_EDIT">BILL_EDIT</option>
-            <option value="BILL_DELETE">BILL_DELETE</option>
-            <option value="PAYMENT_CREATE">PAYMENT_CREATE</option>
-            <option value="JOURNAL_CREATED">JOURNAL_CREATED</option>
-            <option value="JOURNAL_DELETED">JOURNAL_DELETED</option>
-            <option value="USER_CREATE">USER_CREATE</option>
-            <option value="USER_TOGGLE">USER_TOGGLE</option>
-            <option value="USER_DELETE">USER_DELETE</option>
+            {actionOptions.map((act) => (
+              <option key={act} value={act}>
+                {act}
+              </option>
+            ))}
           </select>
         </div>
 

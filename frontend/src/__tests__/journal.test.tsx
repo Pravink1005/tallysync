@@ -252,4 +252,37 @@ describe('Journal (F7) page', () => {
     const undoBtn = (await screen.findByRole('button', { name: 'Undo journal j-admin-1' })) as HTMLButtonElement;
     expect(undoBtn.disabled).toBe(true);
   });
+
+  it('copies a posted Journal into the form from Recent Journals', async () => {
+    journalsList = [
+      {
+        id: 'j-copy-1',
+        company: 'QA Co',
+        master_id: '777',
+        date: '2026-11-25',
+        reference: 'JV-DEP-NOV',
+        narration: 'Monthly depreciation batch',
+        total: 15000,
+        dr: [{ side: 'Dr', ledger: 'Depreciation', amount: 15000 }],
+        cr: [{ side: 'Cr', ledger: 'Furniture & Fixtures', amount: 15000 }],
+        attachments: [],
+        created_by: 'admin',
+        created_at: '2026-11-25',
+        undone: false,
+      },
+    ];
+    renderPage();
+
+    await waitFor(() => expect(screen.getByTestId('open-recent-journals')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('open-recent-journals'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy journal j-copy-1 to form' }));
+
+    await waitFor(() => expect((screen.getByLabelText('Reference') as HTMLInputElement).value).toBe('JV-DEP-NOV'));
+    expect((screen.getByLabelText('Line 1 ledger') as HTMLInputElement).value).toBe('Depreciation');
+    expect((screen.getByLabelText('Line 1 amount') as HTMLInputElement).value).toBe('15000');
+    expect((screen.getByLabelText('Line 2 ledger') as HTMLInputElement).value).toBe('Furniture & Fixtures');
+    expect((screen.getByLabelText('Line 2 amount') as HTMLInputElement).value).toBe('15000');
+    expect((screen.getByLabelText('Narration') as HTMLTextAreaElement).value).toBe('Monthly depreciation batch');
+    expect(screen.getByTestId('balance-status').textContent).toContain('Balanced');
+  });
 });

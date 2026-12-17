@@ -44,6 +44,17 @@ def test_audit_excel_stream(client: TestClient, superadmin_headers: dict):
     assert "Audit_Trail" in wb.sheetnames
 
 
+def test_audit_actions_catalog_requires_admin_and_lists_all_actions(client: TestClient, superadmin_headers: dict, customer_a_headers: dict):
+    """GET /api/audit/actions is admin-only and includes Journal, Invoice, BRS, and TDS actions."""
+    assert client.get("/api/audit/actions", headers=customer_a_headers).status_code == 403
+    res = client.get("/api/audit/actions", headers=superadmin_headers)
+    assert res.status_code == 200, res.text
+    actions = res.json()["actions"]
+    assert actions == sorted(set(actions))
+    for expected in ("JOURNAL_CREATED", "JOURNAL_DELETED", "INVOICE_CREATED", "BANK_RECON_FINISHED", "TDS_CHALLAN_PAID"):
+        assert expected in actions
+
+
 def test_user_management_crud_lifecycle(client: TestClient, superadmin_headers: dict, customer_a_headers: dict):
     """Admin-only User Management CRUD with mutual exclusivity and status toggling."""
     # 1. Non-admin blocked

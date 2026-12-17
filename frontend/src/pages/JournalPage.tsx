@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   CloudOff,
+  Copy,
   History,
   NotebookPen,
   Plus,
@@ -135,9 +136,11 @@ const inputClass =
 
 export const JournalPage: React.FC = () => {
   const { hasPermission } = useAuth();
+  const { success } = useToast();
   const { companies, company, setCompany } = useCompanies();
   const tallyOnline = useTallyOnline();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [copiedDraft, setCopiedDraft] = useState<{ seq: number; item: JournalRecord } | null>(null);
 
   const canJournal = hasPermission('journal');
 
@@ -236,9 +239,10 @@ export const JournalPage: React.FC = () => {
         </div>
       ) : (
         <JournalForm
-          key={company}
+          key={`${company}-${copiedDraft?.seq || 0}`}
           company={company}
           tallyOnline={tallyOnline}
+          initialDraft={copiedDraft?.item}
           onOpenRecent={() => setDrawerOpen(true)}
         />
       )}
@@ -248,6 +252,11 @@ export const JournalPage: React.FC = () => {
           company={company}
           tallyOnline={tallyOnline}
           items={recentData?.items || []}
+          onCopy={(item) => {
+            setCopiedDraft((prev) => ({ seq: (prev?.seq || 0) + 1, item }));
+            setDrawerOpen(false);
+            success('Copied journal lines to the form. Check the date and post.');
+          }}
           onClose={() => setDrawerOpen(false)}
         />
       )}
@@ -258,18 +267,27 @@ export const JournalPage: React.FC = () => {
 interface JournalFormProps {
   company: string;
   tallyOnline: boolean | undefined;
+  initialDraft?: JournalRecord;
   onOpenRecent: () => void;
 }
 
-const JournalForm: React.FC<JournalFormProps> = ({ company, tallyOnline, onOpenRecent }) => {
+const linesFromRecord = (draft?: JournalRecord): DraftLine[] => {
+  if (!draft) return initialLines();
+  const rows = [...(draft.dr || []), ...(draft.cr || [])].map((l) =>
+    makeLine(nextRowId(), l.side, l.ledger, '', String(l.amount ?? '')),
+  );
+  return rows.length >= 2 ? rows : initialLines();
+};
+
+const JournalForm: React.FC<JournalFormProps> = ({ company, tallyOnline, initialDraft, onOpenRecent }) => {
   const { success, error: toastError } = useToast();
   const qc = useQueryClient();
 
   const [preset, setPreset] = useState<PresetKey>('blank');
   const [date, setDate] = useState(todayISO);
-  const [reference, setReference] = useState('');
-  const [narration, setNarration] = useState('');
-  const [lines, setLines] = useState<DraftLine[]>(initialLines);
+  const [reference, setReference] = useState(() => initialDraft?.reference || '');
+  const [narration, setNarration] = useState(() => initialDraft?.narration || '');
+  const [lines, setLines] = useState<DraftLine[]>(() => linesFromRecord(initialDraft));
   const [files, setFiles] = useState<File[]>([]);
   const uploadedIds = useRef<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [saving, setSaving] = useState(false);
@@ -1019,10 +1037,11 @@ interface DrawerProps {
   company: string;
   tallyOnline: boolean | undefined;
   items: JournalRecord[];
+  onCopy: (item: JournalRecord) => void;
   onClose: () => void;
 }
 
-const RecentJournalsDrawer: React.FC<DrawerProps> = ({ company, tallyOnline, items, onClose }) => {
+const RecentJournalsDrawer: React.FC<DrawerProps> = ({ company, tallyOnline, items, onCopy, onClose }) => {
   const { isAdmin, user } = useAuth();
   const { success, error: toastError } = useToast();
   const qc = useQueryClient();
@@ -1101,31 +1120,42 @@ const RecentJournalsDrawer: React.FC<DrawerProps> = ({ company, tallyOnline, ite
                       {item.reference ? `${item.reference} · ` : ''}MasterID {item.master_id} &middot; by {item.created_by}
                     </div>
                   </div>
-                  {item.undone ? (
-                    <span className="px-2 py-0.5 rounded bg-border text-text-muted text-3xs font-bold">
-                      Undone by {item.undone_by || 'user'}
-                    </span>
-                  ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      disabled={tallyOnline === false || !canUndoItem(item)}
-                      onClick={() => {
-                        setUndoError('');
-                        setUndoTarget(item);
-                      }}
-                      title={
-                        tallyOnline === false
-                          ? 'Start Tally Prime to undo'
-                          : !canUndoItem(item)
-                            ? `Only an admin or ${item.created_by} can delete this Journal`
-                            : 'Delete this Journal in Tally'
-                      }
-                      aria-label={`Undo journal ${item.id}`}
-                      className="px-2.5 py-1 rounded border border-error/40 text-error hover:bg-error/10 font-bold text-2xs disabled:opacity-40"
+                      onClick={() => onCopy(item)}
+                      title="Copy these Dr/Cr lines into the form to repeat next period"
+                      aria-label={`Copy journal ${item.id} to form`}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border text-text-muted hover:text-text hover:bg-surface font-semibold text-2xs"
                     >
-                      Undo / Delete
+                      <Copy className="w-3 h-3" /> Copy
                     </button>
-                  )}
+                    {item.undone ? (
+                      <span className="px-2 py-0.5 rounded bg-border text-text-muted text-3xs font-bold">
+                        Undone by {item.undone_by || 'user'}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={tallyOnline === false || !canUndoItem(item)}
+                        onClick={() => {
+                          setUndoError('');
+                          setUndoTarget(item);
+                        }}
+                        title={
+                          tallyOnline === false
+                            ? 'Start Tally Prime to undo'
+                            : !canUndoItem(item)
+                              ? `Only an admin or ${item.created_by} can delete this Journal`
+                              : 'Delete this Journal in Tally'
+                        }
+                        aria-label={`Undo journal ${item.id}`}
+                        className="px-2.5 py-1 rounded border border-error/40 text-error hover:bg-error/10 font-bold text-2xs disabled:opacity-40"
+                      >
+                        Undo / Delete
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-0.5 border-t border-border/60 pt-1.5">
