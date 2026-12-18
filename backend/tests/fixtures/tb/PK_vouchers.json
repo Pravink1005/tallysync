@@ -1,0 +1,512 @@
+[
+ {
+  "date": "2026-11-01",
+  "type": "Journal",
+  "number": "1",
+  "master_id": "1",
+  "ref": "6489",
+  "party": "Blue Star",
+  "lines": [
+   [
+    "Course",
+    -15000.0
+   ],
+   [
+    "Blue Star",
+    15000.0
+   ]
+  ],
+  "narration": "Bill from Blue Star for Course [Inv: 6489] [Ref: F8E68B720744] [Doc: TF-ATT-CBD155D1]"
+ },
+ {
+  "date": "2026-11-01",
+  "type": "Payment",
+  "number": "1",
+  "master_id": "2",
+  "ref": "458921",
+  "party": "Blue Star",
+  "lines": [
+   [
+    "Blue Star",
+    -5000.0
+   ],
+   [
+    "Canara Bank",
+    5000.0
+   ]
+  ],
+  "narration": "Payment to Blue Star (Cheque) Ref/Inst No: 458921 [Against Bill: 6489] dated 20261117 via Canara Bank [Doc: TF-ATT-D4CD0DF4] [TF-9B30EBF3]"
+ },
+ {
+  "date": "2026-11-01",
+  "type": "Payment",
+  "number": "2",
+  "master_id": "3",
+  "ref": "369852147896",
+  "party": "Blue Star",
+  "lines": [
+   [
+    "Blue Star",
+    -5000.0
+   ],
+   [
+    "Canara Bank",
+    5000.0
+   ]
+  ],
+  "narration": "Payment to Blue Star (UPI) Ref/Inst No: 369852147896 [Against Bill: 6489] dated 20261123 via Canara Bank [Doc: TF-ATT-011E3DE8] [TF-8E2332B5]"
+ },
+ {
+  "date": "2026-11-01",
+  "type": "Journal",
+  "number": "2",
+  "master_id": "4",
+  "ref": "553",
+  "party": "Blue Star",
+  "lines": [
+   [
+    "Goods/Services",
+    -10000.0
+   ],
+   [
+    "Blue Star",
+    10000.0
+   ]
+  ],
+  "narration": "Bill from Blue Star for Goods/Services [Inv: 553] [Ref: 344976A50002] [Doc: TF-ATT-5E9B0FDB] [TF-6FE4690D]"
+ },
+ {
+  "date": "2026-11-01",
+  "type": "Journal",
+  "number": "3",
+  "master_id": "5",
+  "ref": "6352",
+  "party": "Pravin Kumar",
+  "lines": [
+   [
+    "LAPTOP",
+    -50000.0
+   ],
+   [
+    "Pravin Kumar",
+    50000.0
+   ]
+  ],
+  "narration": "Bill from Pravin Kumar for Laptop [Inv: 6352] [Ref: 84AB1B300C12] [Doc: TF-ATT-9629088A] [TF-8D246AA0]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Payment",
+  "number": "3",
+  "master_id": "6",
+  "ref": "",
+  "party": "Blue Star",
+  "lines": [
+   [
+    "Blue Star",
+    -10000.0
+   ],
+   [
+    "Cash",
+    10000.0
+   ]
+  ],
+  "narration": "Payment to Blue Star (Cash) [Against Bill: 553] via Cash [TF-240782E6]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "4",
+  "master_id": "7",
+  "ref": "4245",
+  "party": "Pravin Kumar",
+  "lines": [
+   [
+    "Goods/Services",
+    -120000.0
+   ],
+   [
+    "Pravin Kumar",
+    117714.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 2(ii)(a)",
+    2286.0
+   ]
+  ],
+  "narration": "Bill from Pravin Kumar for Goods/Services [Inv: 4245] [Ref: 6CA0E0DC9E0C] [TDS Rs. 2,286.00 2% u/s Rent: machinery / plant / equipment - 393(1) Sl. 2(ii)(a), PAN ADHPQ5123L] [TF-812A39CC]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Payment",
+  "number": "4",
+  "master_id": "8",
+  "ref": "125478925123",
+  "party": "Pravin Kumar",
+  "lines": [
+   [
+    "Pravin Kumar",
+    -117714.0
+   ],
+   [
+    "Canara Bank",
+    117714.0
+   ]
+  ],
+  "narration": "Payment to Pravin Kumar (UPI) Ref/Inst No: 125478925123 [Against Bill: 4245] dated 20261201 via Canara Bank [TF-BDE4F93B]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "5",
+  "master_id": "9",
+  "ref": "12365",
+  "party": "Kumar",
+  "lines": [
+   [
+    "LAPTOP",
+    -60000.0
+   ],
+   [
+    "Input CGST",
+    -1500.0
+   ],
+   [
+    "Input SGST",
+    -1500.0
+   ],
+   [
+    "Kumar",
+    61800.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 1(ii)",
+    1200.0
+   ]
+  ],
+  "narration": "Bill from Kumar for LAPTOP [Inv: 12365] [Ref: 917ACE1E0577] [TDS Rs. 1,200.00 2% u/s Commission or brokerage (not insurance) - 393(1) Sl. 1(ii), PAN HCLPA1432I] [TF-6B8AA8CF]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Payment",
+  "number": "5",
+  "master_id": "10",
+  "ref": "523641",
+  "party": "Kumar",
+  "lines": [
+   [
+    "Kumar",
+    -61800.0
+   ],
+   [
+    "Canara Bank",
+    61800.0
+   ]
+  ],
+  "narration": "Payment to Kumar (Cheque) Ref/Inst No: 523641 [Against Bill: 12365] dated 20261201 via Canara Bank [TF-561857EC]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "6",
+  "master_id": "11",
+  "ref": "MOS/26-27/112",
+  "party": "Mehta Office Supplies",
+  "lines": [
+   [
+    "Printer cartridges & paper",
+    -4500.0
+   ],
+   [
+    "Input CGST",
+    -405.0
+   ],
+   [
+    "Input SGST",
+    -405.0
+   ],
+   [
+    "Mehta Office Supplies",
+    5310.0
+   ]
+  ],
+  "narration": "Bill from Mehta Office Supplies for Printer cartridges & paper [Inv: MOS/26-27/112] [Ref: 0BE681DEB2B8] [No TDS: not applicable] [TF-EF581A93]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "7",
+  "master_id": "12",
+  "ref": "AIC/8841",
+  "party": "Apex Industrial Corp",
+  "lines": [
+   [
+    "Copper wiring coils",
+    -85000.0
+   ],
+   [
+    "PVC conduits",
+    -15000.0
+   ],
+   [
+    "Packaging & freight",
+    -3000.0
+   ],
+   [
+    "Input IGST",
+    -17250.0
+   ],
+   [
+    "Apex Industrial Corp",
+    120250.0
+   ]
+  ],
+  "narration": "Bill from Apex Industrial Corp for Copper wiring coils + 2 more [Inv: AIC/8841] [Ref: 68739F0D7E40] [No TDS: not applicable] [TF-D454EB72]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "8",
+  "master_id": "13",
+  "ref": "KNA/2026/049",
+  "party": "K. Nair & Associates",
+  "lines": [
+   [
+    "Statutory audit & tax advisory",
+    -75000.0
+   ],
+   [
+    "Input CGST",
+    -6750.0
+   ],
+   [
+    "Input SGST",
+    -6750.0
+   ],
+   [
+    "K. Nair & Associates",
+    73500.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 6(iii)(b)",
+    15000.0
+   ]
+  ],
+  "narration": "Bill from K. Nair & Associates for Statutory audit & tax advisory [Inv: KNA/2026/049] [Ref: 0F1D517FD871] [TDS Rs. 15,000.00 20% u/s Professional fees / royalty / non-compete - 393(1) Sl. 6(iii)(b)] [TF-B6328B3B]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "9",
+  "master_id": "14",
+  "ref": "LCE/DEC-26",
+  "party": "Lakshmi Commercial Estates",
+  "lines": [
+   [
+    "Warehouse monthly rent",
+    -65000.0
+   ],
+   [
+    "Input CGST",
+    -5850.0
+   ],
+   [
+    "Input SGST",
+    -5850.0
+   ],
+   [
+    "Lakshmi Commercial Estates",
+    63700.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 2(ii)(b)",
+    13000.0
+   ]
+  ],
+  "narration": "Bill from Lakshmi Commercial Estates for Warehouse monthly rent [Inv: LCE/DEC-26] [Ref: 12BAAAFBA26C] [TDS Rs. 13,000.00 20% u/s Rent: land / building / furniture / fittings - 393(1) Sl. 2(ii)(b)] [TF-7ED6C077]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "10",
+  "master_id": "15",
+  "ref": "TNS/9023",
+  "party": "TechNova Systems Pvt Ltd",
+  "lines": [
+   [
+    "Dell PowerEdge Server",
+    -142500.5
+   ],
+   [
+    "Input IGST",
+    -25650.1
+   ],
+   [
+    "TechNova Systems Pvt Ltd",
+    168150.6
+   ]
+  ],
+  "narration": "Bill from TechNova Systems Pvt Ltd for Dell PowerEdge Server [Inv: TNS/9023] [Ref: 72EE3D5CBFBA] [No TDS: not applicable] [TF-CB22CF7B]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "11",
+  "master_id": "16",
+  "ref": "MR/4410",
+  "party": "Murugan Roadways",
+  "lines": [
+   [
+    "Local goods transport",
+    -18000.0
+   ],
+   [
+    "Murugan Roadways",
+    18000.0
+   ]
+  ],
+  "narration": "Bill from Murugan Roadways for Local goods transport [Inv: MR/4410] [Ref: D1B11C5EF073] [No TDS: exempt] [TF-1209990A]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "12",
+  "master_id": "17",
+  "ref": "SFL/INT/991",
+  "party": "Sundaram Finance Ltd",
+  "lines": [
+   [
+    "Loan interest charges",
+    -12000.0
+   ],
+   [
+    "Sundaram Finance Ltd",
+    9600.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 5(iii)",
+    2400.0
+   ]
+  ],
+  "narration": "Bill from Sundaram Finance Ltd for Loan interest charges [Inv: SFL/INT/991] [Ref: 10C8B23288E3] [TDS Rs. 2,400.00 20% u/s Interest (other than bank / securities) - 393(1) Sl. 5(iii)] [TF-E588701C]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "13",
+  "master_id": "18",
+  "ref": "VEW/509",
+  "party": "Vignesh Electrical Works",
+  "lines": [
+   [
+    "Office rewiring contract",
+    -42000.0
+   ],
+   [
+    "Input CGST",
+    -3780.0
+   ],
+   [
+    "Input SGST",
+    -3780.0
+   ],
+   [
+    "Vignesh Electrical Works",
+    41160.0
+   ],
+   [
+    "TDS Payable - 393(1) Sl. 6(i)(a)",
+    8400.0
+   ]
+  ],
+  "narration": "Bill from Vignesh Electrical Works for Office rewiring contract [Inv: VEW/509] [Ref: 520406DF51E6] [TDS Rs. 8,400.00 20% u/s Contractor (Individual / HUF) - 393(1) Sl. 6(i)(a)] [TF-2CD31460]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Journal",
+  "number": "15",
+  "master_id": "26",
+  "ref": "4245",
+  "party": "",
+  "lines": [
+   [
+    "Input CGST",
+    -2857.14
+   ],
+   [
+    "Input SGST",
+    -2857.15
+   ],
+   [
+    "Goods/Services",
+    5714.29
+   ]
+  ],
+  "narration": "GST correction for bill 4245 of Pravin Kumar: GST Rs. 5,714.29 was inside Goods/Services; moved to Input GST [TF-GSTFIX taxable=114285.71]"
+ },
+ {
+  "date": "2026-12-02",
+  "type": "Sales",
+  "number": "1",
+  "master_id": "19",
+  "ref": "INV/2026-27/001",
+  "party": "Pravin",
+  "lines": [
+   [
+    "Pravin",
+    -22500.0
+   ],
+   [
+    "Sales",
+    22000.0
+   ],
+   [
+    "Output CGST",
+    250.0
+   ],
+   [
+    "Output SGST",
+    250.0
+   ]
+  ],
+  "narration": "Invoice INV/2026-27/001 to Pravin [TF-CC31CA32]"
+ },
+ {
+  "date": "2026-12-02",
+  "type": "Receipt",
+  "number": "1",
+  "master_id": "20",
+  "ref": "",
+  "party": "Pravin",
+  "lines": [
+   [
+    "Pravin",
+    22500.0
+   ],
+   [
+    "Cash",
+    -22500.0
+   ]
+  ],
+  "narration": "Received from Pravin (Cash) [Against Invoice: INV/2026-27/001] [TF-A2719B8B]"
+ },
+ {
+  "date": "2026-12-02",
+  "type": "Payment",
+  "number": "6",
+  "master_id": "23",
+  "ref": "142587",
+  "party": "Pravin Kumar",
+  "lines": [
+   [
+    "Pravin Kumar",
+    -50000.0
+   ],
+   [
+    "Canara Bank",
+    50000.0
+   ]
+  ],
+  "narration": "Payment to Pravin Kumar (Cheque) Ref/Inst No: 142587 [Against Bill: 6352] dated 20261202 via Canara Bank [TF-D9E9EEDF]"
+ }
+]

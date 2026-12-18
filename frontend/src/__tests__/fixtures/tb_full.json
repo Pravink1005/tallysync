@@ -1,0 +1,506 @@
+{
+ "company": "Pratice",
+ "date_from": "2026-10-01",
+ "date_to": "2026-12-31",
+ "groups": [
+  {
+   "name": "Capital Account",
+   "dr": 0.0,
+   "cr": 457700.0,
+   "children": [
+    {
+     "name": "Capital Account Funds",
+     "dr": 0.0,
+     "cr": 457700.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Current Liabilities",
+   "dr": 149.85,
+   "cr": 61280.58,
+   "children": [
+    {
+     "name": "Duties & Taxes",
+     "dr": 149.85,
+     "cr": 61280.58,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Current Assets",
+   "dr": 183698.07,
+   "cr": 7774.94,
+   "children": [
+    {
+     "name": "Sundry Debtors",
+     "dr": 183698.07,
+     "cr": 0.0,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Bank Accounts",
+     "dr": 0.0,
+     "cr": 7774.94,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Sales Accounts",
+   "dr": 0.0,
+   "cr": 103978.04,
+   "children": [
+    {
+     "name": "Course Fees",
+     "dr": 0.0,
+     "cr": 84067.83,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Internship Fees",
+     "dr": 0.0,
+     "cr": 19910.21,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "sales"
+  },
+  {
+   "name": "Indirect Incomes",
+   "dr": 0.0,
+   "cr": 0.05,
+   "children": [
+    {
+     "name": "Round Off",
+     "dr": 0.0,
+     "cr": 0.05,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "indirect_income"
+  },
+  {
+   "name": "Indirect Expenses",
+   "dr": 170545.04,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Bank Charges",
+     "dr": 45.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Discount Allowed",
+     "dr": 0.04,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Rent",
+     "dr": 24000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Salaries and Fees Paid",
+     "dr": 146500.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "indirect_expense"
+  },
+  {
+   "name": "Profit & Loss A/c",
+   "dr": 326223.06,
+   "cr": 0.0,
+   "children": [],
+   "kind": null
+  }
+ ],
+ "extra": {
+  "name": "Difference in opening balances",
+  "dr": 0.0,
+  "cr": 49882.41,
+  "explained": true
+ },
+ "totals": {
+  "debit": 680616.02,
+  "credit": 680616.02
+ },
+ "cards": {
+  "debit": 680616.02,
+  "credit": 680616.02,
+  "difference": 0.0,
+  "profit": -66566.95
+ },
+ "checks": {
+  "balanced": {
+   "ok": true,
+   "debit": 680616.02,
+   "credit": 680616.02,
+   "difference": 49882.41,
+   "note": "Tally keeps a 'Difference in opening balances' of this amount from before the books begin; its export leaves the line out, so it is added here on its own."
+  },
+  "groups": {
+   "ok": true,
+   "bad": []
+  },
+  "profit": {
+   "checked": false,
+   "implied": -66566.95,
+   "pl_net": null,
+   "match": null,
+   "reason": "Profit & Loss was not read."
+  }
+ },
+ "warnings": [],
+ "pending_count": 0,
+ "full": {
+  "groups": [
+   {
+    "name": "Capital Account",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 0.0,
+     "cr": 457700.0
+    },
+    "mov_dr": 0.0,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 0.0,
+     "cr": 457700.0
+    },
+    "children": [
+     {
+      "name": "Capital Account Funds",
+      "is_group": false,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 457700.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 0.0,
+       "cr": 457700.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Current Liabilities",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 0.0,
+     "cr": 42422.77
+    },
+    "mov_dr": 8.1,
+    "mov_cr": 18716.06,
+    "closing": {
+     "dr": 0.0,
+     "cr": 61130.73
+    },
+    "children": [
+     {
+      "name": "Duties & Taxes",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 42422.77
+      },
+      "mov_dr": 8.1,
+      "mov_cr": 18716.06,
+      "closing": {
+       "dr": 0.0,
+       "cr": 61130.73
+      }
+     }
+    ]
+   },
+   {
+    "name": "Current Assets",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 223782.12,
+     "cr": 0.0
+    },
+    "mov_dr": 190489.1,
+    "mov_cr": 238348.09,
+    "closing": {
+     "dr": 175923.13,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Sundry Debtors",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 128798.96,
+       "cr": 0.0
+      },
+      "mov_dr": 122694.1,
+      "mov_cr": 67794.99,
+      "closing": {
+       "dr": 183698.07,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Bank Accounts",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 94983.16,
+       "cr": 0.0
+      },
+      "mov_dr": 67795.0,
+      "mov_cr": 170553.1,
+      "closing": {
+       "dr": 0.0,
+       "cr": 7774.94
+      }
+     }
+    ]
+   },
+   {
+    "name": "Sales Accounts",
+    "is_group": true,
+    "kind": "sales",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 0.0,
+    "mov_cr": 103978.04,
+    "closing": {
+     "dr": 0.0,
+     "cr": 103978.04
+    },
+    "children": [
+     {
+      "name": "Course Fees",
+      "is_group": false,
+      "kind": "sales",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 84067.83,
+      "closing": {
+       "dr": 0.0,
+       "cr": 84067.83
+      }
+     },
+     {
+      "name": "Internship Fees",
+      "is_group": false,
+      "kind": "sales",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 19910.21,
+      "closing": {
+       "dr": 0.0,
+       "cr": 19910.21
+      }
+     }
+    ]
+   },
+   {
+    "name": "Indirect Incomes",
+    "is_group": true,
+    "kind": "indirect_income",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 0.0,
+    "mov_cr": 0.05,
+    "closing": {
+     "dr": 0.0,
+     "cr": 0.05
+    },
+    "children": [
+     {
+      "name": "Round Off",
+      "is_group": false,
+      "kind": "indirect_income",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 0.05,
+      "closing": {
+       "dr": 0.0,
+       "cr": 0.05
+      }
+     }
+    ]
+   },
+   {
+    "name": "Indirect Expenses",
+    "is_group": true,
+    "kind": "indirect_expense",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 170545.04,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 170545.04,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Bank Charges",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 45.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 45.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Discount Allowed",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.04,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 0.04,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Rent",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 24000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 24000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Salaries and Fees Paid",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 146500.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 146500.0,
+       "cr": 0.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Profit & Loss A/c",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 326223.06,
+     "cr": 0.0
+    },
+    "mov_dr": 0.0,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 326223.06,
+     "cr": 0.0
+    },
+    "children": []
+   }
+  ],
+  "extra": {
+   "name": "Difference in opening balances",
+   "opening": {
+    "dr": 0.0,
+    "cr": 49882.41
+   },
+   "mov_dr": 0.0,
+   "mov_cr": 0.0,
+   "closing": {
+    "dr": 0.0,
+    "cr": 49882.41
+   },
+   "explained": true
+  },
+  "totals": {
+   "opening": {
+    "dr": 550005.18,
+    "cr": 550005.18
+   },
+   "mov": {
+    "dr": 361042.24,
+    "cr": 361042.24
+   },
+   "closing": {
+    "dr": 672691.23,
+    "cr": 672691.23
+   }
+  },
+  "checks": {
+   "movement": {
+    "ok": true,
+    "debit": 361042.24,
+    "credit": 361042.24,
+    "unplaced": []
+   },
+   "opening": {
+    "ok": true,
+    "nominal_not_nil": [],
+    "differs_from_tally": [],
+    "against_tally": true
+   }
+  }
+ }
+}

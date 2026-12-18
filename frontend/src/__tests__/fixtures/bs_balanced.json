@@ -1,0 +1,319 @@
+{
+ "company": "Demo",
+ "as_on": "2026-12-31",
+ "fy_from": "2026-04-01",
+ "totals": {
+  "liabilities": 279534.56,
+  "assets": 279534.56,
+  "difference": 0.0
+ },
+ "cards": {
+  "assets": 279534.56,
+  "liabilities": 279534.56,
+  "working_capital": -576734.56,
+  "net_profit": -60734.56,
+  "has_profit": true
+ },
+ "checks": [
+  {
+   "key": "sides",
+   "label": "Both sides equal",
+   "ok": true,
+   "detail": "Liabilities 279534.56 = Assets 279534.56"
+  },
+  {
+   "key": "profit",
+   "label": "Nett profit agrees with Profit & Loss",
+   "ok": true,
+   "detail": "Balance Sheet line -60734.56 = Profit & Loss screen -60734.56"
+  },
+  {
+   "key": "groups",
+   "label": "Every group = its lines added up",
+   "ok": true,
+   "detail": "All group totals equal the sum of their lines"
+  }
+ ],
+ "warnings": [],
+ "pending_count": 0,
+ "layout": {
+  "liabilities": [
+   {
+    "key": "L0",
+    "label": "Capital Account",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "L1",
+    "label": "Loans (Liability)",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "L2",
+    "label": "Current Liabilities",
+    "amount": 279534.56,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "L2-0",
+    "label": "Sundry Creditors",
+    "amount": 279534.56,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   }
+  ],
+  "assets": [
+   {
+    "key": "A4",
+    "label": "Fixed Assets",
+    "amount": 516000.0,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "A4-0",
+    "label": "Forbidden Edit",
+    "amount": 44000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-1",
+    "label": "Goods/Services",
+    "amount": 10000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-2",
+    "label": "QA-Concur-Part-2262",
+    "amount": 30500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-3",
+    "label": "QA-Concur-Part-2382",
+    "amount": 30500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-4",
+    "label": "QA-Concur-Part-2414",
+    "amount": 30500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-5",
+    "label": "QA-Concur-Part-2449",
+    "amount": 30500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-6",
+    "label": "QA-Hardware-Updated-Alpha2375",
+    "amount": 18000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-7",
+    "label": "QA-Hardware-Updated-Alpha2407",
+    "amount": 18000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-8",
+    "label": "QA-Hardware-Updated-Alpha2442",
+    "amount": 18000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-9",
+    "label": "QA-Parity-Item-2274",
+    "amount": 29000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-10",
+    "label": "QA-Parity-Item-2394",
+    "amount": 29000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-11",
+    "label": "QA-Parity-Item-2425",
+    "amount": 29000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-12",
+    "label": "QA-Parity-Item-2461",
+    "amount": 29000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-13",
+    "label": "Split AC 2.0 Ton 3C1A28",
+    "amount": 42500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-14",
+    "label": "Split AC 2.0 Ton 76D244",
+    "amount": 42500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-15",
+    "label": "Split AC 2.0 Ton B9B36E",
+    "amount": 42500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-16",
+    "label": "Split AC 2.0 Ton DDB66E",
+    "amount": 42500.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "A4-17",
+    "label": "Test Cassette AC 2.0 Ton 19DF7F",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A4-18",
+    "label": "Test Cassette AC 2.0 Ton CB6BF9",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A4-19",
+    "label": "Test Electrical Substation 536A3C",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A4-20",
+    "label": "Test Electrical Substation 839EE9",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A5",
+    "label": "Current Assets",
+    "amount": -297200.0,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "A5-0",
+    "label": "Closing Stock",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A5-1",
+    "label": "Sundry Debtors",
+    "amount": 10000.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   },
+   {
+    "key": "A5-2",
+    "label": "Bank Accounts",
+    "amount": -307200.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   },
+   {
+    "key": "A3",
+    "label": "Profit & Loss A/c",
+    "amount": 60734.56,
+    "level": 0,
+    "drill": null,
+    "zero": false,
+    "tone": "bad"
+   }
+  ]
+ }
+}

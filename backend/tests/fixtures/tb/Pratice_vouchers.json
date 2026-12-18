@@ -1,0 +1,5755 @@
+[
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "5",
+  "master_id": "129",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26096619095 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "6",
+  "master_id": "130",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26096619232 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "7",
+  "master_id": "131",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26096621404 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "38",
+  "master_id": "165",
+  "ref": "2394459",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26096619095 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "39",
+  "master_id": "166",
+  "ref": "2394456",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -22000.0
+   ],
+   [
+    "TMB Bank",
+    22000.0
+   ]
+  ],
+  "narration": "NEFT/THAVANI/TMBLH26096619232 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "40",
+  "master_id": "167",
+  "ref": "2394457",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA M/TMBLH26096621404 [TF-BANK]"
+ },
+ {
+  "date": "2026-04-06",
+  "type": "Payment",
+  "number": "41",
+  "master_id": "168",
+  "ref": "2394458",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNIMARI SELVI AKANNIMARI SELVI A [TF-BANK]"
+ },
+ {
+  "date": "2026-04-10",
+  "type": "Receipt",
+  "number": "30",
+  "master_id": "207",
+  "ref": "",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    6000.01
+   ],
+   [
+    "TMB Bank",
+    -6000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from Bala Dinisha B (UPI) Ref/Inst No: 300498026086 [Against Invoice: INV7314] Written off 0.01 [TF-A387BBD2]"
+ },
+ {
+  "date": "2026-04-10",
+  "type": "Receipt",
+  "number": "31",
+  "master_id": "208",
+  "ref": "",
+  "party": "Hariram Kumar",
+  "lines": [
+   [
+    "Hariram Kumar",
+    4999.66
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Round Off",
+    0.34
+   ]
+  ],
+  "narration": "Received from Hariram Kumar (UPI) Ref/Inst No: 610074464566 [Against Invoice: INV7247] Rounded off 0.34 [TF-16F0B976]"
+ },
+ {
+  "date": "2026-04-13",
+  "type": "Sales",
+  "number": "1",
+  "master_id": "1",
+  "ref": "INV7189",
+  "party": "Baskar",
+  "lines": [
+   [
+    "Baskar",
+    -2999.56
+   ],
+   [
+    "Course Fees",
+    2542.0
+   ],
+   [
+    "Output CGST",
+    228.78
+   ],
+   [
+    "Output SGST",
+    228.78
+   ]
+  ],
+  "narration": "Generic AI: Pr En [TF-F56E17DC]"
+ },
+ {
+  "date": "2026-04-13",
+  "type": "Receipt",
+  "number": "1",
+  "master_id": "95",
+  "ref": "",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    3000.0
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ]
+  ],
+  "narration": "Received from RASWIN PEERIS.R (UPI) Ref/Inst No: 646923479007 [Against Invoice: INV10011111] [TF-703D12D0]"
+ },
+ {
+  "date": "2026-04-15",
+  "type": "Sales",
+  "number": "2",
+  "master_id": "2",
+  "ref": "INV7231",
+  "party": "Lavanya",
+  "lines": [
+   [
+    "Lavanya",
+    -10030.0
+   ],
+   [
+    "Course Fees",
+    8500.0
+   ],
+   [
+    "Output CGST",
+    765.0
+   ],
+   [
+    "Output SGST",
+    765.0
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-F3C0788E]"
+ },
+ {
+  "date": "2026-04-16",
+  "type": "Sales",
+  "number": "3",
+  "master_id": "3",
+  "ref": "INV7247",
+  "party": "Hariram Kumar",
+  "lines": [
+   [
+    "Hariram Kumar",
+    -4999.66
+   ],
+   [
+    "Course Fees",
+    4237.0
+   ],
+   [
+    "Output CGST",
+    381.33
+   ],
+   [
+    "Output SGST",
+    381.33
+   ]
+  ],
+  "narration": "Summer course [TF-10A09549]"
+ },
+ {
+  "date": "2026-04-20",
+  "type": "Sales",
+  "number": "4",
+  "master_id": "4",
+  "ref": "INV7277",
+  "party": "Naresh",
+  "lines": [
+   [
+    "Naresh",
+    -3009.0
+   ],
+   [
+    "Course Fees",
+    2550.0
+   ],
+   [
+    "Output CGST",
+    229.5
+   ],
+   [
+    "Output SGST",
+    229.5
+   ]
+  ],
+  "narration": "Core python [TF-058E7561]"
+ },
+ {
+  "date": "2026-04-20",
+  "type": "Journal",
+  "number": "1",
+  "master_id": "121",
+  "ref": "SNB-101",
+  "party": "SRI NAGA BUILDERS",
+  "lines": [
+   [
+    "Office rent",
+    -100000.0
+   ],
+   [
+    "SRI NAGA BUILDERS",
+    100000.0
+   ]
+  ],
+  "narration": "Bill from SRI NAGA BUILDERS for Office Rent [Inv: SNB-101] [Ref: 27ED3FE45BF4] [TF-B65E8E5F]"
+ },
+ {
+  "date": "2026-04-21",
+  "type": "Receipt",
+  "number": "32",
+  "master_id": "209",
+  "ref": "",
+  "party": "MANISHA T",
+  "lines": [
+   [
+    "MANISHA T",
+    1000.0
+   ],
+   [
+    "TMB Bank",
+    -1000.0
+   ]
+  ],
+  "narration": "Received from MANISHA T (UPI) Ref/Inst No: 121953564456 [Against Invoice: INV11141453] [TF-7C8E3956]"
+ },
+ {
+  "date": "2026-04-22",
+  "type": "Sales",
+  "number": "5",
+  "master_id": "5",
+  "ref": "INV7314",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-E7BEEF7C]"
+ },
+ {
+  "date": "2026-04-24",
+  "type": "Sales",
+  "number": "6",
+  "master_id": "6",
+  "ref": "INV20260424",
+  "party": "JAISHINAVI",
+  "lines": [
+   [
+    "JAISHINAVI",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Summer camp course [TF-EB92EEDB]"
+ },
+ {
+  "date": "2026-04-27",
+  "type": "Sales",
+  "number": "94",
+  "master_id": "94",
+  "ref": "INV6967",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    -2999.56
+   ],
+   [
+    "Course Fees",
+    2542.0
+   ],
+   [
+    "Output CGST",
+    228.78
+   ],
+   [
+    "Output SGST",
+    228.78
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-0270DA99]"
+ },
+ {
+  "date": "2026-04-27",
+  "type": "Receipt",
+  "number": "21",
+  "master_id": "115",
+  "ref": "",
+  "party": "LAKSHMI BHARATHI.P",
+  "lines": [
+   [
+    "LAKSHMI BHARATHI.P",
+    100.0
+   ],
+   [
+    "TMB Bank",
+    -100.0
+   ]
+  ],
+  "narration": "Received from LAKSHMI BHARATHI.P (NEFT/RTGS) Ref/Inst No: 611717425253 [Against Invoice: INV-06271114] [TF-C6C05222]"
+ },
+ {
+  "date": "2026-04-27",
+  "type": "Receipt",
+  "number": "33",
+  "master_id": "210",
+  "ref": "",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    32.91
+   ],
+   [
+    "TMB Bank",
+    -30.0
+   ],
+   [
+    "Discount Allowed",
+    -2.91
+   ]
+  ],
+  "narration": "Received from John samuel (UPI) Ref/Inst No: 611797802645 [Against Invoice: INV8170] Written off 2.91 [TF-B8577782]"
+ },
+ {
+  "date": "2026-05-01",
+  "type": "Receipt",
+  "number": "27",
+  "master_id": "162",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "TMB Bank",
+    -344900.0
+   ],
+   [
+    "Capital Account Funds",
+    344900.0
+   ]
+  ],
+  "narration": "RTGS/G GAJALAKSHM/ICICR12026050110448598 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "1",
+  "master_id": "125",
+  "ref": "TMBLH26122666398",
+  "party": "SRI NAGA BUILDERS",
+  "lines": [
+   [
+    "SRI NAGA BUILDERS",
+    -100000.0
+   ],
+   [
+    "TMB Bank",
+    100000.0
+   ]
+  ],
+  "narration": "Payment to SRI NAGA BUILDERS (Net Banking) Ref/Inst No: TMBLH26122666398 [Against Bill: SNB-101] dated 20260502 via TMB Bank [TF-61150974]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "8",
+  "master_id": "132",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26122666105 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "9",
+  "master_id": "133",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26122666184 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "10",
+  "master_id": "134",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26122666254 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "11",
+  "master_id": "135",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26122666398 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "42",
+  "master_id": "169",
+  "ref": "2394464",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -30000.0
+   ],
+   [
+    "TMB Bank",
+    30000.0
+   ]
+  ],
+  "narration": "TR/PANDA/RAJAVEL [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "43",
+  "master_id": "170",
+  "ref": "2394462",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNIMARISELVI A [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "44",
+  "master_id": "171",
+  "ref": "2394460",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -22000.0
+   ],
+   [
+    "TMB Bank",
+    22000.0
+   ]
+  ],
+  "narration": "NEFT/THAVASILINGAM/TMBLH26122666105 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "45",
+  "master_id": "172",
+  "ref": "2394461",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26122666184 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-02",
+  "type": "Payment",
+  "number": "46",
+  "master_id": "173",
+  "ref": "2394463",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA M/TMBLH26122666254 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-04",
+  "type": "Receipt",
+  "number": "28",
+  "master_id": "163",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "TMB Bank",
+    -100.0
+   ],
+   [
+    "Capital Account Funds",
+    100.0
+   ]
+  ],
+  "narration": "IMPS/ANANDAN S/612422980750/SBIN/Business Investme [TF-BANK]"
+ },
+ {
+  "date": "2026-05-04",
+  "type": "Receipt",
+  "number": "29",
+  "master_id": "164",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "TMB Bank",
+    -112700.0
+   ],
+   [
+    "Capital Account Funds",
+    112700.0
+   ]
+  ],
+  "narration": "NEFT/ANANDAN S/SBIN126124964878 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-07",
+  "type": "Payment",
+  "number": "12",
+  "master_id": "136",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -500.0
+   ],
+   [
+    "Input CGST",
+    -45.0
+   ],
+   [
+    "Input SGST",
+    -45.0
+   ],
+   [
+    "TMB Bank",
+    590.0
+   ]
+  ],
+  "narration": "Min bal charges-APR2026 [TF-BANK]"
+ },
+ {
+  "date": "2026-05-13",
+  "type": "Sales",
+  "number": "7",
+  "master_id": "7",
+  "ref": "INV20260513",
+  "party": "SAI SUNDAR",
+  "lines": [
+   [
+    "SAI SUNDAR",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Digital marketing [TF-CD315940]"
+ },
+ {
+  "date": "2026-05-13",
+  "type": "Receipt",
+  "number": "2",
+  "master_id": "96",
+  "ref": "",
+  "party": "SAI SUNDAR",
+  "lines": [
+   [
+    "SAI SUNDAR",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from SAI SUNDAR (UPI) Ref/Inst No: 123059661951 [Against Invoice: INV20260513] Rounded off 0.01 [TF-DAEC0745]"
+ },
+ {
+  "date": "2026-05-14",
+  "type": "Sales",
+  "number": "8",
+  "master_id": "8",
+  "ref": "INV7594",
+  "party": "Naresh",
+  "lines": [
+   [
+    "Naresh",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Core python [TF-334FB0C1]"
+ },
+ {
+  "date": "2026-05-19",
+  "type": "Sales",
+  "number": "9",
+  "master_id": "9",
+  "ref": "INV7670",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    -2999.56
+   ],
+   [
+    "Course Fees",
+    2542.0
+   ],
+   [
+    "Output CGST",
+    228.78
+   ],
+   [
+    "Output SGST",
+    228.78
+   ]
+  ],
+  "narration": "Core python [TF-BE56080C]"
+ },
+ {
+  "date": "2026-05-19",
+  "type": "Receipt",
+  "number": "22",
+  "master_id": "116",
+  "ref": "",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    3000.0
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ]
+  ],
+  "narration": "Received from John samuel (UPI) Ref/Inst No: 123358615127 [Against Invoice: INV8170] [TF-E9BCBF35]"
+ },
+ {
+  "date": "2026-05-19",
+  "type": "Receipt",
+  "number": "23",
+  "master_id": "117",
+  "ref": "",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    5000.0
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ]
+  ],
+  "narration": "Received from SANKAR KUMAR (UPI) Ref/Inst No: 613943976545 [Against Invoice: INV09281654] [TF-5BAE6797]"
+ },
+ {
+  "date": "2026-05-20",
+  "type": "Sales",
+  "number": "10",
+  "master_id": "10",
+  "ref": "INV7684",
+  "party": "Hariram Kumar",
+  "lines": [
+   [
+    "Hariram Kumar",
+    -4440.34
+   ],
+   [
+    "Course Fees",
+    3763.0
+   ],
+   [
+    "Output CGST",
+    338.67
+   ],
+   [
+    "Output SGST",
+    338.67
+   ]
+  ],
+  "narration": "Summer course [TF-A65BA761]"
+ },
+ {
+  "date": "2026-05-20",
+  "type": "Sales",
+  "number": "11",
+  "master_id": "11",
+  "ref": "INV7685",
+  "party": "Hariram Kumar",
+  "lines": [
+   [
+    "Hariram Kumar",
+    -586.46
+   ],
+   [
+    "Course Fees",
+    497.0
+   ],
+   [
+    "Output CGST",
+    44.73
+   ],
+   [
+    "Output SGST",
+    44.73
+   ]
+  ],
+  "narration": "Summer course [TF-CBBF7301]"
+ },
+ {
+  "date": "2026-05-25",
+  "type": "Sales",
+  "number": "12",
+  "master_id": "12",
+  "ref": "INV7741",
+  "party": "Godson",
+  "lines": [
+   [
+    "Godson",
+    -13330.46
+   ],
+   [
+    "Course Fees",
+    11297.0
+   ],
+   [
+    "Output CGST",
+    1016.73
+   ],
+   [
+    "Output SGST",
+    1016.73
+   ]
+  ],
+  "narration": "Generic AI: Pr En [TF-83EB0C15]"
+ },
+ {
+  "date": "2026-05-25",
+  "type": "Sales",
+  "number": "13",
+  "master_id": "13",
+  "ref": "INV7748",
+  "party": "Ramkumar",
+  "lines": [
+   [
+    "Ramkumar",
+    -10000.5
+   ],
+   [
+    "Course Fees",
+    8475.0
+   ],
+   [
+    "Output CGST",
+    762.75
+   ],
+   [
+    "Output SGST",
+    762.75
+   ]
+  ],
+  "narration": "Full Stack-PYTHON [TF-45583F6A]"
+ },
+ {
+  "date": "2026-05-25",
+  "type": "Receipt",
+  "number": "3",
+  "master_id": "97",
+  "ref": "",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    2999.56
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.44
+   ]
+  ],
+  "narration": "Received from Bala Dinisha B (UPI) Ref/Inst No: 123693668058 [Against Invoice: INV6967] Rounded off 0.44 [TF-27CAE9DD]"
+ },
+ {
+  "date": "2026-05-25",
+  "type": "Journal",
+  "number": "2",
+  "master_id": "122",
+  "ref": "OS-2201",
+  "party": "ORANGE SYSTEM AND SERVICES",
+  "lines": [
+   [
+    "Office rent",
+    -11900.0
+   ],
+   [
+    "ORANGE SYSTEM AND SERVICES",
+    11900.0
+   ]
+  ],
+  "narration": "Bill from ORANGE SYSTEM AND SERVICES for Office Rent [Inv: OS-2201] [Ref: AB479133A50E] [TF-DB0BAC3E]"
+ },
+ {
+  "date": "2026-05-28",
+  "type": "Sales",
+  "number": "14",
+  "master_id": "14",
+  "ref": "INV7802",
+  "party": "Lavanya",
+  "lines": [
+   [
+    "Lavanya",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-02E9CD06]"
+ },
+ {
+  "date": "2026-06-01",
+  "type": "Receipt",
+  "number": "24",
+  "master_id": "118",
+  "ref": "",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    3000.0
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ]
+  ],
+  "narration": "Received from John samuel (UPI) Ref/Inst No: 124034718329 [Against Invoice: INV8170] [TF-B6817398]"
+ },
+ {
+  "date": "2026-06-01",
+  "type": "Receipt",
+  "number": "34",
+  "master_id": "211",
+  "ref": "",
+  "party": "VIJAY SELVAM.V",
+  "lines": [
+   [
+    "VIJAY SELVAM.V",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from VIJAY SELVAM.V (UPI) Ref/Inst No: 615256892102 [Against Invoice: INV10071121] [TF-CDBCDD76]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Sales",
+  "number": "15",
+  "master_id": "15",
+  "ref": "INV7861",
+  "party": "Baskar",
+  "lines": [
+   [
+    "Baskar",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Generic AI: Pr En [TF-D86BB05C]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Sales",
+  "number": "16",
+  "master_id": "16",
+  "ref": "INV7862",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Core python [TF-9C7ADE56]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Receipt",
+  "number": "4",
+  "master_id": "98",
+  "ref": "",
+  "party": "Baskar",
+  "lines": [
+   [
+    "Baskar",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from Baskar (UPI) Ref/Inst No: 615331824877 [Against Invoice: INV7861] Written off 0.01 [TF-54957959]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Payment",
+  "number": "47",
+  "master_id": "174",
+  "ref": "2394468",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNIMARI SELVI [TF-BANK]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Payment",
+  "number": "48",
+  "master_id": "175",
+  "ref": "2394470",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -6000.0
+   ],
+   [
+    "TMB Bank",
+    6000.0
+   ]
+  ],
+  "narration": "NEFT/JENISHA/TMBLH26153367136 [TF-BANK]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Payment",
+  "number": "49",
+  "master_id": "176",
+  "ref": "2394467",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -11200.0
+   ],
+   [
+    "TMB Bank",
+    11200.0
+   ]
+  ],
+  "narration": "NEFT/KOHILA/TMBLH26153367267 [TF-BANK]"
+ },
+ {
+  "date": "2026-06-02",
+  "type": "Payment",
+  "number": "50",
+  "master_id": "177",
+  "ref": "2394469",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26153369538 [TF-BANK]"
+ },
+ {
+  "date": "2026-06-04",
+  "type": "Sales",
+  "number": "17",
+  "master_id": "17",
+  "ref": "INV7881",
+  "party": "Naresh",
+  "lines": [
+   [
+    "Naresh",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Core python [TF-F13D72A1]"
+ },
+ {
+  "date": "2026-06-06",
+  "type": "Sales",
+  "number": "18",
+  "master_id": "18",
+  "ref": "INV7931",
+  "party": "Vignesh",
+  "lines": [
+   [
+    "Vignesh",
+    -3000.74
+   ],
+   [
+    "Course Fees",
+    2543.0
+   ],
+   [
+    "Output CGST",
+    228.87
+   ],
+   [
+    "Output SGST",
+    228.87
+   ]
+  ],
+  "narration": "Data Science with AI [TF-A72236EB]"
+ },
+ {
+  "date": "2026-06-06",
+  "type": "Payment",
+  "number": "2",
+  "master_id": "126",
+  "ref": "TMBLH26157860185",
+  "party": "ORANGE SYSTEM AND SERVICES",
+  "lines": [
+   [
+    "ORANGE SYSTEM AND SERVICES",
+    -11900.0
+   ],
+   [
+    "TMB Bank",
+    11900.0
+   ]
+  ],
+  "narration": "Payment to ORANGE SYSTEM AND SERVICES (Net Banking) Ref/Inst No: TMBLH26157860185 [Against Bill: OS-2201] dated 20260606 via TMB Bank [TF-B8C2FDF9]"
+ },
+ {
+  "date": "2026-06-08",
+  "type": "Sales",
+  "number": "19",
+  "master_id": "19",
+  "ref": "INV7959",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    -3000.74
+   ],
+   [
+    "Course Fees",
+    2543.0
+   ],
+   [
+    "Output CGST",
+    228.87
+   ],
+   [
+    "Output SGST",
+    228.87
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-C7248664]"
+ },
+ {
+  "date": "2026-06-08",
+  "type": "Payment",
+  "number": "13",
+  "master_id": "137",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -150.0
+   ],
+   [
+    "Input CGST",
+    -13.5
+   ],
+   [
+    "Input SGST",
+    -13.5
+   ],
+   [
+    "TMB Bank",
+    177.0
+   ]
+  ],
+  "narration": "Transaction Charges-MAY2026 [TF-BANK]"
+ },
+ {
+  "date": "2026-06-09",
+  "type": "Receipt",
+  "number": "35",
+  "master_id": "212",
+  "ref": "",
+  "party": "PRIYADHARASHNI",
+  "lines": [
+   [
+    "PRIYADHARASHNI",
+    1000.0
+   ],
+   [
+    "TMB Bank",
+    -1000.0
+   ]
+  ],
+  "narration": "Received from PRIYADHARASHNI (UPI) Ref/Inst No: 583630345902 [Against Invoice: INV11141518] [TF-2319B0B3]"
+ },
+ {
+  "date": "2026-06-10",
+  "type": "Journal",
+  "number": "3",
+  "master_id": "123",
+  "ref": "ME-77",
+  "party": "MODERN ENTERPRISES",
+  "lines": [
+   [
+    "Office rent",
+    -42000.0
+   ],
+   [
+    "MODERN ENTERPRISES",
+    42000.0
+   ]
+  ],
+  "narration": "Bill from MODERN ENTERPRISES for Office Rent [Inv: ME-77] [Ref: 0B615CBFD14D] [TF-51A0C630]"
+ },
+ {
+  "date": "2026-06-10",
+  "type": "Receipt",
+  "number": "36",
+  "master_id": "213",
+  "ref": "",
+  "party": "VIDHYA DHARANI.P",
+  "lines": [
+   [
+    "VIDHYA DHARANI.P",
+    999.99
+   ],
+   [
+    "TMB Bank",
+    -1000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from VIDHYA DHARANI.P (UPI) Ref/Inst No: 124500697930 [Against Invoice: INV-06241303] Rounded off 0.01 [TF-E1B9E819]"
+ },
+ {
+  "date": "2026-06-12",
+  "type": "Journal",
+  "number": "4",
+  "master_id": "124",
+  "ref": "PS-14",
+  "party": "PADMAVATHY SEKAR",
+  "lines": [
+   [
+    "Office rent",
+    -50000.0
+   ],
+   [
+    "PADMAVATHY SEKAR",
+    50000.0
+   ]
+  ],
+  "narration": "Bill from PADMAVATHY SEKAR for Office Rent [Inv: PS-14] [Ref: BF4BB3B8818B] [TF-273555AD]"
+ },
+ {
+  "date": "2026-06-12",
+  "type": "Receipt",
+  "number": "37",
+  "master_id": "214",
+  "ref": "",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    3000.74
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.74
+   ]
+  ],
+  "narration": "Received from William Joshva (UPI) Ref/Inst No: 124602290076 [Against Invoice: INV7959] Written off 0.74 [TF-95BC8456]"
+ },
+ {
+  "date": "2026-06-15",
+  "type": "Sales",
+  "number": "20",
+  "master_id": "20",
+  "ref": "INV8073",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-D0EE8B03]"
+ },
+ {
+  "date": "2026-06-15",
+  "type": "Payment",
+  "number": "51",
+  "master_id": "178",
+  "ref": "2394472",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -19800.0
+   ],
+   [
+    "TMB Bank",
+    19800.0
+   ]
+  ],
+  "narration": "NEFT/THAVASI LINGAM M/TMBLH26166982722 [TF-BANK]"
+ },
+ {
+  "date": "2026-06-20",
+  "type": "Payment",
+  "number": "3",
+  "master_id": "127",
+  "ref": "2394473",
+  "party": "PADMAVATHY SEKAR",
+  "lines": [
+   [
+    "PADMAVATHY SEKAR",
+    -50000.0
+   ],
+   [
+    "TMB Bank",
+    50000.0
+   ]
+  ],
+  "narration": "Payment to PADMAVATHY SEKAR (Cheque) Ref/Inst No: 2394473 [Against Bill: PS-14] dated 20260620 via TMB Bank [TF-7CD0C58D]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Sales",
+  "number": "21",
+  "master_id": "21",
+  "ref": "INV8155",
+  "party": "Lavanya",
+  "lines": [
+   [
+    "Lavanya",
+    -13000.01
+   ],
+   [
+    "Course Fees",
+    11016.95
+   ],
+   [
+    "Output CGST",
+    991.53
+   ],
+   [
+    "Output SGST",
+    991.53
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-84C962BA]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Sales",
+  "number": "22",
+  "master_id": "22",
+  "ref": "INV8158",
+  "party": "Baskar",
+  "lines": [
+   [
+    "Baskar",
+    -5300.01
+   ],
+   [
+    "Course Fees",
+    4491.53
+   ],
+   [
+    "Output CGST",
+    404.24
+   ],
+   [
+    "Output SGST",
+    404.24
+   ]
+  ],
+  "narration": "Generic AI: Pr En [TF-CA92AFA2]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Sales",
+  "number": "23",
+  "master_id": "23",
+  "ref": "INV8170",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    -6032.91
+   ],
+   [
+    "Course Fees",
+    5112.63
+   ],
+   [
+    "Output CGST",
+    460.14
+   ],
+   [
+    "Output SGST",
+    460.14
+   ]
+  ],
+  "narration": "Core python [TF-FED2FCAF]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Sales",
+  "number": "24",
+  "master_id": "24",
+  "ref": "INV-06241150",
+  "party": "SANTHANALAKSHMI.M",
+  "lines": [
+   [
+    "SANTHANALAKSHMI.M",
+    -3500.0
+   ],
+   [
+    "Internship Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-5CD366CA]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Receipt",
+  "number": "5",
+  "master_id": "99",
+  "ref": "",
+  "party": "Baskar",
+  "lines": [
+   [
+    "Baskar",
+    5300.01
+   ],
+   [
+    "TMB Bank",
+    -5300.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from Baskar (UPI) Ref/Inst No: 653902243897 [Against Invoice: INV8158] Written off 0.01 [TF-BFE3A743]"
+ },
+ {
+  "date": "2026-06-22",
+  "type": "Receipt",
+  "number": "38",
+  "master_id": "215",
+  "ref": "",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    6000.88
+   ],
+   [
+    "TMB Bank",
+    -6000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.88
+   ]
+  ],
+  "narration": "Received from Bala Dinisha B (UPI) Ref/Inst No: 125139508841 [Against Invoice: INV8240] Written off 0.88 [TF-F160D4DA]"
+ },
+ {
+  "date": "2026-06-23",
+  "type": "Sales",
+  "number": "25",
+  "master_id": "25",
+  "ref": "INV-06241303",
+  "party": "VIDHYA DHARANI.P",
+  "lines": [
+   [
+    "VIDHYA DHARANI.P",
+    -3999.99
+   ],
+   [
+    "Internship Fees",
+    3389.83
+   ],
+   [
+    "Output CGST",
+    305.08
+   ],
+   [
+    "Output SGST",
+    305.08
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-6D5AA03E]"
+ },
+ {
+  "date": "2026-06-23",
+  "type": "Sales",
+  "number": "26",
+  "master_id": "26",
+  "ref": "INV-06241220",
+  "party": "NAVITHA.U",
+  "lines": [
+   [
+    "NAVITHA.U",
+    -3500.0
+   ],
+   [
+    "Internship Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-9649AF5D]"
+ },
+ {
+  "date": "2026-06-23",
+  "type": "Receipt",
+  "number": "25",
+  "master_id": "119",
+  "ref": "",
+  "party": "VIDHYA DHARANI.P",
+  "lines": [
+   [
+    "VIDHYA DHARANI.P",
+    3000.0
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ]
+  ],
+  "narration": "Received from VIDHYA DHARANI.P (UPI) Ref/Inst No: 125181118560 [Against Invoice: INV-06241303] [TF-1CC94074]"
+ },
+ {
+  "date": "2026-06-24",
+  "type": "Payment",
+  "number": "4",
+  "master_id": "128",
+  "ref": "TMBLH26175067899",
+  "party": "MODERN ENTERPRISES",
+  "lines": [
+   [
+    "MODERN ENTERPRISES",
+    -42000.0
+   ],
+   [
+    "TMB Bank",
+    42000.0
+   ]
+  ],
+  "narration": "Payment to MODERN ENTERPRISES (Net Banking) Ref/Inst No: TMBLH26175067899 [Against Bill: ME-77] dated 20260624 via TMB Bank [TF-4E90AB81]"
+ },
+ {
+  "date": "2026-06-25",
+  "type": "Sales",
+  "number": "27",
+  "master_id": "27",
+  "ref": "INV8240",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    -6000.88
+   ],
+   [
+    "Course Fees",
+    5085.5
+   ],
+   [
+    "Output CGST",
+    457.69
+   ],
+   [
+    "Output SGST",
+    457.69
+   ]
+  ],
+  "narration": "Full Stack-JAVA [TF-9505F3E1]"
+ },
+ {
+  "date": "2026-06-25",
+  "type": "Receipt",
+  "number": "39",
+  "master_id": "216",
+  "ref": "",
+  "party": "Bala Dinisha B",
+  "lines": [
+   [
+    "Bala Dinisha B",
+    6000.01
+   ],
+   [
+    "TMB Bank",
+    -6000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from Bala Dinisha B (UPI) Ref/Inst No: 125291302652 [Against Invoice: INV8073] Written off 0.01 [TF-5D544A1C]"
+ },
+ {
+  "date": "2026-06-26",
+  "type": "Sales",
+  "number": "28",
+  "master_id": "28",
+  "ref": "INV-06261058",
+  "party": "AASHNI.L",
+  "lines": [
+   [
+    "AASHNI.L",
+    -3500.0
+   ],
+   [
+    "Internship Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-FA0FD6DA]"
+ },
+ {
+  "date": "2026-06-27",
+  "type": "Sales",
+  "number": "29",
+  "master_id": "29",
+  "ref": "INV-06271114",
+  "party": "LAKSHMI BHARATHI.P",
+  "lines": [
+   [
+    "LAKSHMI BHARATHI.P",
+    -3500.0
+   ],
+   [
+    "Internship Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-2B8AB182]"
+ },
+ {
+  "date": "2026-06-27",
+  "type": "Sales",
+  "number": "30",
+  "master_id": "30",
+  "ref": "INV-06271144",
+  "party": "JESITHA RADEEN.S",
+  "lines": [
+   [
+    "JESITHA RADEEN.S",
+    -3500.0
+   ],
+   [
+    "Internship Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Internship-Data analytics [TF-8D3C5EC2]"
+ },
+ {
+  "date": "2026-06-27",
+  "type": "Receipt",
+  "number": "40",
+  "master_id": "217",
+  "ref": "",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from RASWIN PEERIS.R (UPI) Ref/Inst No: 043161827635 [Against Invoice: INV09011647] [TF-D311DE8D]"
+ },
+ {
+  "date": "2026-07-01",
+  "type": "Sales",
+  "number": "31",
+  "master_id": "31",
+  "ref": "INV-07021413",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Full Stack-PYTHON [TF-DEF7930C]"
+ },
+ {
+  "date": "2026-07-01",
+  "type": "Sales",
+  "number": "32",
+  "master_id": "32",
+  "ref": "INV-07021358",
+  "party": "SAI SUNDAR",
+  "lines": [
+   [
+    "SAI SUNDAR",
+    -7000.0
+   ],
+   [
+    "Course Fees",
+    5932.2
+   ],
+   [
+    "Output CGST",
+    533.9
+   ],
+   [
+    "Output SGST",
+    533.9
+   ]
+  ],
+  "narration": "Digital marketing [TF-6BEA7A1D]"
+ },
+ {
+  "date": "2026-07-01",
+  "type": "Receipt",
+  "number": "6",
+  "master_id": "100",
+  "ref": "",
+  "party": "John samuel",
+  "lines": [
+   [
+    "John samuel",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from John samuel (UPI) Ref/Inst No: 125591929442 [Against Invoice: INV-07021413] Written off 0.01 [TF-BC259E07]"
+ },
+ {
+  "date": "2026-07-01",
+  "type": "Receipt",
+  "number": "7",
+  "master_id": "101",
+  "ref": "",
+  "party": "SAI SUNDAR",
+  "lines": [
+   [
+    "SAI SUNDAR",
+    7000.0
+   ],
+   [
+    "TMB Bank",
+    -7000.0
+   ]
+  ],
+  "narration": "Received from SAI SUNDAR (UPI) Ref/Inst No: 125593155347 [Against Invoice: INV-07021358] [TF-58D87F89]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "14",
+  "master_id": "138",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26183013736 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "15",
+  "master_id": "139",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26183030289 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "16",
+  "master_id": "140",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26183030631 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "17",
+  "master_id": "141",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26183031358 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "52",
+  "master_id": "179",
+  "ref": "2394477",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANIMANI SELVI [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "53",
+  "master_id": "180",
+  "ref": "2394475",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -20000.0
+   ],
+   [
+    "TMB Bank",
+    20000.0
+   ]
+  ],
+  "narration": "NEFT/THAVASI LINGAM/TMBLH26183013736 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "54",
+  "master_id": "181",
+  "ref": "2394479",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -6000.0
+   ],
+   [
+    "TMB Bank",
+    6000.0
+   ]
+  ],
+  "narration": "NEFT/CHRISHTY JENISHA/TMBLH26183030289 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "55",
+  "master_id": "182",
+  "ref": "2394478",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26183030631 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-02",
+  "type": "Payment",
+  "number": "56",
+  "master_id": "183",
+  "ref": "2394476",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/KOHILA/TMBLH26183031358 [TF-BANK]"
+ },
+ {
+  "date": "2026-07-09",
+  "type": "Receipt",
+  "number": "41",
+  "master_id": "218",
+  "ref": "",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from William Joshva (UPI) Ref/Inst No: 310042921655 [Against Invoice: INV8461] Written off 0.01 [TF-CF1BFBA6]"
+ },
+ {
+  "date": "2026-07-11",
+  "type": "Sales",
+  "number": "33",
+  "master_id": "33",
+  "ref": "INV8461",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-D62DB75B]"
+ },
+ {
+  "date": "2026-07-18",
+  "type": "Sales",
+  "number": "34",
+  "master_id": "34",
+  "ref": "INV8591",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    -3000.08
+   ],
+   [
+    "Course Fees",
+    2542.44
+   ],
+   [
+    "Output CGST",
+    228.82
+   ],
+   [
+    "Output SGST",
+    228.82
+   ]
+  ],
+  "narration": "Data Science with AI [TF-AA2E2CB7]"
+ },
+ {
+  "date": "2026-07-18",
+  "type": "Receipt",
+  "number": "42",
+  "master_id": "219",
+  "ref": "",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from RASWIN PEERIS.R (UPI) Ref/Inst No: 610555733960 [Against Invoice: INV11031204] [TF-40BD2558]"
+ },
+ {
+  "date": "2026-07-18",
+  "type": "Receipt",
+  "number": "43",
+  "master_id": "220",
+  "ref": "",
+  "party": "MANISHA T",
+  "lines": [
+   [
+    "MANISHA T",
+    1000.0
+   ],
+   [
+    "TMB Bank",
+    -1000.0
+   ]
+  ],
+  "narration": "Received from MANISHA T (UPI) Ref/Inst No: 610555753285 [Against Invoice: INV11161047] [TF-DAA216A3]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Sales",
+  "number": "35",
+  "master_id": "35",
+  "ref": "INV08041629",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    -3001.17
+   ],
+   [
+    "Course Fees",
+    2543.37
+   ],
+   [
+    "Output CGST",
+    228.9
+   ],
+   [
+    "Output SGST",
+    228.9
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-818E9D02]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Sales",
+  "number": "36",
+  "master_id": "36",
+  "ref": "INV08041635",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    -3001.17
+   ],
+   [
+    "Course Fees",
+    2543.37
+   ],
+   [
+    "Output CGST",
+    228.9
+   ],
+   [
+    "Output SGST",
+    228.9
+   ]
+  ],
+  "narration": "Microsoft-Office [TF-7AA07394]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Sales",
+  "number": "37",
+  "master_id": "37",
+  "ref": "INV08041653",
+  "party": "SHRI MANJU REKHA.K",
+  "lines": [
+   [
+    "SHRI MANJU REKHA.K",
+    -3001.17
+   ],
+   [
+    "Course Fees",
+    2543.37
+   ],
+   [
+    "Output CGST",
+    228.9
+   ],
+   [
+    "Output SGST",
+    228.9
+   ]
+  ],
+  "narration": "Data Analytics [TF-3BBCADA0]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Receipt",
+  "number": "26",
+  "master_id": "120",
+  "ref": "",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    3000.0
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ]
+  ],
+  "narration": "Received from AADHITH.M (UPI) Ref/Inst No: 658181168976 [Against Invoice: INV08041635] [TF-5826F434]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "18",
+  "master_id": "142",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26215935630 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "19",
+  "master_id": "143",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26215937772 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "20",
+  "master_id": "144",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26215937854 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "21",
+  "master_id": "145",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26215937949 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "57",
+  "master_id": "184",
+  "ref": "2394480",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -22000.0
+   ],
+   [
+    "TMB Bank",
+    22000.0
+   ]
+  ],
+  "narration": "NEFT/THAVASILINGAM/TMBLH26215935630 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "58",
+  "master_id": "185",
+  "ref": "2394481",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -6000.0
+   ],
+   [
+    "TMB Bank",
+    6000.0
+   ]
+  ],
+  "narration": "NEFT/CHRISTY JENISHA/TMBLH26215937772 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "59",
+  "master_id": "186",
+  "ref": "2394482",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26215937854 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "60",
+  "master_id": "187",
+  "ref": "2394484",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA/TMBLH26215937949 [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Payment",
+  "number": "61",
+  "master_id": "188",
+  "ref": "2394483",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANIMARI SELVI [TF-BANK]"
+ },
+ {
+  "date": "2026-08-03",
+  "type": "Receipt",
+  "number": "44",
+  "master_id": "221",
+  "ref": "",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    3001.17
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Discount Allowed",
+    -1.17
+   ]
+  ],
+  "narration": "Received from KAPANNA VIGNESWARAN (UPI) Ref/Inst No: 455821695628 [Against Invoice: INV08041629] Written off 1.17 [TF-5E5FA86E]"
+ },
+ {
+  "date": "2026-08-06",
+  "type": "Sales",
+  "number": "38",
+  "master_id": "38",
+  "ref": "INV08061735",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Data Science with AI [TF-DA69A677]"
+ },
+ {
+  "date": "2026-08-17",
+  "type": "Sales",
+  "number": "39",
+  "master_id": "39",
+  "ref": "INV08251300",
+  "party": "VIJAY SELVAM.V",
+  "lines": [
+   [
+    "VIJAY SELVAM.V",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Data Science with AI [TF-F4A9B5CD]"
+ },
+ {
+  "date": "2026-08-17",
+  "type": "Receipt",
+  "number": "8",
+  "master_id": "102",
+  "ref": "",
+  "party": "VIJAY SELVAM.V",
+  "lines": [
+   [
+    "VIJAY SELVAM.V",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from VIJAY SELVAM.V (UPI) Ref/Inst No: 659522810735 [Against Invoice: INV08251300] Written off 0.01 [TF-1A5D10F6]"
+ },
+ {
+  "date": "2026-08-19",
+  "type": "Sales",
+  "number": "40",
+  "master_id": "40",
+  "ref": "INV9019",
+  "party": "Ramkumar",
+  "lines": [
+   [
+    "Ramkumar",
+    -15000.01
+   ],
+   [
+    "Course Fees",
+    12711.87
+   ],
+   [
+    "Output CGST",
+    1144.07
+   ],
+   [
+    "Output SGST",
+    1144.07
+   ]
+  ],
+  "narration": "Full Stack-PYTHON [TF-28D64ACF]"
+ },
+ {
+  "date": "2026-08-20",
+  "type": "Sales",
+  "number": "41",
+  "master_id": "41",
+  "ref": "INV09021659",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -800.01
+   ],
+   [
+    "Course Fees",
+    677.97
+   ],
+   [
+    "Output CGST",
+    61.02
+   ],
+   [
+    "Output SGST",
+    61.02
+   ]
+  ],
+  "narration": "Digital marketing [TF-0D08AFF1]"
+ },
+ {
+  "date": "2026-08-20",
+  "type": "Receipt",
+  "number": "45",
+  "master_id": "222",
+  "ref": "",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    800.01
+   ],
+   [
+    "TMB Bank",
+    -800.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from ABDUL KADHAR (UPI) Ref/Inst No: 131311917448 [Against Invoice: INV09021659] Written off 0.01 [TF-D44E0B51]"
+ },
+ {
+  "date": "2026-08-20",
+  "type": "Receipt",
+  "number": "46",
+  "master_id": "223",
+  "ref": "",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    10000.0
+   ],
+   [
+    "TMB Bank",
+    -10000.0
+   ]
+  ],
+  "narration": "Received from William Joshva (UPI) Ref/Inst No: 128223127241 [Against Invoice: INV9066] [TF-D098CEC4]"
+ },
+ {
+  "date": "2026-08-24",
+  "type": "Sales",
+  "number": "42",
+  "master_id": "42",
+  "ref": "INV9066",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    -10000.0
+   ],
+   [
+    "Course Fees",
+    8474.58
+   ],
+   [
+    "Output CGST",
+    762.71
+   ],
+   [
+    "Output SGST",
+    762.71
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-86CFD388]"
+ },
+ {
+  "date": "2026-08-24",
+  "type": "Sales",
+  "number": "43",
+  "master_id": "43",
+  "ref": "INV08241651",
+  "party": "SHRI MANJU REKHA.K",
+  "lines": [
+   [
+    "SHRI MANJU REKHA.K",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Data Analytics [TF-BD321074]"
+ },
+ {
+  "date": "2026-08-24",
+  "type": "Receipt",
+  "number": "9",
+  "master_id": "103",
+  "ref": "",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    3000.08
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.08
+   ]
+  ],
+  "narration": "Received from Muthu Vanesh (UPI) Ref/Inst No: 623651633212 [Against Invoice: INV8591] Written off 0.08 [TF-8707B61F]"
+ },
+ {
+  "date": "2026-08-24",
+  "type": "Receipt",
+  "number": "60",
+  "master_id": "237",
+  "ref": "",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from Muthu Vanesh (UPI) Ref/Inst No: 660202332998 [Against Invoice: INV9114] [TF-BE873A25]"
+ },
+ {
+  "date": "2026-08-24",
+  "type": "Receipt",
+  "number": "61",
+  "master_id": "238",
+  "ref": "",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from Muthu Vanesh (UPI) Ref/Inst No: 623697058884 [Against Invoice: INV9114] [TF-C8FDDEB0]"
+ },
+ {
+  "date": "2026-08-25",
+  "type": "Sales",
+  "number": "44",
+  "master_id": "44",
+  "ref": "INV9114",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    -7000.0
+   ],
+   [
+    "Course Fees",
+    5932.2
+   ],
+   [
+    "Output CGST",
+    533.9
+   ],
+   [
+    "Output SGST",
+    533.9
+   ]
+  ],
+  "narration": "Data Science with AI [TF-73A508E2]"
+ },
+ {
+  "date": "2026-08-25",
+  "type": "Sales",
+  "number": "45",
+  "master_id": "45",
+  "ref": "INV08241951",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-810BD1FA]"
+ },
+ {
+  "date": "2026-08-25",
+  "type": "Receipt",
+  "number": "47",
+  "master_id": "224",
+  "ref": "",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from KAPANNA VIGNESWARAN (UPI) Ref/Inst No: 214060032999 [Against Invoice: INV08241951] Written off 0.01 [TF-7D4C2338]"
+ },
+ {
+  "date": "2026-08-30",
+  "type": "Sales",
+  "number": "46",
+  "master_id": "46",
+  "ref": "INV10071121",
+  "party": "VIJAY SELVAM.V",
+  "lines": [
+   [
+    "VIJAY SELVAM.V",
+    -2000.0
+   ],
+   [
+    "Course Fees",
+    1694.92
+   ],
+   [
+    "Output CGST",
+    152.54
+   ],
+   [
+    "Output SGST",
+    152.54
+   ]
+  ],
+  "narration": "Data Science with AI [TF-47BDD786]"
+ },
+ {
+  "date": "2026-08-31",
+  "type": "Sales",
+  "number": "47",
+  "master_id": "47",
+  "ref": "INV08311722",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    -2000.0
+   ],
+   [
+    "Course Fees",
+    1694.92
+   ],
+   [
+    "Output CGST",
+    152.54
+   ],
+   [
+    "Output SGST",
+    152.54
+   ]
+  ],
+  "narration": "Microsoft-Office [TF-5C015FD2]"
+ },
+ {
+  "date": "2026-08-31",
+  "type": "Receipt",
+  "number": "10",
+  "master_id": "104",
+  "ref": "",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from AADHITH.M (UPI) Ref/Inst No: 128794360488 [Against Invoice: INV08311722] [TF-0DD3CFB6]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Sales",
+  "number": "48",
+  "master_id": "48",
+  "ref": "INV09011621",
+  "party": "KAMAL CHANDAR",
+  "lines": [
+   [
+    "KAMAL CHANDAR",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "GEN-AI [TF-A20F6D5C]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Sales",
+  "number": "49",
+  "master_id": "49",
+  "ref": "INV09011647",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -2000.0
+   ],
+   [
+    "Course Fees",
+    1694.92
+   ],
+   [
+    "Output CGST",
+    152.54
+   ],
+   [
+    "Output SGST",
+    152.54
+   ]
+  ],
+  "narration": "Data Science with AI [TF-8627B5E3]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "22",
+  "master_id": "146",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26244535980 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "23",
+  "master_id": "147",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26244537033 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "24",
+  "master_id": "148",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26244537715 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "62",
+  "master_id": "189",
+  "ref": "2394490",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNIMARI SELVI A [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "63",
+  "master_id": "190",
+  "ref": "2394487",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -18000.0
+   ],
+   [
+    "TMB Bank",
+    18000.0
+   ]
+  ],
+  "narration": "NEFT/KIRUTHUVA KUMAR/TMBLH26244535980 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "64",
+  "master_id": "191",
+  "ref": "2394485",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILLSON JEBA/TMBLH26244537033 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-01",
+  "type": "Payment",
+  "number": "65",
+  "master_id": "192",
+  "ref": "2394486",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -15000.0
+   ],
+   [
+    "TMB Bank",
+    15000.0
+   ]
+  ],
+  "narration": "NEFT/PRAVINKUMAR A/TMBLH26244537715 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Sales",
+  "number": "50",
+  "master_id": "50",
+  "ref": "INV09021720",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Digital marketing [TF-E5F367F6]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Payment",
+  "number": "25",
+  "master_id": "149",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26245634964 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Payment",
+  "number": "26",
+  "master_id": "150",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26245635065 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Payment",
+  "number": "66",
+  "master_id": "193",
+  "ref": "2394488",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA/TMBLH26245634964 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Payment",
+  "number": "67",
+  "master_id": "194",
+  "ref": "2394489",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/CHRISTY JENISHA/TMBLH26245635065 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-02",
+  "type": "Receipt",
+  "number": "48",
+  "master_id": "225",
+  "ref": "",
+  "party": "PRIYADHARASHNI",
+  "lines": [
+   [
+    "PRIYADHARASHNI",
+    1000.0
+   ],
+   [
+    "TMB Bank",
+    -1000.0
+   ]
+  ],
+  "narration": "Received from PRIYADHARASHNI (UPI) Ref/Inst No: 300538983630 [Against Invoice: INV11161109] [TF-E2FABE72]"
+ },
+ {
+  "date": "2026-09-16",
+  "type": "Sales",
+  "number": "51",
+  "master_id": "51",
+  "ref": "INV09181744",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Digital marketing with AI [TF-2E446562]"
+ },
+ {
+  "date": "2026-09-16",
+  "type": "Sales",
+  "number": "52",
+  "master_id": "52",
+  "ref": "INV090181744",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Microsoft-Office [TF-0AF36151]"
+ },
+ {
+  "date": "2026-09-16",
+  "type": "Receipt",
+  "number": "20",
+  "master_id": "114",
+  "ref": "",
+  "party": "AADHITH.M",
+  "lines": [
+   [
+    "AADHITH.M",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from AADHITH.M (UPI) Ref/Inst No: 129699701678 [Against Invoice: INV090181744] Rounded off 0.01 [TF-C041B748]"
+ },
+ {
+  "date": "2026-09-21",
+  "type": "Sales",
+  "number": "53",
+  "master_id": "53",
+  "ref": "INV9450",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    -9000.01
+   ],
+   [
+    "Course Fees",
+    7627.13
+   ],
+   [
+    "Output CGST",
+    686.44
+   ],
+   [
+    "Output SGST",
+    686.44
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-2A654B5A]"
+ },
+ {
+  "date": "2026-09-21",
+  "type": "Receipt",
+  "number": "49",
+  "master_id": "226",
+  "ref": "",
+  "party": "William Joshva",
+  "lines": [
+   [
+    "William Joshva",
+    9000.01
+   ],
+   [
+    "TMB Bank",
+    -9000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from William Joshva (UPI) Ref/Inst No: 663053807187 [Against Invoice: INV9450] Written off 0.01 [TF-5EC78AC2]"
+ },
+ {
+  "date": "2026-09-23",
+  "type": "Receipt",
+  "number": "11",
+  "master_id": "105",
+  "ref": "",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    10000.0
+   ],
+   [
+    "TMB Bank",
+    -10000.0
+   ]
+  ],
+  "narration": "Received from Muthu Vanesh (UPI) Ref/Inst No: 626632353117 [Against Invoice: INV9509] [TF-FD6622CD]"
+ },
+ {
+  "date": "2026-09-24",
+  "type": "Sales",
+  "number": "54",
+  "master_id": "54",
+  "ref": "INV9509",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    -10000.0
+   ],
+   [
+    "Course Fees",
+    8474.58
+   ],
+   [
+    "Output CGST",
+    762.71
+   ],
+   [
+    "Output SGST",
+    762.71
+   ]
+  ],
+  "narration": "Data Science with AI [TF-DCA99D28]"
+ },
+ {
+  "date": "2026-09-25",
+  "type": "Payment",
+  "number": "27",
+  "master_id": "151",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -60.0
+   ],
+   [
+    "Input CGST",
+    -5.4
+   ],
+   [
+    "Input SGST",
+    -5.4
+   ],
+   [
+    "TMB Bank",
+    70.8
+   ]
+  ],
+  "narration": "Folio Charge Sep-2026 [TF-BANK]"
+ },
+ {
+  "date": "2026-09-28",
+  "type": "Sales",
+  "number": "55",
+  "master_id": "55",
+  "ref": "INV09281654",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Digital marketing with AI [TF-901E8E5D]"
+ },
+ {
+  "date": "2026-09-28",
+  "type": "Receipt",
+  "number": "50",
+  "master_id": "227",
+  "ref": "",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from SANKAR KUMAR (UPI) Ref/Inst No: 153628067703 [Against Invoice: INV11121424] Written off 0.01 [TF-8B14AEF9]"
+ },
+ {
+  "date": "2026-10-01",
+  "type": "Sales",
+  "number": "56",
+  "master_id": "56",
+  "ref": "INV10011111",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -3000.0
+   ],
+   [
+    "Course Fees",
+    2542.38
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Data Science with AI [TF-6B7D8475]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Sales",
+  "number": "57",
+  "master_id": "57",
+  "ref": "INV10061040",
+  "party": "KAMAL CHANDAR",
+  "lines": [
+   [
+    "KAMAL CHANDAR",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "GEN-AI [TF-D12BDA15]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "28",
+  "master_id": "152",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26276509693 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "29",
+  "master_id": "153",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26276509888 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "30",
+  "master_id": "154",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26276510200 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "31",
+  "master_id": "155",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26276510380 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "32",
+  "master_id": "156",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26276519581 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "68",
+  "master_id": "195",
+  "ref": "2394492",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNI MARI SELVI [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "69",
+  "master_id": "196",
+  "ref": "2394495",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -15000.0
+   ],
+   [
+    "TMB Bank",
+    15000.0
+   ]
+  ],
+  "narration": "NEFT/PRAVIN KUMAR/TMBLH26276509693 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "70",
+  "master_id": "197",
+  "ref": "2394494",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -18000.0
+   ],
+   [
+    "TMB Bank",
+    18000.0
+   ]
+  ],
+  "narration": "NEFT/KIRUTHIKUMAR/TMBLH26276509888 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "71",
+  "master_id": "198",
+  "ref": "2394491",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/CHRISTY JENISHA P/TMBLH26276510200 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "72",
+  "master_id": "199",
+  "ref": "2394496",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA/TMBLH26276510380 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-03",
+  "type": "Payment",
+  "number": "73",
+  "master_id": "200",
+  "ref": "2394493",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26276519581 [TF-BANK]"
+ },
+ {
+  "date": "2026-10-06",
+  "type": "Sales",
+  "number": "58",
+  "master_id": "58",
+  "ref": "INV10071144",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "AWS - Cloud [TF-5CD66198]"
+ },
+ {
+  "date": "2026-10-06",
+  "type": "Receipt",
+  "number": "51",
+  "master_id": "228",
+  "ref": "",
+  "party": "KAPANNA VIGNESWARAN",
+  "lines": [
+   [
+    "KAPANNA VIGNESWARAN",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from KAPANNA VIGNESWARAN (UPI) Ref/Inst No: 627941603519 [Against Invoice: INV10071144] Written off 0.01 [TF-4E69393E]"
+ },
+ {
+  "date": "2026-10-10",
+  "type": "Sales",
+  "number": "59",
+  "master_id": "59",
+  "ref": "INV10101740",
+  "party": "PANDIKUMAR",
+  "lines": [
+   [
+    "PANDIKUMAR",
+    -3999.99
+   ],
+   [
+    "Course Fees",
+    3389.83
+   ],
+   [
+    "Output CGST",
+    305.08
+   ],
+   [
+    "Output SGST",
+    305.08
+   ]
+  ],
+  "narration": "Microsoft-Office [TF-4C76B854]"
+ },
+ {
+  "date": "2026-10-10",
+  "type": "Receipt",
+  "number": "52",
+  "master_id": "229",
+  "ref": "",
+  "party": "PANDIKUMAR",
+  "lines": [
+   [
+    "PANDIKUMAR",
+    3999.99
+   ],
+   [
+    "TMB Bank",
+    -4000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from PANDIKUMAR (UPI) Ref/Inst No: 628374299170 [Against Invoice: INV10101740] Rounded off 0.01 [TF-2324019C]"
+ },
+ {
+  "date": "2026-10-13",
+  "type": "Sales",
+  "number": "60",
+  "master_id": "60",
+  "ref": "INV10131705",
+  "party": "SHRI MANJU REKHA.K",
+  "lines": [
+   [
+    "SHRI MANJU REKHA.K",
+    -6000.01
+   ],
+   [
+    "Course Fees",
+    5084.75
+   ],
+   [
+    "Output CGST",
+    457.63
+   ],
+   [
+    "Output SGST",
+    457.63
+   ]
+  ],
+  "narration": "Data Analytics [TF-0CE13F8A]"
+ },
+ {
+  "date": "2026-10-14",
+  "type": "Sales",
+  "number": "61",
+  "master_id": "61",
+  "ref": "INV10141657",
+  "party": "AROCKIA BRINDA",
+  "lines": [
+   [
+    "AROCKIA BRINDA",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Digital marketing [TF-E86091F2]"
+ },
+ {
+  "date": "2026-10-16",
+  "type": "Sales",
+  "number": "62",
+  "master_id": "62",
+  "ref": "INV10161916",
+  "party": "ESTHER BEAULAH",
+  "lines": [
+   [
+    "ESTHER BEAULAH",
+    -2999.99
+   ],
+   [
+    "Internship Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Internship-Python [TF-29EEE91A]"
+ },
+ {
+  "date": "2026-10-16",
+  "type": "Receipt",
+  "number": "53",
+  "master_id": "230",
+  "ref": "",
+  "party": "ESTHER BEAULAH",
+  "lines": [
+   [
+    "ESTHER BEAULAH",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from ESTHER BEAULAH (UPI) Ref/Inst No: 628978062027 [Against Invoice: INV10161916] Rounded off 0.01 [TF-066FD18B]"
+ },
+ {
+  "date": "2026-10-21",
+  "type": "Sales",
+  "number": "63",
+  "master_id": "63",
+  "ref": "INV1022107",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -1500.01
+   ],
+   [
+    "Course Fees",
+    1271.19
+   ],
+   [
+    "Output CGST",
+    114.41
+   ],
+   [
+    "Output SGST",
+    114.41
+   ]
+  ],
+  "narration": "Digital marketing [TF-070BB0BC]"
+ },
+ {
+  "date": "2026-10-21",
+  "type": "Receipt",
+  "number": "54",
+  "master_id": "231",
+  "ref": "",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    1500.01
+   ],
+   [
+    "TMB Bank",
+    -1500.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from ABDUL KADHAR (UPI) Ref/Inst No: 629407121737 [Against Invoice: INV1022107] Written off 0.01 [TF-9457C866]"
+ },
+ {
+  "date": "2026-10-28",
+  "type": "Sales",
+  "number": "64",
+  "master_id": "64",
+  "ref": "INV10281734",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Data Science with AI [TF-1BD8ABAD]"
+ },
+ {
+  "date": "2026-10-28",
+  "type": "Sales",
+  "number": "65",
+  "master_id": "65",
+  "ref": "INV10281715",
+  "party": "SAKITHI BALAN.S",
+  "lines": [
+   [
+    "SAKITHI BALAN.S",
+    -10000.0
+   ],
+   [
+    "Course Fees",
+    8474.58
+   ],
+   [
+    "Output CGST",
+    762.71
+   ],
+   [
+    "Output SGST",
+    762.71
+   ]
+  ],
+  "narration": "Data Analytics [TF-3DDC3EAB]"
+ },
+ {
+  "date": "2026-10-28",
+  "type": "Receipt",
+  "number": "12",
+  "master_id": "106",
+  "ref": "",
+  "party": "SAKITHI BALAN.S",
+  "lines": [
+   [
+    "SAKITHI BALAN.S",
+    10000.0
+   ],
+   [
+    "TMB Bank",
+    -10000.0
+   ]
+  ],
+  "narration": "Received from SAKITHI BALAN.S (UPI) Ref/Inst No: 630146235340 [Against Invoice: INV10281715] [TF-3ED1C257]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Sales",
+  "number": "66",
+  "master_id": "66",
+  "ref": "INV11021057",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Data Science with AI [TF-7BB8FF93]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Receipt",
+  "number": "13",
+  "master_id": "107",
+  "ref": "",
+  "party": "Muthu Vanesh",
+  "lines": [
+   [
+    "Muthu Vanesh",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from Muthu Vanesh (UPI) Ref/Inst No: 630694205260 [Against Invoice: INV11021057] Written off 0.01 [TF-D36AF144]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "33",
+  "master_id": "157",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26306291452 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "34",
+  "master_id": "158",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -2.5
+   ],
+   [
+    "Input CGST",
+    -0.23
+   ],
+   [
+    "Input SGST",
+    -0.22
+   ],
+   [
+    "TMB Bank",
+    2.95
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26306292004 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "35",
+  "master_id": "159",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26306294347 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "36",
+  "master_id": "160",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26306295601 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "37",
+  "master_id": "161",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Bank Charges",
+    -5.0
+   ],
+   [
+    "Input CGST",
+    -0.45
+   ],
+   [
+    "Input SGST",
+    -0.45
+   ],
+   [
+    "TMB Bank",
+    5.9
+   ]
+  ],
+  "narration": "Chrgs for NEFT Payment: TMBLH26306295959 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "74",
+  "master_id": "201",
+  "ref": "2394498",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -11500.0
+   ],
+   [
+    "TMB Bank",
+    11500.0
+   ]
+  ],
+  "narration": "TR/PANDA/KANNIMARISELVI [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "75",
+  "master_id": "202",
+  "ref": "2394499",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -11500.0
+   ],
+   [
+    "TMB Bank",
+    11500.0
+   ]
+  ],
+  "narration": "NEFT/KOKILA/TMBLH26306291452 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "76",
+  "master_id": "203",
+  "ref": "2394500",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -5000.0
+   ],
+   [
+    "TMB Bank",
+    5000.0
+   ]
+  ],
+  "narration": "NEFT/WILSON JEBA/TMBLH26306292004 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "77",
+  "master_id": "204",
+  "ref": "2394497",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "NEFT/CHRISTY JENISHA/TMBLH26306294347 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "78",
+  "master_id": "205",
+  "ref": "2394502",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -18000.0
+   ],
+   [
+    "TMB Bank",
+    18000.0
+   ]
+  ],
+  "narration": "NEFT/KIRUTHIK KUMAR/TMBLH26306295601 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-02",
+  "type": "Payment",
+  "number": "79",
+  "master_id": "206",
+  "ref": "2394501",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Salaries and Fees Paid",
+    -14500.0
+   ],
+   [
+    "TMB Bank",
+    14500.0
+   ]
+  ],
+  "narration": "NEFT/PRAVIN KUMAR/TMBLH26306295959 [TF-BANK]"
+ },
+ {
+  "date": "2026-11-03",
+  "type": "Sales",
+  "number": "67",
+  "master_id": "67",
+  "ref": "INV11031204",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -2000.0
+   ],
+   [
+    "Course Fees",
+    1694.92
+   ],
+   [
+    "Output CGST",
+    152.54
+   ],
+   [
+    "Output SGST",
+    152.54
+   ]
+  ],
+  "narration": "Data Science with AI [TF-908542EE]"
+ },
+ {
+  "date": "2026-11-04",
+  "type": "Sales",
+  "number": "68",
+  "master_id": "68",
+  "ref": "INV11041500",
+  "party": "ESTHER BEAULAH",
+  "lines": [
+   [
+    "ESTHER BEAULAH",
+    -5000.01
+   ],
+   [
+    "Internship Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Internship-Python [TF-7A269D90]"
+ },
+ {
+  "date": "2026-11-12",
+  "type": "Sales",
+  "number": "69",
+  "master_id": "69",
+  "ref": "INV11121424",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Digital marketing with AI [TF-C4AB6EB6]"
+ },
+ {
+  "date": "2026-11-13",
+  "type": "Sales",
+  "number": "70",
+  "master_id": "70",
+  "ref": "INV11141559",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Digital marketing [TF-6A1E73DE]"
+ },
+ {
+  "date": "2026-11-13",
+  "type": "Sales",
+  "number": "71",
+  "master_id": "71",
+  "ref": "INV11141453",
+  "party": "MANISHA T",
+  "lines": [
+   [
+    "MANISHA T",
+    -1000.0
+   ],
+   [
+    "Internship Fees",
+    847.46
+   ],
+   [
+    "Output CGST",
+    76.27
+   ],
+   [
+    "Output SGST",
+    76.27
+   ]
+  ],
+  "narration": "Data Analytics [TF-ED3B02A9]"
+ },
+ {
+  "date": "2026-11-13",
+  "type": "Sales",
+  "number": "72",
+  "master_id": "72",
+  "ref": "INV11141518",
+  "party": "PRIYADHARASHNI",
+  "lines": [
+   [
+    "PRIYADHARASHNI",
+    -1000.0
+   ],
+   [
+    "Internship Fees",
+    847.46
+   ],
+   [
+    "Output CGST",
+    76.27
+   ],
+   [
+    "Output SGST",
+    76.27
+   ]
+  ],
+  "narration": "Data Analytics [TF-BFF36618]"
+ },
+ {
+  "date": "2026-11-13",
+  "type": "Receipt",
+  "number": "14",
+  "master_id": "108",
+  "ref": "",
+  "party": "ANANTHA PRIYA",
+  "lines": [
+   [
+    "ANANTHA PRIYA",
+    2000.0
+   ],
+   [
+    "TMB Bank",
+    -2000.0
+   ]
+  ],
+  "narration": "Received from ANANTHA PRIYA (UPI) Ref/Inst No: 132801031950 [Against Invoice: INV11191151] [TF-B0972C48]"
+ },
+ {
+  "date": "2026-11-13",
+  "type": "Receipt",
+  "number": "55",
+  "master_id": "232",
+  "ref": "",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from ABDUL KADHAR (UPI) Ref/Inst No: 631735868379 [Against Invoice: INV11241653] Rounded off 0.01 [TF-BC9E5DE5]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Sales",
+  "number": "73",
+  "master_id": "73",
+  "ref": "INV11161047",
+  "party": "MANISHA T",
+  "lines": [
+   [
+    "MANISHA T",
+    -1000.0
+   ],
+   [
+    "Internship Fees",
+    847.46
+   ],
+   [
+    "Output CGST",
+    76.27
+   ],
+   [
+    "Output SGST",
+    76.27
+   ]
+  ],
+  "narration": "Data Analytics [TF-D8676955]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Sales",
+  "number": "74",
+  "master_id": "74",
+  "ref": "INV11161109",
+  "party": "PRIYADHARASHNI",
+  "lines": [
+   [
+    "PRIYADHARASHNI",
+    -1000.0
+   ],
+   [
+    "Internship Fees",
+    847.46
+   ],
+   [
+    "Output CGST",
+    76.27
+   ],
+   [
+    "Output SGST",
+    76.27
+   ]
+  ],
+  "narration": "Data Analytics [TF-B407B860]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Sales",
+  "number": "75",
+  "master_id": "75",
+  "ref": "INV11161116",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    -10000.0
+   ],
+   [
+    "Course Fees",
+    8474.58
+   ],
+   [
+    "Output CGST",
+    762.71
+   ],
+   [
+    "Output SGST",
+    762.71
+   ]
+  ],
+  "narration": "Digital marketing with AI [TF-7E8A91D0]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Sales",
+  "number": "76",
+  "master_id": "76",
+  "ref": "INV11161111",
+  "party": "VAANMATHI V",
+  "lines": [
+   [
+    "VAANMATHI V",
+    -8000.0
+   ],
+   [
+    "Course Fees",
+    6779.66
+   ],
+   [
+    "Output CGST",
+    610.17
+   ],
+   [
+    "Output SGST",
+    610.17
+   ]
+  ],
+  "narration": "Digital marketing [TF-BEE84049]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Receipt",
+  "number": "15",
+  "master_id": "109",
+  "ref": "",
+  "party": "VAANMATHI V",
+  "lines": [
+   [
+    "VAANMATHI V",
+    8000.0
+   ],
+   [
+    "TMB Bank",
+    -8000.0
+   ]
+  ],
+  "narration": "Received from VAANMATHI V (UPI) Ref/Inst No: 668649002788 [Against Invoice: INV11161111] [TF-60E6D6EE]"
+ },
+ {
+  "date": "2026-11-16",
+  "type": "Receipt",
+  "number": "16",
+  "master_id": "110",
+  "ref": "",
+  "party": "SANKAR KUMAR",
+  "lines": [
+   [
+    "SANKAR KUMAR",
+    10000.0
+   ],
+   [
+    "TMB Bank",
+    -10000.0
+   ]
+  ],
+  "narration": "Received from SANKAR KUMAR (UPI) Ref/Inst No: 004335854877 [Against Invoice: INV11161116] [TF-C2BD4AAB]"
+ },
+ {
+  "date": "2026-11-18",
+  "type": "Sales",
+  "number": "77",
+  "master_id": "77",
+  "ref": "INV11191151",
+  "party": "ANANTHA PRIYA",
+  "lines": [
+   [
+    "ANANTHA PRIYA",
+    -2000.0
+   ],
+   [
+    "Internship Fees",
+    1694.92
+   ],
+   [
+    "Output CGST",
+    152.54
+   ],
+   [
+    "Output SGST",
+    152.54
+   ]
+  ],
+  "narration": "Web design & Development [TF-D7E387D7]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Sales",
+  "number": "78",
+  "master_id": "78",
+  "ref": "INV11191030",
+  "party": "AROCKIA BRINDA",
+  "lines": [
+   [
+    "AROCKIA BRINDA",
+    -10000.0
+   ],
+   [
+    "Course Fees",
+    8474.58
+   ],
+   [
+    "Output CGST",
+    762.71
+   ],
+   [
+    "Output SGST",
+    762.71
+   ]
+  ],
+  "narration": "Digital marketing [TF-4C75A4D7]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Sales",
+  "number": "79",
+  "master_id": "79",
+  "ref": "INV11191134",
+  "party": "BALA BRIDGET R",
+  "lines": [
+   [
+    "BALA BRIDGET R",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "Data Engineering [TF-B088A038]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Sales",
+  "number": "80",
+  "master_id": "80",
+  "ref": "INV11191250",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -5000.01
+   ],
+   [
+    "Course Fees",
+    4237.29
+   ],
+   [
+    "Output CGST",
+    381.36
+   ],
+   [
+    "Output SGST",
+    381.36
+   ]
+  ],
+  "narration": "Data Science with AI [TF-9328941C]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Sales",
+  "number": "81",
+  "master_id": "81",
+  "ref": "INV11191110",
+  "party": "JOYPHINE SILVYA",
+  "lines": [
+   [
+    "JOYPHINE SILVYA",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "GEN-AI [TF-2E2C1A4F]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Sales",
+  "number": "82",
+  "master_id": "82",
+  "ref": "INV11191130",
+  "party": "MOHANA PRIYA",
+  "lines": [
+   [
+    "MOHANA PRIYA",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "Data Engineering [TF-D1E69379]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Receipt",
+  "number": "56",
+  "master_id": "233",
+  "ref": "",
+  "party": "BALA BRIDGET R",
+  "lines": [
+   [
+    "BALA BRIDGET R",
+    799.0
+   ],
+   [
+    "TMB Bank",
+    -799.0
+   ]
+  ],
+  "narration": "Received from BALA BRIDGET R (UPI) Ref/Inst No: 632381836834 [Against Invoice: INV11191134] [TF-7FA6B8AC]"
+ },
+ {
+  "date": "2026-11-19",
+  "type": "Receipt",
+  "number": "62",
+  "master_id": "239",
+  "ref": "",
+  "party": "JOYPHINE SILVYA",
+  "lines": [
+   [
+    "JOYPHINE SILVYA",
+    399.0
+   ],
+   [
+    "TMB Bank",
+    -399.0
+   ]
+  ],
+  "narration": "Received from JOYPHINE SILVYA (UPI) Ref/Inst No: 632357736917 [Against Invoice: INV11191110] [TF-B8D182BA]"
+ },
+ {
+  "date": "2026-11-20",
+  "type": "Sales",
+  "number": "83",
+  "master_id": "83",
+  "ref": "INV11201125",
+  "party": "KRISHNA ANANTH",
+  "lines": [
+   [
+    "KRISHNA ANANTH",
+    -800.01
+   ],
+   [
+    "Internship Fees",
+    677.97
+   ],
+   [
+    "Output CGST",
+    61.02
+   ],
+   [
+    "Output SGST",
+    61.02
+   ]
+  ],
+  "narration": "GEN-AI [TF-0623D563]"
+ },
+ {
+  "date": "2026-11-20",
+  "type": "Sales",
+  "number": "84",
+  "master_id": "84",
+  "ref": "INV11201202",
+  "party": "VIGNESHWARAN",
+  "lines": [
+   [
+    "VIGNESHWARAN",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "GEN-AI [TF-5E5D2596]"
+ },
+ {
+  "date": "2026-11-20",
+  "type": "Sales",
+  "number": "85",
+  "master_id": "85",
+  "ref": "INV11201155",
+  "party": "HARIHARA SUDHAN",
+  "lines": [
+   [
+    "HARIHARA SUDHAN",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "GEN-AI [TF-01DACED2]"
+ },
+ {
+  "date": "2026-11-20",
+  "type": "Receipt",
+  "number": "17",
+  "master_id": "111",
+  "ref": "",
+  "party": "VIGNESHWARAN",
+  "lines": [
+   [
+    "VIGNESHWARAN",
+    799.0
+   ],
+   [
+    "TMB Bank",
+    -799.0
+   ]
+  ],
+  "narration": "Received from VIGNESHWARAN (UPI) Ref/Inst No: 133099730334 [Against Invoice: INV11201202] [TF-E6F41D69]"
+ },
+ {
+  "date": "2026-11-20",
+  "type": "Receipt",
+  "number": "57",
+  "master_id": "234",
+  "ref": "",
+  "party": "HARIHARA SUDHAN",
+  "lines": [
+   [
+    "HARIHARA SUDHAN",
+    799.0
+   ],
+   [
+    "TMB Bank",
+    -799.0
+   ]
+  ],
+  "narration": "Received from HARIHARA SUDHAN (UPI) Ref/Inst No: 133099702598 [Against Invoice: INV11201155] [TF-C0BD2552]"
+ },
+ {
+  "date": "2026-11-21",
+  "type": "Sales",
+  "number": "86",
+  "master_id": "86",
+  "ref": "INV11211046",
+  "party": "PARTHIBAN",
+  "lines": [
+   [
+    "PARTHIBAN",
+    -800.01
+   ],
+   [
+    "Internship Fees",
+    677.97
+   ],
+   [
+    "Output CGST",
+    61.02
+   ],
+   [
+    "Output SGST",
+    61.02
+   ]
+  ],
+  "narration": "GEN-AI [TF-B51005F3]"
+ },
+ {
+  "date": "2026-11-21",
+  "type": "Sales",
+  "number": "87",
+  "master_id": "87",
+  "ref": "INV11211114",
+  "party": "MAHARAJA",
+  "lines": [
+   [
+    "MAHARAJA",
+    -800.01
+   ],
+   [
+    "Internship Fees",
+    677.97
+   ],
+   [
+    "Output CGST",
+    61.02
+   ],
+   [
+    "Output SGST",
+    61.02
+   ]
+  ],
+  "narration": "GEN-AI [TF-51FF0C75]"
+ },
+ {
+  "date": "2026-11-21",
+  "type": "Sales",
+  "number": "88",
+  "master_id": "88",
+  "ref": "INV11211113",
+  "party": "LINGA MOORTHI S",
+  "lines": [
+   [
+    "LINGA MOORTHI S",
+    -800.01
+   ],
+   [
+    "Internship Fees",
+    677.97
+   ],
+   [
+    "Output CGST",
+    61.02
+   ],
+   [
+    "Output SGST",
+    61.02
+   ]
+  ],
+  "narration": "GEN-AI [TF-8A03187F]"
+ },
+ {
+  "date": "2026-11-21",
+  "type": "Sales",
+  "number": "89",
+  "master_id": "89",
+  "ref": "INV11211117",
+  "party": "SIVA S",
+  "lines": [
+   [
+    "SIVA S",
+    -799.0
+   ],
+   [
+    "Internship Fees",
+    677.12
+   ],
+   [
+    "Output CGST",
+    60.94
+   ],
+   [
+    "Output SGST",
+    60.94
+   ]
+  ],
+  "narration": "GEN-AI [TF-909CE8F1]"
+ },
+ {
+  "date": "2026-11-21",
+  "type": "Receipt",
+  "number": "18",
+  "master_id": "112",
+  "ref": "",
+  "party": "SIVA S",
+  "lines": [
+   [
+    "SIVA S",
+    799.0
+   ],
+   [
+    "TMB Bank",
+    -799.0
+   ]
+  ],
+  "narration": "Received from SIVA S (UPI) Ref/Inst No: 632576587589 [Against Invoice: INV11211117] [TF-0FEC6E82]"
+ },
+ {
+  "date": "2026-11-24",
+  "type": "Sales",
+  "number": "90",
+  "master_id": "90",
+  "ref": "INV11241653",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -2999.99
+   ],
+   [
+    "Course Fees",
+    2542.37
+   ],
+   [
+    "Output CGST",
+    228.81
+   ],
+   [
+    "Output SGST",
+    228.81
+   ]
+  ],
+  "narration": "Digital marketing [TF-5A14261D]"
+ },
+ {
+  "date": "2026-11-24",
+  "type": "Receipt",
+  "number": "58",
+  "master_id": "235",
+  "ref": "",
+  "party": "AROCKIA BRINDA",
+  "lines": [
+   [
+    "AROCKIA BRINDA",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -3000.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from AROCKIA BRINDA (UPI) Ref/Inst No: 632834396780 [Against Invoice: INV10141657] Rounded off 0.01 [TF-144F037C]"
+ },
+ {
+  "date": "2026-11-25",
+  "type": "Sales",
+  "number": "91",
+  "master_id": "91",
+  "ref": "INV11251117",
+  "party": "MADHULEKA SELSHINI R",
+  "lines": [
+   [
+    "MADHULEKA SELSHINI R",
+    -1500.01
+   ],
+   [
+    "Internship Fees",
+    1271.19
+   ],
+   [
+    "Output CGST",
+    114.41
+   ],
+   [
+    "Output SGST",
+    114.41
+   ]
+  ],
+  "narration": "AI - Backend [TF-9C47F0AB]"
+ },
+ {
+  "date": "2026-11-25",
+  "type": "Receipt",
+  "number": "19",
+  "master_id": "113",
+  "ref": "",
+  "party": "MADHULEKA SELSHINI R",
+  "lines": [
+   [
+    "MADHULEKA SELSHINI R",
+    1500.01
+   ],
+   [
+    "TMB Bank",
+    -1500.0
+   ],
+   [
+    "Discount Allowed",
+    -0.01
+   ]
+  ],
+  "narration": "Received from MADHULEKA SELSHINI R (UPI) Ref/Inst No: 305702748852 [Against Invoice: INV11251117] Written off 0.01 [TF-95E5661A]"
+ },
+ {
+  "date": "2026-11-25",
+  "type": "Receipt",
+  "number": "59",
+  "master_id": "236",
+  "ref": "",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    199.99
+   ],
+   [
+    "TMB Bank",
+    -200.0
+   ],
+   [
+    "Round Off",
+    0.01
+   ]
+  ],
+  "narration": "Received from ABDUL KADHAR (UPI) Ref/Inst No: 806783779309 [Against Invoice: INV11261633] Rounded off 0.01 [TF-AD86EA2C]"
+ },
+ {
+  "date": "2026-11-26",
+  "type": "Sales",
+  "number": "92",
+  "master_id": "92",
+  "ref": "INV11261633",
+  "party": "ABDUL KADHAR",
+  "lines": [
+   [
+    "ABDUL KADHAR",
+    -199.99
+   ],
+   [
+    "Course Fees",
+    169.49
+   ],
+   [
+    "Output CGST",
+    15.25
+   ],
+   [
+    "Output SGST",
+    15.25
+   ]
+  ],
+  "narration": "Digital marketing [TF-6F3ACE5E]"
+ },
+ {
+  "date": "2026-11-27",
+  "type": "Receipt",
+  "number": "65",
+  "master_id": "242",
+  "ref": "",
+  "party": "KAMAL CHANDAR",
+  "lines": [
+   [
+    "KAMAL CHANDAR",
+    5000.01
+   ],
+   [
+    "TMB Bank",
+    -5000.01
+   ]
+  ],
+  "narration": "Received from KAMAL CHANDAR (UPI) Ref/Inst No: 612345678902 [Against Invoice: INV10061040] [TF-E5529A69]"
+ },
+ {
+  "date": "2026-11-28",
+  "type": "Payment",
+  "number": "80",
+  "master_id": "244",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Rent",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "UPI/612345678903/CITY LANDLORD/TMBL/UPI [TF-BANK]"
+ },
+ {
+  "date": "2026-11-30",
+  "type": "Receipt",
+  "number": "66",
+  "master_id": "243",
+  "ref": "",
+  "party": "KAMAL CHANDAR",
+  "lines": [
+   [
+    "KAMAL CHANDAR",
+    2999.99
+   ],
+   [
+    "TMB Bank",
+    -2999.99
+   ]
+  ],
+  "narration": "Received from KAMAL CHANDAR (UPI) Ref/Inst No: 612345678904 [Against Invoice: INV09011621] [TF-29EAE3D5]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Sales",
+  "number": "93",
+  "master_id": "93",
+  "ref": "INV12020945",
+  "party": "RASWIN PEERIS.R",
+  "lines": [
+   [
+    "RASWIN PEERIS.R",
+    -3500.0
+   ],
+   [
+    "Course Fees",
+    2966.1
+   ],
+   [
+    "Output CGST",
+    266.95
+   ],
+   [
+    "Output SGST",
+    266.95
+   ]
+  ],
+  "narration": "Data Science with AI [TF-43B3F4E1]"
+ },
+ {
+  "date": "2026-12-01",
+  "type": "Payment",
+  "number": "81",
+  "master_id": "245",
+  "ref": "",
+  "party": "TMB Bank",
+  "lines": [
+   [
+    "Rent",
+    -12000.0
+   ],
+   [
+    "TMB Bank",
+    12000.0
+   ]
+  ],
+  "narration": "UPI/612345678905/CITY LANDLORD/TMBL/UPI [TF-BANK]"
+ }
+]

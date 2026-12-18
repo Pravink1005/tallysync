@@ -15,6 +15,8 @@ import { GstPage } from './pages/GstPage';
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const AddBillPage = lazy(() => import('./pages/AddBillPage').then((m) => ({ default: m.AddBillPage })));
 const JournalPage = lazy(() => import('./pages/JournalPage').then((m) => ({ default: m.JournalPage })));
+const TrialBalancePage = lazy(() => import('./pages/TrialBalancePage').then((m) => ({ default: m.TrialBalancePage })));
+const BalanceSheetPage = lazy(() => import('./pages/BalanceSheetPage').then((m) => ({ default: m.BalanceSheetPage })));
 const ProfitLossPage = lazy(() => import('./pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
 const PayBillPage = lazy(() => import('./pages/PayBillPage').then((m) => ({ default: m.PayBillPage })));
 const SupplierStatementsPage = lazy(() =>
@@ -112,6 +114,8 @@ export default function App() {
                     <Route path="pending" element={<PendingPage />} />
                     <Route path="reports" element={<ReportsPage />} />
                     <Route path="profit-loss" element={<ProfitLossPage />} />
+                    <Route path="trial-balance" element={<TrialBalancePage />} />
+                    <Route path="balance-sheet" element={<BalanceSheetPage />} />
                     <Route path="to-pay" element={<ToPayPage />} />
                     <Route path="dashboard" element={<Navigate to="/reports" replace />} />
                     <Route path="add-invoice" element={<AddInvoicePage />} />

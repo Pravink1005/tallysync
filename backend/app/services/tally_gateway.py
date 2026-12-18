@@ -774,6 +774,25 @@ def fetch_profit_loss_data(company: str, date_from: str, date_to: str) -> Dict[s
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
 
 
+def fetch_trial_balance_xml(company: str, date_from: str, date_to: str) -> str:
+    """Tally's own Trial Balance report for the period (closing Debit / Credit). One report at a time per company."""
+    from src.tally_service import _report_xml
+    lock = _pl_locks.setdefault(company, threading.Lock())
+
+    def _read(company, date_from, date_to, host, port):
+        if company not in fetch_open_companies():
+            raise LookupError(company)
+        return _report_xml("Trial Balance", company, date_from, date_to, host, port)
+    with lock:
+        try:
+            return execute_cached_read(f"tb_{company}_{date_from}_{date_to}", _read, ttl=15.0, company=company,
+                                       date_from=date_from, date_to=date_to, host=_tally_host(), port=_tally_port())
+        except LookupError:
+            raise _not_open(company)
+        except ConnectionError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+
 def fetch_ledger_parents(company: str) -> Dict[str, str]:
     from src.tally_service import get_ledger_parents
     return execute_cached_read(f"ledger_parents_{company}", get_ledger_parents, ttl=60.0, company=company,

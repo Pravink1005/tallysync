@@ -1,0 +1,151 @@
+{
+ "company": "Pratice",
+ "as_on": "2026-12-31",
+ "fy_from": "2026-04-01",
+ "totals": {
+  "liabilities": 518830.73,
+  "assets": 568713.14,
+  "difference": -49882.41
+ },
+ "cards": {
+  "assets": 568713.14,
+  "liabilities": 518830.73,
+  "working_capital": 114792.4,
+  "net_profit": -392790.01,
+  "has_profit": true
+ },
+ "checks": [
+  {
+   "key": "sides",
+   "label": "Both sides equal",
+   "ok": false,
+   "detail": "Liabilities 518830.73 vs Assets 568713.14: difference 49882.41"
+  },
+  {
+   "key": "profit",
+   "label": "Nett profit agrees with Profit & Loss",
+   "ok": true,
+   "detail": "Balance Sheet line -392790.01 = Profit & Loss screen -392790.01"
+  },
+  {
+   "key": "groups",
+   "label": "Every group = its lines added up",
+   "ok": true,
+   "detail": "All group totals equal the sum of their lines"
+  }
+ ],
+ "warnings": [
+  "Liabilities and Assets differ by 49882.41. Compare with Tally's Balance Sheet before relying on this."
+ ],
+ "pending_count": 0,
+ "layout": {
+  "liabilities": [
+   {
+    "key": "L0",
+    "label": "Capital Account",
+    "amount": 457700.0,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "L0-0",
+    "label": "Capital Account Funds",
+    "amount": 457700.0,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": false
+   },
+   {
+    "key": "L1",
+    "label": "Loans (Liability)",
+    "amount": 0.0,
+    "level": 0,
+    "drill": null,
+    "zero": true
+   },
+   {
+    "key": "L2",
+    "label": "Current Liabilities",
+    "amount": 61130.73,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "L2-0",
+    "label": "Duties & Taxes",
+    "amount": 61130.73,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   },
+   {
+    "key": "L2-1",
+    "label": "Sundry Creditors",
+    "amount": 0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": true
+   }
+  ],
+  "assets": [
+   {
+    "key": "A4",
+    "label": "Current Assets",
+    "amount": 175923.13,
+    "level": 0,
+    "drill": null,
+    "zero": false
+   },
+   {
+    "key": "A4-0",
+    "label": "Closing Stock",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": false
+   },
+   {
+    "key": "A4-1",
+    "label": "Sundry Debtors",
+    "amount": 183698.07,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   },
+   {
+    "key": "A4-2",
+    "label": "Cash-in-Hand",
+    "amount": -0.0,
+    "level": 1,
+    "drill": null,
+    "zero": true,
+    "is_group": true
+   },
+   {
+    "key": "A4-3",
+    "label": "Bank Accounts",
+    "amount": -7774.94,
+    "level": 1,
+    "drill": null,
+    "zero": false,
+    "is_group": true
+   },
+   {
+    "key": "A3",
+    "label": "Profit & Loss A/c",
+    "amount": 392790.01,
+    "level": 0,
+    "drill": null,
+    "zero": false,
+    "tone": "bad"
+   }
+  ]
+ }
+}

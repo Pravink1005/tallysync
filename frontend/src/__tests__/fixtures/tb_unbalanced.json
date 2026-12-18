@@ -1,0 +1,186 @@
+{
+ "company": "Pratice",
+ "date_from": "2026-04-01",
+ "date_to": "2026-12-31",
+ "groups": [
+  {
+   "name": "Capital Account",
+   "dr": 0.0,
+   "cr": 457700.0,
+   "children": [
+    {
+     "name": "Capital Account Funds",
+     "dr": 0.0,
+     "cr": 457700.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Current Liabilities",
+   "dr": 149.85,
+   "cr": 61280.58,
+   "children": [
+    {
+     "name": "Duties & Taxes",
+     "dr": 149.85,
+     "cr": 61280.58,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Sundry Creditors",
+     "dr": 0.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Current Assets",
+   "dr": 183698.07,
+   "cr": 7774.94,
+   "children": [
+    {
+     "name": "Sundry Debtors",
+     "dr": 183698.07,
+     "cr": 0.0,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Bank Accounts",
+     "dr": 0.0,
+     "cr": 7774.94,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Sales Accounts",
+   "dr": 0.0,
+   "cr": 340447.56,
+   "children": [
+    {
+     "name": "Course Fees",
+     "dr": 0.0,
+     "cr": 302317.02,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Internship Fees",
+     "dr": 0.0,
+     "cr": 38130.54,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "sales"
+  },
+  {
+   "name": "Indirect Incomes",
+   "dr": 0.0,
+   "cr": 0.86,
+   "children": [
+    {
+     "name": "Round Off",
+     "dr": 0.0,
+     "cr": 0.86,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "indirect_income"
+  },
+  {
+   "name": "Indirect Expenses",
+   "dr": 733238.43,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Bank Charges",
+     "dr": 832.5,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Discount Allowed",
+     "dr": 5.93,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Office rent",
+     "dr": 203900.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Rent",
+     "dr": 24000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Salaries and Fees Paid",
+     "dr": 504500.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "indirect_expense"
+  }
+ ],
+ "extra": {
+  "name": "Difference",
+  "dr": 0.0,
+  "cr": 49882.41,
+  "explained": false
+ },
+ "totals": {
+  "debit": 917086.35,
+  "credit": 917086.35
+ },
+ "cards": {
+  "debit": 917086.35,
+  "credit": 917086.35,
+  "difference": 49882.41,
+  "profit": -392790.01
+ },
+ "checks": {
+  "balanced": {
+   "ok": false,
+   "debit": 917086.35,
+   "credit": 917086.35,
+   "difference": 49882.41,
+   "note": ""
+  },
+  "groups": {
+   "ok": true,
+   "bad": []
+  },
+  "profit": {
+   "checked": true,
+   "implied": -392790.01,
+   "pl_net": -392790.01,
+   "match": true,
+   "reason": ""
+  }
+ },
+ "warnings": [
+  "Debit and Credit differ by Rs. 49,882.41. Compare with Tally's Trial Balance before relying on this."
+ ],
+ "pending_count": 0
+}

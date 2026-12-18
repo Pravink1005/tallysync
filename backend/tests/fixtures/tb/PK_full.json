@@ -1,0 +1,666 @@
+{
+ "company": "PK",
+ "date_from": "2026-04-01",
+ "date_to": "2026-12-31",
+ "groups": [
+  {
+   "name": "Current Liabilities",
+   "dr": 85184.39,
+   "cr": 547456.6,
+   "children": [
+    {
+     "name": "Duties & Taxes",
+     "dr": 85184.39,
+     "cr": 42786.0,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Sundry Creditors",
+     "dr": 0.0,
+     "cr": 504670.6,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Fixed Assets",
+   "dr": 376786.21,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Dell PowerEdge Server",
+     "dr": 142500.5,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Goods/Services",
+     "dr": 124285.71,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "LAPTOP",
+     "dr": 110000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Current Assets",
+   "dr": 12500.0,
+   "cr": 239514.0,
+   "children": [
+    {
+     "name": "Sundry Debtors",
+     "dr": 0.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Cash-in-Hand",
+     "dr": 12500.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": true
+    },
+    {
+     "name": "Bank Accounts",
+     "dr": 0.0,
+     "cr": 239514.0,
+     "children": [],
+     "is_group": true
+    }
+   ],
+   "kind": null
+  },
+  {
+   "name": "Sales Accounts",
+   "dr": 0.0,
+   "cr": 22000.0,
+   "children": [
+    {
+     "name": "Sales",
+     "dr": 0.0,
+     "cr": 22000.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "sales"
+  },
+  {
+   "name": "Purchase Accounts",
+   "dr": 100000.0,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Copper wiring coils",
+     "dr": 85000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "PVC conduits",
+     "dr": 15000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "purchase"
+  },
+  {
+   "name": "Direct Expenses",
+   "dr": 36000.0,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Course",
+     "dr": 15000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Local goods transport",
+     "dr": 18000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Packaging & freight",
+     "dr": 3000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "direct_expense"
+  },
+  {
+   "name": "Indirect Expenses",
+   "dr": 198500.0,
+   "cr": 0.0,
+   "children": [
+    {
+     "name": "Loan interest charges",
+     "dr": 12000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Office rewiring contract",
+     "dr": 42000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Printer cartridges & paper",
+     "dr": 4500.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Statutory audit & tax advisory",
+     "dr": 75000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    },
+    {
+     "name": "Warehouse monthly rent",
+     "dr": 65000.0,
+     "cr": 0.0,
+     "children": [],
+     "is_group": false
+    }
+   ],
+   "kind": "indirect_expense"
+  }
+ ],
+ "extra": null,
+ "totals": {
+  "debit": 808970.6,
+  "credit": 808970.6
+ },
+ "cards": {
+  "debit": 808970.6,
+  "credit": 808970.6,
+  "difference": 0.0,
+  "profit": -312500.0
+ },
+ "checks": {
+  "balanced": {
+   "ok": true,
+   "debit": 808970.6,
+   "credit": 808970.6,
+   "difference": 0.0,
+   "note": ""
+  },
+  "groups": {
+   "ok": true,
+   "bad": []
+  },
+  "profit": {
+   "checked": true,
+   "implied": -312500.0,
+   "pl_net": -312500.0,
+   "match": true,
+   "reason": ""
+  }
+ },
+ "warnings": [],
+ "pending_count": 0,
+ "full": {
+  "groups": [
+   {
+    "name": "Current Liabilities",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 334698.39,
+    "mov_cr": 796970.6,
+    "closing": {
+     "dr": 0.0,
+     "cr": 462272.21
+    },
+    "children": [
+     {
+      "name": "Duties & Taxes",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 85184.39,
+      "mov_cr": 42786.0,
+      "closing": {
+       "dr": 42398.39,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Sundry Creditors",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 249514.0,
+      "mov_cr": 754184.6,
+      "closing": {
+       "dr": 0.0,
+       "cr": 504670.6
+      }
+     }
+    ]
+   },
+   {
+    "name": "Fixed Assets",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 382500.5,
+    "mov_cr": 5714.29,
+    "closing": {
+     "dr": 376786.21,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Dell PowerEdge Server",
+      "is_group": false,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 142500.5,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 142500.5,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Goods/Services",
+      "is_group": false,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 130000.0,
+      "mov_cr": 5714.29,
+      "closing": {
+       "dr": 124285.71,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "LAPTOP",
+      "is_group": false,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 110000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 110000.0,
+       "cr": 0.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Current Assets",
+    "is_group": true,
+    "kind": null,
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 45000.0,
+    "mov_cr": 272014.0,
+    "closing": {
+     "dr": 0.0,
+     "cr": 227014.0
+    },
+    "children": [
+     {
+      "name": "Sundry Debtors",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 22500.0,
+      "mov_cr": 22500.0,
+      "closing": {
+       "dr": 0.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Cash-in-Hand",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 22500.0,
+      "mov_cr": 10000.0,
+      "closing": {
+       "dr": 12500.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Bank Accounts",
+      "is_group": true,
+      "kind": null,
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 239514.0,
+      "closing": {
+       "dr": 0.0,
+       "cr": 239514.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Sales Accounts",
+    "is_group": true,
+    "kind": "sales",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 0.0,
+    "mov_cr": 22000.0,
+    "closing": {
+     "dr": 0.0,
+     "cr": 22000.0
+    },
+    "children": [
+     {
+      "name": "Sales",
+      "is_group": false,
+      "kind": "sales",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 0.0,
+      "mov_cr": 22000.0,
+      "closing": {
+       "dr": 0.0,
+       "cr": 22000.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Purchase Accounts",
+    "is_group": true,
+    "kind": "purchase",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 100000.0,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 100000.0,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Copper wiring coils",
+      "is_group": false,
+      "kind": "purchase",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 85000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 85000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "PVC conduits",
+      "is_group": false,
+      "kind": "purchase",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 15000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 15000.0,
+       "cr": 0.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Direct Expenses",
+    "is_group": true,
+    "kind": "direct_expense",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 36000.0,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 36000.0,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Course",
+      "is_group": false,
+      "kind": "direct_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 15000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 15000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Local goods transport",
+      "is_group": false,
+      "kind": "direct_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 18000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 18000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Packaging & freight",
+      "is_group": false,
+      "kind": "direct_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 3000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 3000.0,
+       "cr": 0.0
+      }
+     }
+    ]
+   },
+   {
+    "name": "Indirect Expenses",
+    "is_group": true,
+    "kind": "indirect_expense",
+    "opening": {
+     "dr": 0.0,
+     "cr": 0.0
+    },
+    "mov_dr": 198500.0,
+    "mov_cr": 0.0,
+    "closing": {
+     "dr": 198500.0,
+     "cr": 0.0
+    },
+    "children": [
+     {
+      "name": "Loan interest charges",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 12000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 12000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Office rewiring contract",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 42000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 42000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Printer cartridges & paper",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 4500.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 4500.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Statutory audit & tax advisory",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 75000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 75000.0,
+       "cr": 0.0
+      }
+     },
+     {
+      "name": "Warehouse monthly rent",
+      "is_group": false,
+      "kind": "indirect_expense",
+      "opening": {
+       "dr": 0.0,
+       "cr": 0.0
+      },
+      "mov_dr": 65000.0,
+      "mov_cr": 0.0,
+      "closing": {
+       "dr": 65000.0,
+       "cr": 0.0
+      }
+     }
+    ]
+   }
+  ],
+  "extra": null,
+  "totals": {
+   "opening": {
+    "dr": 0.0,
+    "cr": 0.0
+   },
+   "mov": {
+    "dr": 1096698.89,
+    "cr": 1096698.89
+   },
+   "closing": {
+    "dr": 711286.21,
+    "cr": 711286.21
+   }
+  },
+  "checks": {
+   "movement": {
+    "ok": true,
+    "debit": 1096698.89,
+    "credit": 1096698.89,
+    "unplaced": []
+   },
+   "opening": {
+    "ok": true,
+    "nominal_not_nil": [],
+    "differs_from_tally": [],
+    "against_tally": false
+   }
+  }
+ }
+}

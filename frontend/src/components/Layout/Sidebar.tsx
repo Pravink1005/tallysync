@@ -1,8 +1,8 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home, Scale,
-  IndianRupee, Landmark, NotebookPen, Receipt, ShieldCheck, TrendingUp, Users,
+  BadgePercent, BarChart3, BookOpen, ChevronsLeft, ChevronsRight, CloudUpload, Coins, FilePlus2, FileSpreadsheet, FileText, HandCoins, Home,
+  IndianRupee, Landmark, Layers, NotebookPen, Receipt, Scale, ShieldCheck, Sigma, TrendingUp, Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NAV_SHORTCUTS } from '../../keyboard/keyboard';
@@ -47,6 +47,8 @@ export function useMenuGroups(): Group[] {
     { title: 'Reports', items: [
       { to: '/reports', label: 'Bills & payments', icon: BarChart3, visible: hasPermission('reports') },
       { to: '/profit-loss', label: 'Profit & Loss', hintText: 'Trading and Profit & Loss account, as in Tally', icon: TrendingUp, visible: hasPermission('reports') },
+      { to: '/trial-balance', label: 'Trial Balance', hintText: 'Every ledger\'s Debit and Credit, as in Tally', icon: Sigma, visible: hasPermission('reports') },
+      { to: '/balance-sheet', label: 'Balance Sheet', hintText: 'Liabilities and Assets as on a date, as in Tally', icon: Layers, visible: hasPermission('reports') },
       { to: '/pending', label: 'Pending', icon: CloudUpload, visible: canUsePending, badge: waiting, badgeTone: pending?.failed ? 'error' : 'warn' },
     ] },
     { title: 'Admin', items: [

@@ -412,6 +412,140 @@ def run(page):
         assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
     step("Profit & Loss", "API refuses a request without login", pl_denied, page)
 
+    # 8d TRIAL BALANCE
+    TB_REF, TB_ITEM = f"TB-{UID}", f"QA TB Expense {UID}"
+    def tb_api(view="closing", frm=FY_START, to=PAY_DATE, company=None, **kw):
+        r = api("GET", f"/reports/trial-balance?company={company or A.company}&date_from={frm}&date_to={to}&view={view}", **kw); assert r.status_code == 200, r.text
+        return r.json()
+    def tb_ready(timeout=60000):
+        page.get_by_test_id("total-debit").wait_for(timeout=timeout)
+    def tb_open():
+        goto(page, "/"); page.get_by_role("link", name="Trial Balance").click(); page.wait_for_url("**/trial-balance", timeout=10000)
+        tb_ready(); assert "Grand Total" in page.inner_text("body")
+        return "Opened from the Reports menu; cards, Debit / Credit table and checks shown"
+    step("Trial Balance", "Opens from the Reports menu", tb_open, page)
+    def tb_balances():
+        j = tb_api()
+        dr, cr = money(page.get_by_test_id("total-debit").inner_text()), money(page.get_by_test_id("total-credit").inner_text())
+        assert dr == cr == round(j["totals"]["debit"], 2), (dr, cr, j["totals"])
+        c = j["checks"]; assert c["balanced"]["ok"] and c["groups"]["ok"], c
+        for k in ("balanced", "groups"):
+            assert page.get_by_test_id(f"check-{k}").get_attribute("data-ok") == "true", k
+        return f"Debit {dr:,.2f} = Credit {cr:,.2f}; Debit = Credit and groups-equal-lines checks are green"
+    step("Trial Balance", "Debit equals Credit and the checks are green", tb_balances, page)
+    def tb_live_update():
+        before = tb_api(); b_dr = before["totals"]["debit"]
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": TB_REF, "date": LATER_DATE, "amount": 888.0, "item": TB_ITEM, "group": "Indirect Expenses"})
+        assert r.status_code == 201, r.text
+        page.reload(); tb_ready()
+        after = tb_api(); a_dr = after["totals"]["debit"]
+        assert round(a_dr - b_dr, 2) == 888.0 and round(after["totals"]["credit"] - before["totals"]["credit"], 2) == 888.0, (b_dr, a_dr)
+        ie = lambda j: next(g["dr"] for g in j["groups"] if g["name"] == "Indirect Expenses")
+        assert round(ie(after) - ie(before), 2) == 888.0
+        assert TB_ITEM in page.inner_text("body"), "new ledger line missing on screen"
+        assert page.get_by_test_id("check-balanced").get_attribute("data-ok") == "true"
+        return f"A Rs.888 bill posted to Tally raised Debit and Credit by exactly 888.00 ({b_dr:,.2f} -> {a_dr:,.2f}); still balanced"
+    step("Trial Balance", "New voucher in Tally shows up (exact paise)", tb_live_update, page)
+    def tb_full():
+        page.get_by_role("button", name="Full CA view").click(); page.get_by_test_id("full-total-0").wait_for(timeout=60000)
+        t = [money(page.get_by_test_id(f"full-total-{i}").inner_text()) for i in range(6)]
+        assert t[0] == t[1] and t[2] == t[3] and t[4] == t[5], t
+        j = tb_api("full")["full"]; assert t[2] == round(j["totals"]["mov"]["dr"], 2) and t[2] >= 888.0, (t, j["totals"])
+        assert j["checks"]["movement"]["ok"] and j["checks"]["opening"]["ok"], j["checks"]
+        for k in ("movement", "opening"):
+            assert page.get_by_test_id(f"check-{k}").get_attribute("data-ok") == "true", k
+        return f"Opening {t[0]:,.2f} | Transactions {t[2]:,.2f} | Closing {t[4]:,.2f}: each pair balances; the two extra checks are green"
+    step("Trial Balance", "Full CA view: Opening | Transactions | Closing", tb_full, page)
+    def tb_drill():
+        page.get_by_role("button", name=f"Vouchers of {TB_ITEM}").click()
+        sec = page.get_by_role("region", name=f"Vouchers of {TB_ITEM}"); sec.get_by_text(VENDOR, exact=False).first.wait_for(timeout=40000)
+        assert "888.00" in sec.inner_text(), sec.inner_text()[:300]
+        proof = page.get_by_test_id("proof").inner_text(); assert "Closing" in proof and "888.00" in proof, proof
+        sec.get_by_role("button", name="Close vouchers").click()
+        return "Ledger opens its voucher (Rs.888.00) with the proof line Opening + Debit - Credit = Closing"
+    step("Trial Balance", "Click a ledger to see its vouchers and proof", tb_drill, page)
+    def tb_find():
+        box = page.get_by_label("Find a ledger"); box.fill(TB_ITEM.lower()); page.wait_for_timeout(400)
+        assert TB_ITEM in page.inner_text("body") and page.get_by_text("Showing only the matches").count() == 1
+        assert page.get_by_role("button", name="Vouchers of Sales Accounts").count() == 0, "other groups still shown"
+        box.fill("zzz-no-such-ledger"); page.wait_for_timeout(400); assert "Nothing named" in page.inner_text("body")
+        box.fill(""); page.wait_for_timeout(400); assert page.get_by_role("button", name="Vouchers of Indirect Expenses").count() == 1
+        return "Find narrows to the matching ledger and its group, says when nothing matches, and clearing it brings everything back"
+    step("Trial Balance", "Find a ledger by name", tb_find, page)
+    def tb_excel():
+        import io
+        from openpyxl import load_workbook
+        j = tb_api("full")
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="Excel").click()
+        d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
+        wb = load_workbook(io.BytesIO(Path(d.path()).read_bytes())); assert wb.sheetnames == ["Trial Balance", "Ledger-wise", "Checks"], wb.sheetnames
+        rows = list(wb["Trial Balance"].iter_rows(values_only=True)); tot = next(r for r in rows if r[0] == "Grand Total")
+        assert tot[1] == tot[2] and tot[3] == tot[4] and tot[5] == tot[6], tot
+        assert tot[3] == round(j["full"]["totals"]["mov"]["dr"], 2), (tot, j["full"]["totals"])
+        assert TB_ITEM in {r[0] for r in rows}, "new ledger missing from the Excel file"
+        assert not any(r[1] == "DIFFERS" for r in wb["Checks"].iter_rows(min_row=2, values_only=True))
+        return f"{d.suggested_filename}: Transactions {tot[3]:,.2f} equal the screen; every pair balances; QA ledger present; checks sheet clean"
+    step("Trial Balance", "Excel download matches the screen", tb_excel, page)
+    def tb_pdf():
+        j = tb_api("full")
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="PDF").click()
+        d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
+        note = ""
+        try:
+            import pypdfium2
+            doc = pypdfium2.PdfDocument(data); w, h = doc[0].get_size(); assert w > h, "the Full CA view PDF should be landscape"
+            text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+            for needle in ("Trial Balance", "Transactions", "Checks", f"{j['full']['totals']['mov']['dr']:,.2f}", TB_ITEM):
+                assert needle in text, f"{needle!r} missing from the PDF"
+            note = "; landscape, text checked"
+        except ImportError:
+            note = "; text not checked (pypdfium2 missing)"
+        return f"{d.suggested_filename} ({len(data)//1024} KB){note}"
+    step("Trial Balance", "PDF download matches the screen", tb_pdf, page)
+    def tb_dates():
+        page.get_by_role("button", name="Closing only").click()
+        page.get_by_label("From", exact=True).fill("2030-01-01"); page.wait_for_timeout(1500)
+        page.get_by_text("From date must be on or before").first.wait_for(timeout=10000)
+        page.get_by_label("From", exact=True).fill(FY_START)
+        page.get_by_role("button", name="This month").click(); tb_ready(); page.get_by_role("button", name="This FY").click(); tb_ready()
+        return "Backwards dates are refused with a clear message; This month and This FY presets reload the Trial Balance"
+    step("Trial Balance", "Period: bad dates refused, presets work", tb_dates, page)
+    def tb_mobile():
+        phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
+        try:
+            m.goto(A.base + "/login"); m.fill("input[type=text]", A.user); m.fill("input[type=password]", A.password); m.click("button[type=submit]")
+            m.wait_for_url(lambda u: "/login" not in u, timeout=15000)
+            m.goto(A.base + "/trial-balance"); m.get_by_test_id("total-debit").wait_for(); m.wait_for_timeout(1000)
+            m.screenshot(path=str(SHOTS / "phone_tb.png"), full_page=False)
+            over = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            assert over <= 2, f"page is {over}px too wide on a phone"
+            assert m.get_by_role("button", name="This FY").is_visible()
+        finally:
+            phone.close()
+        return "At 390px wide: no sideways scroll on the page (the table scrolls inside its own box); period buttons visible"
+    step("Trial Balance", "Phone width (390px) is usable", tb_mobile, page)
+    try:
+        api("DELETE", f"/bills/{TB_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Trial Balance test bill"})
+    except Exception: pass
+    def tb_other_companies():
+        out = []
+        for c in [c for c in api("GET", "/companies").json()["companies"] if c != A.company]:
+            r = api("GET", f"/reports/trial-balance?company={c}&date_from={FY_START}&date_to={PAY_DATE}&view=full")
+            if r.status_code == 409: continue
+            assert r.status_code == 200, f"{c}: {r.status_code} {r.text[:200]}"
+            j = r.json(); assert j["checks"]["balanced"]["ok"] and j["checks"]["groups"]["ok"], (c, j["checks"])
+            assert j["full"]["checks"]["movement"]["ok"] and j["full"]["checks"]["opening"]["ok"], (c, j["full"]["checks"])
+            out.append(f"{c} Dr=Cr {j['totals']['debit']:,.2f}" + (" (opening difference shown on its own)" if j["extra"] else ""))
+            if len(out) == 3: break
+        return "Other companies pass every check: " + "; ".join(out) if out else "Skipped: no other company is open"
+    step("Trial Balance", "Other companies pass every check", tb_other_companies, page)
+    def tb_denied():
+        r = requests.get(f"{A.base}/api/reports/trial-balance?company={A.company}&date_from={FY_START}&date_to={PAY_DATE}", timeout=30)
+        assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
+    step("Trial Balance", "API refuses a request without login", tb_denied, page)
+
     # 8c JOURNAL (F7) + AUDIT FILTER
     JREF, JAMT = f"JV-{UID}", 1234.56
     jstate: dict = {}

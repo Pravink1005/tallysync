@@ -13,7 +13,7 @@ from backend.app.deps import get_current_active_user, require_admin, require_per
 from backend.app.models import PendingEntry, User
 from pydantic import BaseModel, Field
 
-from backend.app.services import cash_limit, credit_terms, pending_queue, profit_loss, supplier_report, tally_gateway, to_pay
+from backend.app.services import balance_sheet, trial_balance, cash_limit, credit_terms, pending_queue, profit_loss, supplier_report, tally_gateway, to_pay
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
@@ -135,6 +135,105 @@ def profit_loss_report(
         return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
     report["layout"] = profit_loss.layout(report)
     return profit_loss.to_json(report)
+
+
+@router.get("/balance-sheet")
+def balance_sheet_report(
+    company: str = Query(...),
+    as_on: str = Query(..., description="YYYY-MM-DD"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """Balance Sheet as on a date, read from Tally's own report, with three self-checks (sides equal, nett profit agrees with
+    the Profit & Loss, every group equals its lines)."""
+    verify_company_scope(company, current_user)
+    day = supplier_report.iso(as_on)
+    if not day:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Choose a valid date for the Balance Sheet.")
+    fy_from = balance_sheet.fy_start(day)
+    tally_gateway.ensure_tally_online()
+    data = tally_gateway.fetch_profit_loss_data(company, fy_from, day)
+    books = data.get("books_from") or ""
+    if books and day < books:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"The books of {company} begin on {books}. Choose a date from then.")
+    if books and fy_from < books:                      # the company began part-way through this year: the report starts from then
+        fy_from = books
+        data = tally_gateway.fetch_profit_loss_data(company, fy_from, day)
+    pending = db.query(PendingEntry).filter(
+        PendingEntry.company == company, PendingEntry.kind.in_(pending_queue.FIRST_KINDS),
+        PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).count()
+    try:
+        report = balance_sheet.build(company, day, fy_from, data["bs_xml"], data["pl_xml"], data["groups"], books, pending)
+    except Exception:  # noqa: BLE001 - a reply that cannot be read is Tally's, not ours to guess at
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Tally's Balance Sheet reply could not be read. Try again, or check the report in Tally.")
+    return balance_sheet.to_json(report)
+
+
+@router.get("/trial-balance")
+def trial_balance_report(
+    company: str = Query(...),
+    date_from: str = Query(..., description="YYYY-MM-DD"),
+    date_to: str = Query(..., description="YYYY-MM-DD"),
+    view: str = Query("closing", pattern="^(closing|full)$", description="full adds Opening | Transactions | Closing for every line"),
+    format: str = Query("json", pattern="^(json|xlsx|pdf)$"),
+    detail: str = Query("detailed", pattern="^(detailed|condensed)$", description="condensed = group totals only"),
+    show_zero: bool = Query(False, description="also list lines with nothing"),
+    current_user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+):
+    """Trial Balance (closing Debit / Credit) for the period, read from Tally's own report, with self-checks."""
+    verify_company_scope(company, current_user)
+    d_from, d_to = _pl_period(company, date_from, date_to)
+    tally_gateway.ensure_tally_online()
+    data = tally_gateway.fetch_profit_loss_data(company, d_from, d_to)
+    books = data.get("books_from") or ""
+    if books and d_from < books:
+        d_from = books
+        if d_from > d_to:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"The books of {company} begin on {books}. Choose a period from then.")
+        data = tally_gateway.fetch_profit_loss_data(company, d_from, d_to)
+    groups = data["groups"]
+    tb_xml = tally_gateway.fetch_trial_balance_xml(company, d_from, d_to)
+    pre_xml = ""
+    try:
+        if books and trial_balance.net_of(tb_xml, groups) != trial_balance.ZERO:
+            before = trial_balance.day_before(books)
+            pre_xml = tally_gateway.fetch_trial_balance_xml(company, f"{int(before[:4]) - 1}{before[4:]}", before)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - only explains a difference; the difference itself is still shown
+        pre_xml = ""
+    pending = db.query(PendingEntry).filter(
+        PendingEntry.company == company, PendingEntry.kind.in_(pending_queue.FIRST_KINDS),
+        PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).count()
+    try:
+        report = trial_balance.build(company, d_from, d_to, tb_xml, groups, books, pre_xml, data["pl_xml"], data["bs_xml"], pending)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Tally's Trial Balance reply could not be read. Try again, or check the report in Tally.")
+    if view == "full":
+        try:
+            vouchers = tally_gateway.fetch_gst_vouchers(company, d_from, d_to)
+            parents = tally_gateway.fetch_ledger_parents(company)
+        except ConnectionError:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tally Prime is offline. Open Tally Prime and try again.")
+        prior_xml = ""
+        if books and d_from > books:                      # Tally's own balances the day before, to compare the Opening with
+            try:
+                prior_xml = tally_gateway.fetch_trial_balance_xml(company, books, trial_balance.day_before(d_from))
+            except HTTPException:
+                prior_xml = ""
+        try:
+            trial_balance.add_full(report, vouchers, parents, groups, prior_xml)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="The Opening / Transactions view could not be built. Try again, or use Closing only.")
+    if format != "json":
+        try:
+            body = (trial_balance.to_xlsx if format == "xlsx" else trial_balance.to_pdf)(report, view, show_zero, detail == "detailed")
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Could not make the {'Excel file' if format == 'xlsx' else 'PDF'}. Try again.")
+        name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"Trial_Balance_{company}_{report['date_from']}_{report['date_to']}.{format}")
+        return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return trial_balance.to_json(report)
 
 
 @router.get("/profit-loss/vouchers")
