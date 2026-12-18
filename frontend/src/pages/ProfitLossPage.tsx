@@ -40,7 +40,7 @@ export function period(kind: Preset, today = new Date()): [string, string] {
 }
 
 /** One printed line. level 0 is a heading (a group or a total), level 1 a ledger line; `zero` marks a nil line. */
-export type Row = { key: string; label: string; amount: number; level: 0 | 1; drill?: string | null; tone?: 'good' | 'bad' | 'total'; zero: boolean };
+export type Row = { key: string; label: string; amount: number; level: 0 | 1; drill?: string | null; tone?: 'good' | 'bad' | 'warn' | 'total'; zero: boolean };
 
 /** The rows to show: nil lines only when asked for, ledger lines only in the detailed view. The rows themselves come from the server,
  *  so the screen, the Excel file and the PDF always agree. */

@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const m = vi.hoisted(() => ({ get: vi.fn(), perms: true }));
+const m = vi.hoisted(() => ({ get: vi.fn(), dl: vi.fn(), err: vi.fn(), perms: true }));
+vi.mock('../utils/download', () => ({ downloadFile: (...a: unknown[]) => m.dl(...a), downloadError: async (_e: unknown, f: string) => f }));
+vi.mock('../context/ToastContext', () => ({ useToast: () => ({ error: m.err, success: vi.fn() }) }));
 vi.mock('../services/api', () => ({ api: { get: (...a: unknown[]) => m.get(...a) } }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => m.perms }) }));
 vi.mock('../components/Common/useCompanies', () => ({
@@ -19,7 +21,7 @@ const unbalanced = () => structuredClone(unbalancedJson) as unknown as BalanceSh
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BalanceSheetPage /></QueryClientProvider>);
 
-beforeEach(() => { m.get.mockReset(); m.perms = true; });
+beforeEach(() => { m.get.mockReset(); m.dl.mockReset(); m.err.mockReset(); m.perms = true; });
 
 describe('asOn (the quick dates)', () => {
   const day = (y: number, mo: number, d: number) => new Date(y, mo - 1, d);
@@ -123,5 +125,50 @@ describe('Balance Sheet page', () => {
     show();
     expect(screen.getByText(/needs the Reports permission/)).toBeTruthy();
     expect(m.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('Opening difference', () => {
+  it('shows the explained difference on its own in amber and keeps the checks green', async () => {
+    const r = balanced();
+    r.layout.liabilities.push({ key: 'L-opening-diff', label: 'Difference in Opening Balances', amount: 4988241 / 100, level: 0, drill: null, zero: false, tone: 'warn' });
+    r.opening_difference = { amount: 49882.41, explained: true };
+    r.warnings = ['Tally keeps a difference in opening balances of 49,882.41. Its export leaves the line out, so it is added here on its own.'];
+    m.get.mockResolvedValue({ data: r });
+    show();
+    const row = await screen.findByText('Difference in Opening Balances');
+    expect((row.closest('li') as HTMLElement).className).toContain('text-warn');
+    expect(screen.queryByTestId('bs-warning')).toBeNull();
+    expect(screen.getByText(/difference in opening balances of 49,882.41/)).toBeTruthy();
+  });
+});
+
+
+describe('Downloads', () => {
+  it('Excel and PDF ask for what is on screen: date, detail and zero switch', async () => {
+    m.get.mockResolvedValue({ data: balanced() }); m.dl.mockResolvedValue(undefined);
+    show();
+    await screen.findByTestId('bs-sides-ok').catch(() => null);
+    await waitFor(() => expect((screen.getByRole('button', { name: /Excel/ }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+    await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(1));
+    expect(m.dl.mock.calls[0][0]).toBe('/reports/balance-sheet');
+    expect(m.dl.mock.calls[0][1]).toMatchObject({ company: 'Demo', format: 'xlsx', detail: 'condensed', show_zero: false });
+    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(2));
+    expect(m.dl.mock.calls[1][1]).toMatchObject({ format: 'pdf' });
+  });
+  it('a failed download says so', async () => {
+    m.get.mockResolvedValue({ data: balanced() }); m.dl.mockRejectedValue(new Error('x'));
+    show();
+    await waitFor(() => expect((screen.getByRole('button', { name: /PDF/ }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    await waitFor(() => expect(m.err).toHaveBeenCalledWith('Download failed', 'Could not make the PDF.'));
+  });
+  it('the buttons wait until the report is there', () => {
+    m.get.mockReturnValue(new Promise(() => {}));
+    show();
+    expect((screen.getByRole('button', { name: /Excel/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -298,3 +298,115 @@ def test_live_balance_sheet_balances(client, superadmin_headers):
     j = r.json()
     assert j["checks"][0]["ok"], j["checks"][0]
     assert j["checks"][2]["ok"], j["checks"][2]
+
+
+# ---- Tally's 'Difference in opening balances' (its export leaves the line out) ----
+TB = Path(__file__).parent / "fixtures" / "tb"
+
+
+def build_tb(opening_diff=None):
+    d = json.loads((TB / "Pratice_pl.json").read_text(encoding="utf-8"))
+    return bs.build("Pratice", AS_ON, FY, d["bs_xml"], d["pl_xml"], [tuple(g) for g in d["groups"]], d["books_from"], 0, opening_diff)
+
+
+def test_the_opening_difference_is_added_on_its_own_when_it_explains_the_gap():
+    r = build_tb(D("49882.41"))                                   # Debits more than Credits before the books begin
+    assert r["totals"]["liabilities"] == r["totals"]["assets"] == D("568713.14") and r["totals"]["difference"] == 0
+    row = next(x for x in r["layout"]["liabilities"] if x["label"] == "Difference in Opening Balances")
+    assert row["amount"] == D("49882.41") and row["tone"] == "warn"
+    assert check(r, "sides")["ok"] is True and "opening balances" in check(r, "sides")["detail"]
+    assert r["opening_difference"] == {"amount": D("49882.41"), "explained": True}
+    assert [c["ok"] for c in r["checks"]] == [True, True, True]
+    assert any("difference in opening balances" in w for w in r["warnings"])
+
+
+def test_a_gap_that_the_opening_difference_does_not_explain_stays_red():
+    for od in (None, D("-49882.41"), D("1000.00"), D("0")):
+        r = build_tb(od)
+        assert check(r, "sides")["ok"] is False and r["opening_difference"] is None, od
+        assert any("differ by" in w for w in r["warnings"])
+
+
+def test_a_balanced_sheet_ignores_the_opening_difference():
+    d = load("demo_nested")
+    r = bs.build(d["company"], AS_ON, FY, d["bs_xml"], d["pl_xml"], d["groups"], d["books_from"], 0, D("49882.41"))
+    assert r["opening_difference"] is None and check(r, "sides")["ok"] is True
+    assert "Difference in Opening Balances" not in labels(r["layout"]["liabilities"]) + labels(r["layout"]["assets"])
+
+
+def test_api_explains_the_opening_difference_from_the_trial_balance_before_the_books(api, superadmin_headers, monkeypatch):
+    d = json.loads((TB / "Pratice_pl.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(tally_gateway, "fetch_profit_loss_data",
+                        lambda c, f, t: {"pl_xml": d["pl_xml"], "bs_xml": d["bs_xml"], "groups": [tuple(g) for g in d["groups"]], "books_from": "2026-04-01"})
+    calls = []
+
+    def pre(company, f, t):
+        calls.append((f, t))
+        return (TB / "Pratice_pre.xml").read_text(encoding="utf-8")
+    monkeypatch.setattr(tally_gateway, "fetch_trial_balance_xml", pre)
+    j = api.get("/api/reports/balance-sheet?company=Pratice&as_on=2026-12-31", headers=superadmin_headers).json()
+    assert j["totals"]["liabilities"] == j["totals"]["assets"] and j["opening_difference"]["amount"] == 49882.41
+    assert calls == [("2025-03-31", "2026-03-31")]
+
+
+def test_api_does_not_ask_for_the_reading_before_the_books_when_the_sheet_balances(api, superadmin_headers, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tally_gateway, "fetch_trial_balance_xml", lambda c, f, t: calls.append((f, t)) or "")
+    assert api.get(f"/api/reports/balance-sheet?{Q}", headers=superadmin_headers).status_code == 200
+    assert calls == []
+
+
+# ---- Excel and PDF downloads ----
+def _xl(b):
+    import io
+    from openpyxl import load_workbook
+    return load_workbook(io.BytesIO(b))
+
+
+def test_excel_has_both_sides_with_real_numbers_and_the_checks(api, superadmin_headers):
+    r = api.get(f"/api/reports/balance-sheet?{Q}&format=xlsx", headers=superadmin_headers)
+    assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
+    assert "Balance_Sheet_Demo_2026-12-31.xlsx" in r.headers["content-disposition"]
+    wb = _xl(r.content)
+    assert wb.sheetnames == ["Balance Sheet", "Checks"]
+    rows = [[c.value for c in row] for row in wb["Balance Sheet"].iter_rows()]
+    total = next(x for x in rows if x[0] == "Total")
+    assert isinstance(total[1], float) and total[1] == total[3]                       # both sides equal, numbers not text
+    j = api.get(f"/api/reports/balance-sheet?{Q}", headers=superadmin_headers).json()
+    assert total[1] == j["totals"]["liabilities"] and total[3] == j["totals"]["assets"]
+    ck = [[c.value for c in row] for row in wb["Checks"].iter_rows(min_row=2)]
+    assert [x[1] for x in ck] == ["OK", "OK", "OK"]
+
+
+def test_excel_condensed_drops_the_ledger_lines_and_zero_switch_adds_nil_ones(api, superadmin_headers):
+    def lines(extra):
+        wb = _xl(api.get(f"/api/reports/balance-sheet?{Q}&format=xlsx{extra}", headers=superadmin_headers).content)
+        return wb["Balance Sheet"].max_row
+    assert lines("&detail=condensed") < lines("") <= lines("&show_zero=true")
+
+
+def test_excel_shows_the_explained_opening_difference(client, superadmin_headers, monkeypatch):
+    d = json.loads((TB / "Pratice_pl.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(tally_gateway, "ensure_tally_online", lambda: None)
+    monkeypatch.setattr(tally_gateway, "fetch_profit_loss_data",
+                        lambda c, f, t: {"pl_xml": d["pl_xml"], "bs_xml": d["bs_xml"], "groups": [tuple(g) for g in d["groups"]], "books_from": "2026-04-01"})
+    monkeypatch.setattr(tally_gateway, "fetch_trial_balance_xml", lambda c, f, t: (TB / "Pratice_pre.xml").read_text(encoding="utf-8"))
+    wb = _xl(client.get("/api/reports/balance-sheet?company=Pratice&as_on=2026-12-31&format=xlsx", headers=superadmin_headers).content)
+    cells = [c.value for row in wb["Balance Sheet"].iter_rows() for c in row]
+    assert "Difference in Opening Balances" in cells and 49882.41 in cells
+    assert any(isinstance(v, str) and "difference in opening balances" in v.lower() for v in cells)      # the note under the title
+
+
+def test_pdf_is_landscape_and_holds_the_title(api, superadmin_headers):
+    pdfium = pytest.importorskip("pypdfium2")
+    r = api.get(f"/api/reports/balance-sheet?{Q}&format=pdf", headers=superadmin_headers)
+    assert r.status_code == 200 and r.content[:5] == b"%PDF-" and 'Balance_Sheet_Demo_2026-12-31.pdf' in r.headers["content-disposition"]
+    page = pdfium.PdfDocument(r.content)[0]
+    assert page.get_width() > page.get_height()
+    text = page.get_textpage().get_text_range()
+    assert "Balance Sheet" in text and "Liabilities" in text and "Assets" in text and "Both sides equal" in text
+
+
+def test_download_needs_the_reports_permission_and_a_valid_format(api, superadmin_headers):
+    assert api.get(f"/api/reports/balance-sheet?{Q}&format=docx", headers=superadmin_headers).status_code == 422
+    assert api.get(f"/api/reports/balance-sheet?{Q}&format=pdf").status_code in (401, 403)

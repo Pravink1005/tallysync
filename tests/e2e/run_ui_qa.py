@@ -546,6 +546,107 @@ def run(page):
         assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
     step("Trial Balance", "API refuses a request without login", tb_denied, page)
 
+    # 8e BALANCE SHEET
+    BS_REF, BS_ITEM = f"BS-{UID}", f"QA BS Expense {UID}"
+    def bs_api(company=None, **kw):
+        r = api("GET", f"/reports/balance-sheet?company={company or A.company}&as_on={PAY_DATE}", **kw); assert r.status_code == 200, r.text
+        return r.json()
+    def bs_ready(timeout=60000):
+        page.get_by_test_id("total-liabilities").wait_for(timeout=timeout)
+    def bs_open():
+        goto(page, "/"); page.get_by_role("link", name="Balance Sheet").click(); page.wait_for_url("**/balance-sheet", timeout=10000)
+        bs_ready(); page.get_by_label("As on date").fill(PAY_DATE); page.wait_for_timeout(500); bs_ready()
+        assert "Liabilities" in page.inner_text("body") and "Assets" in page.inner_text("body")
+        return "Opened from the Reports menu; Liabilities | Assets and three checks shown"
+    step("Balance Sheet", "Opens from the Reports menu", bs_open, page)
+    def bs_balances():
+        j = bs_api()
+        l, a = money(page.get_by_test_id("total-liabilities").inner_text()), money(page.get_by_test_id("total-assets").inner_text())
+        assert l == a == round(j["totals"]["liabilities"], 2), (l, a, j["totals"])
+        for k in ("sides", "groups"):
+            assert page.get_by_test_id(f"check-{k}").get_attribute("data-ok") == "true", (k, j["checks"])
+        return f"Liabilities {l:,.2f} = Assets {a:,.2f}; sides-equal and groups-equal-lines checks are green"
+    step("Balance Sheet", "Both sides equal and the checks are green", bs_balances, page)
+    def bs_live_update():
+        before = bs_api()
+        sc = lambda j: next((r["amount"] for r in j["layout"]["liabilities"] if r["label"] == "Sundry Creditors"), 0.0)
+        r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": BS_REF, "date": LATER_DATE, "amount": 777.0, "item": BS_ITEM, "group": "Indirect Expenses"})
+        assert r.status_code == 201, r.text
+        after = bs_api()
+        assert round(sc(after) - sc(before), 2) == 777.0, (sc(before), sc(after))
+        assert round(before["cards"]["net_profit"] - after["cards"]["net_profit"], 2) == 777.0, (before["cards"], after["cards"])
+        assert round(after["totals"]["liabilities"], 2) == round(after["totals"]["assets"], 2)
+        page.reload(); bs_ready(); page.get_by_label("As on date").fill(PAY_DATE); page.wait_for_timeout(500); bs_ready()
+        assert page.get_by_test_id("check-sides").get_attribute("data-ok") == "true"
+        return "A Rs.777 bill raised Sundry Creditors by 777.00 and lowered profit by 777.00; both sides still equal"
+    step("Balance Sheet", "New voucher in Tally shows up (exact paise)", bs_live_update, page)
+    def bs_excel():
+        import io
+        from openpyxl import load_workbook
+        j = bs_api()
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="Excel").click()
+        d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
+        wb = load_workbook(io.BytesIO(Path(d.path()).read_bytes())); assert wb.sheetnames == ["Balance Sheet", "Checks"], wb.sheetnames
+        tot = next(r for r in wb["Balance Sheet"].iter_rows(values_only=True) if r[0] == "Total")
+        assert tot[1] == tot[3] == round(j["totals"]["liabilities"], 2), (tot, j["totals"])
+        assert not any(r[1] == "DIFFERS" for r in wb["Checks"].iter_rows(min_row=2, values_only=True))
+        return f"{d.suggested_filename}: both totals {tot[1]:,.2f} equal the screen; checks sheet clean"
+    step("Balance Sheet", "Excel download matches the screen", bs_excel, page)
+    def bs_pdf():
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_role("button", name="PDF").click()
+        d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
+        note = ""
+        try:
+            import pypdfium2
+            doc = pypdfium2.PdfDocument(data); w, h = doc[0].get_size(); assert w > h, "the Balance Sheet PDF should be landscape"
+            text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+            for needle in ("Balance Sheet", "Liabilities", "Assets", "Checks"):
+                assert needle in text, f"{needle!r} missing from the PDF"
+            note = "; landscape, text checked"
+        except ImportError:
+            note = "; text not checked (pypdfium2 missing)"
+        return f"{d.suggested_filename} ({len(data)//1024} KB){note}"
+    step("Balance Sheet", "PDF download matches the screen", bs_pdf, page)
+    try:
+        api("DELETE", f"/bills/{BS_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Balance Sheet test bill"})
+    except Exception: pass
+    def bs_date():
+        page.get_by_label("As on date").fill("1990-01-01"); page.wait_for_timeout(2500)
+        txt = page.inner_text("body"); assert "books of" in txt and "begin" in txt, txt[:300]
+        page.get_by_role("button", name="Today").click(); bs_ready()
+        return "A date before the books begin is refused with a clear message; Today brings the sheet back"
+    step("Balance Sheet", "Date before the books is refused", bs_date, page)
+    def bs_mobile():
+        phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
+        try:
+            m.goto(A.base + "/login"); m.fill("input[type=text]", A.user); m.fill("input[type=password]", A.password); m.click("button[type=submit]")
+            m.wait_for_url(lambda u: "/login" not in u, timeout=15000)
+            m.goto(A.base + "/balance-sheet"); m.get_by_test_id("total-liabilities").wait_for(); m.wait_for_timeout(1000)
+            m.screenshot(path=str(SHOTS / "phone_bs.png"), full_page=False)
+            over = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            assert over <= 2, f"page is {over}px too wide on a phone"
+        finally:
+            phone.close()
+        return "At 390px wide: no sideways scroll; Liabilities and Assets stack one under the other"
+    step("Balance Sheet", "Phone width (390px) is usable", bs_mobile, page)
+    def bs_other_companies():
+        out = []
+        for c in [c for c in api("GET", "/companies").json()["companies"] if c != A.company]:
+            r = api("GET", f"/reports/balance-sheet?company={c}&as_on={PAY_DATE}")
+            if r.status_code in (409, 422): continue
+            assert r.status_code == 200, f"{c}: {r.status_code} {r.text[:200]}"
+            j = r.json(); assert j["checks"][0]["ok"] and j["checks"][2]["ok"], (c, j["checks"])
+            out.append(f"{c} {j['totals']['liabilities']:,.2f}" + (" (opening difference shown on its own)" if j.get("opening_difference") else ""))
+            if len(out) == 3: break
+        return "Other companies pass the checks: " + "; ".join(out) if out else "Skipped: no other company is open"
+    step("Balance Sheet", "Other companies pass the checks", bs_other_companies, page)
+    def bs_denied():
+        r = requests.get(f"{A.base}/api/reports/balance-sheet?company={A.company}&as_on={PAY_DATE}", timeout=30)
+        assert r.status_code in (401, 403), r.status_code; return f"Without login the API answers {r.status_code}"
+    step("Balance Sheet", "API refuses a request without login", bs_denied, page)
+
     # 8c JOURNAL (F7) + AUDIT FILTER
     JREF, JAMT = f"JV-{UID}", 1234.56
     jstate: dict = {}

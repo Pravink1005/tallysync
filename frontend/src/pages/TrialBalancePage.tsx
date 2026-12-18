@@ -249,7 +249,8 @@ export const TrialBalancePage: React.FC = () => {
 
           {view === 'full' && d.full ? (
             <section aria-label="Trial Balance (Opening, Transactions, Closing)" className="bg-surface border border-border rounded-xl overflow-x-auto">
-              <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trial Balance <span className="ml-2 text-xs font-semibold text-text-muted">{dmy(d.date_from)} to {dmy(d.date_to)} · one balance per line, click a name for its vouchers</span></h2>
+              <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trial Balance <span className="ml-2 text-xs font-semibold text-text-muted">{dmy(d.date_from)} to {dmy(d.date_to)} · one net balance per line, click a name for its vouchers</span></h2>
+              <p data-testid="full-note" className="px-4 py-2 text-xs text-text-muted border-b border-border">Each line shows one net balance (Debit or Credit), so these Debit and Credit totals can be smaller than in Closing only. The difference between them stays the same.</p>
               <table className="w-full text-sm min-w-[860px]">
                 <thead>
                   <tr className="bg-surface-raised text-xs font-bold uppercase tracking-wide text-text-muted">

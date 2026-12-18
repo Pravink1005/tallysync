@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Layers, MinusCircle, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileText, Layers, MinusCircle, XCircle } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
@@ -8,6 +8,8 @@ import { CompanyOptions } from '../components/Common/CompanyOptions';
 import { PageHeader } from '../components/Common/PageHeader';
 import { StatCard } from '../components/Common/StatCard';
 import { formatINR } from '../utils/formatters';
+import { downloadError, downloadFile } from '../utils/download';
+import { useToast } from '../context/ToastContext';
 import { pick, type Row } from './ProfitLossPage';
 
 export interface BalanceSheetCheck { key: 'sides' | 'profit' | 'groups'; label: string; ok: boolean | null; detail: string }
@@ -15,6 +17,7 @@ export interface BalanceSheetReport {
   company: string; as_on: string; fy_from: string;
   totals: { liabilities: number; assets: number; difference: number };
   cards: { assets: number; liabilities: number; working_capital: number; net_profit: number; has_profit: boolean };
+  opening_difference?: { amount: number; explained: boolean } | null;
   checks: BalanceSheetCheck[]; warnings: string[]; pending_count: number;
   layout: { liabilities: Row[]; assets: Row[] };
 }
@@ -45,7 +48,7 @@ const Column: React.FC<{ title: string; rows: Row[]; total: number; testId: stri
     <div className="flex justify-between px-4 py-2 text-xs font-bold uppercase tracking-wide text-text-muted bg-surface-raised border-b border-border"><span>{title}</span><span>Amount (₹)</span></div>
     <ul>
       {rows.map((r) => (
-        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : ''}`}>
+        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : r.tone === 'warn' ? 'text-warn' : ''}`}>
           <span className="truncate">{r.label}</span>
           <span className="font-mono tabular-nums shrink-0">{formatINR(r.amount)}</span>
         </li>
@@ -75,6 +78,8 @@ export const BalanceSheetPage: React.FC = () => {
   const [showZero, setShowZero] = useState(false);
   const [detail, setDetail] = useState<'detailed' | 'condensed'>('detailed');
   const allowed = hasPermission('reports');
+  const { error } = useToast();
+  const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
 
   const q = useQuery<BalanceSheetReport>({
     queryKey: ['balance-sheet', company, date],
@@ -83,6 +88,12 @@ export const BalanceSheetPage: React.FC = () => {
   });
   const d = q.data;
   const s = useMemo(() => (d ? sides(d, showZero, detail === 'detailed') : null), [d, showZero, detail]);
+  const exportAs = async (format: 'xlsx' | 'pdf') => {
+    setBusy(format);
+    try { await downloadFile('/reports/balance-sheet', { company, as_on: date, format, detail, show_zero: showZero }, `Balance_Sheet.${format}`); }
+    catch (e) { error('Download failed', await downloadError(e, `Could not make the ${format === 'xlsx' ? 'Excel file' : 'PDF'}.`)); }
+    finally { setBusy(''); }
+  };
   const choose = (k: AsOnPreset) => { setPreset(k); setDate(asOn(k)); };
   if (!allowed) return <div className="p-8 text-center text-text-muted">The Balance Sheet needs the Reports permission.</div>;
   const profit = d?.cards.net_profit ?? 0;
@@ -112,6 +123,12 @@ export const BalanceSheetPage: React.FC = () => {
               className={`px-3 py-2.5 font-semibold ${detail === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
         </div>
         <label className="flex items-center gap-2 pb-2.5 text-text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} /> Show ₹0 ledgers</label>
+        <div className="flex gap-2 sm:ml-auto">
+          <button type="button" onClick={() => exportAs('xlsx')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface font-semibold text-text hover:bg-surface-raised disabled:opacity-50">
+            <Download className="w-4 h-4" /> {busy === 'xlsx' ? 'Making...' : 'Excel'}</button>
+          <button type="button" onClick={() => exportAs('pdf')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50">
+            <FileText className="w-4 h-4" /> {busy === 'pdf' ? 'Making...' : 'PDF'}</button>
+        </div>
       </div>
 
       {q.isFetching && !d && <div className="text-sm text-text-muted p-8 text-center">Reading the Balance Sheet from Tally Prime...</div>}

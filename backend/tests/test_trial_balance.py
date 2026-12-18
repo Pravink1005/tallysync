@@ -74,12 +74,18 @@ def test_a_group_that_differs_from_its_lines_fails_the_check():
     assert r["checks"]["groups"]["ok"] is False and r["checks"]["groups"]["bad"] == ["Fixed Assets"]
 
 
-def test_profit_check_is_not_compared_when_stock_is_valued():
+def test_profit_check_is_not_compared_when_stock_is_valued(monkeypatch):
     d = load("Demo")
-    pl = d["pl_xml"].replace("<DSPDISPNAME>Sales Accounts</DSPDISPNAME>", "<DSPDISPNAME>Closing Stock</DSPDISPNAME>", 1)
-    r = tb.build("Demo", FROM, TO, d["tb"], d["groups"], d["books_from"], "", pl, d["bs_xml"])
+    real = tb.pl.build
+
+    def with_stock(*a, **k):
+        p = real(*a, **k)
+        p["sections"]["closing_stock"]["amount"] = D("5000.00")
+        return p
+    monkeypatch.setattr(tb.pl, "build", with_stock)
+    r = tb.build("Demo", FROM, TO, d["tb"], d["groups"], d["books_from"], "", d["pl_xml"], d["bs_xml"])
     p = r["checks"]["profit"]
-    assert p["checked"] is False and "stock" in p["reason"] or p["checked"] is True      # never a false 'passed' with stock
+    assert p["checked"] is False and "stock" in p["reason"]
     assert r["cards"]["profit"] == D("-38500.00")
 
 
@@ -328,3 +334,17 @@ def test_pdf_is_portrait_for_closing_and_landscape_for_full(fullapi, superadmin_
 def test_downloads_need_the_permission(api, customer_a_headers):
     assert api.get(f"/api/reports/trial-balance?{Q}&format=pdf", headers=customer_a_headers).status_code == 403
     assert api.get(f"/api/reports/trial-balance?{Q}&format=csv").status_code in (401, 403, 422)
+
+
+def test_full_view_stays_fast_with_fifty_thousand_vouchers():
+    """A big company: the Full view only adds up the vouchers once, so it must not slow down with their number."""
+    import time
+    d = load("Pratice")
+    base = vouchers("Pratice_vouchers.json")
+    big = [dict(base[i % len(base)], number=str(i)) for i in range(50_000)]
+    r = tb.build("Pratice", FROM, TO, d["tb"], d["groups"], d["books_from"])
+    t0 = time.perf_counter()
+    tb.add_full(r, big, vouchers("Pratice_parents.json"), d["groups"])
+    took = time.perf_counter() - t0
+    assert took < 5, f"Full view took {took:.1f}s for 50,000 vouchers"
+    assert r["full"]["checks"]["movement"]["ok"] is not None

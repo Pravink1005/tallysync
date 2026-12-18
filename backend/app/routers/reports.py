@@ -141,6 +141,9 @@ def profit_loss_report(
 def balance_sheet_report(
     company: str = Query(...),
     as_on: str = Query(..., description="YYYY-MM-DD"),
+    format: str = Query("json", pattern="^(json|xlsx|pdf)$"),
+    detail: str = Query("detailed", pattern="^(detailed|condensed)$"),
+    show_zero: bool = Query(False, description="also list lines with nothing"),
     current_user: User = Depends(require_permission("reports")),
     db: Session = Depends(get_db),
 ):
@@ -164,8 +167,24 @@ def balance_sheet_report(
         PendingEntry.status.in_(pending_queue.OPEN_STATUSES)).count()
     try:
         report = balance_sheet.build(company, day, fy_from, data["bs_xml"], data["pl_xml"], data["groups"], books, pending)
+        if report["totals"]["difference"] != 0 and books:         # does the gap equal Tally's difference in opening balances?
+            try:
+                before = trial_balance.day_before(books)
+                pre = tally_gateway.fetch_trial_balance_xml(company, f"{int(before[:4]) - 1}{before[4:]}", before)
+                opening_diff = -trial_balance.net_of(pre, data["groups"])
+            except Exception:  # noqa: BLE001 - only explains a difference; the difference itself is still shown
+                opening_diff = None
+            if opening_diff is not None:
+                report = balance_sheet.build(company, day, fy_from, data["bs_xml"], data["pl_xml"], data["groups"], books, pending, opening_diff)
     except Exception:  # noqa: BLE001 - a reply that cannot be read is Tally's, not ours to guess at
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Tally's Balance Sheet reply could not be read. Try again, or check the report in Tally.")
+    if format != "json":
+        try:
+            body = (balance_sheet.to_xlsx if format == "xlsx" else balance_sheet.to_pdf)(report, show_zero, detail == "detailed")
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Could not make the {'Excel file' if format == 'xlsx' else 'PDF'}. Try again.")
+        name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f"Balance_Sheet_{company}_{day}.{format}")
+        return Response(body, media_type=_MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{name}"'})
     return balance_sheet.to_json(report)
 
 
