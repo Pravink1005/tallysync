@@ -1,13 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, FileText, TrendingUp, X } from 'lucide-react';
+import { AlertTriangle, TrendingUp, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { downloadError, downloadFile } from '../utils/download';
 import { useCompanies } from '../components/Common/useCompanies';
-import { CompanyOptions } from '../components/Common/CompanyOptions';
-import { PageHeader } from '../components/Common/PageHeader';
+import { ChecksStrip, DateMenu, DownloadMenu, ReportHeader, StatementColumn, ViewMenu, remember, stored, useOpenSet, type ReportCheck } from '../components/Reports/ReportParts';
 import { StatCard } from '../components/Common/StatCard';
 import { formatINR } from '../utils/formatters';
 
@@ -54,25 +53,6 @@ export function tFormat(d: ProfitLossReport, showZero = false, detailed = true) 
     plDr: pick(t.pl_dr, showZero, detailed), plCr: pick(t.pl_cr, showZero, detailed), vertical: pick(d.layout.vertical, showZero, detailed) };
 }
 
-const Column: React.FC<{ title: string; rows: Row[]; total?: number; onDrill: (name: string) => void }> = ({ title, rows, total, onDrill }) => (
-  <div className="min-w-0">
-    <div className="flex justify-between px-4 py-2 text-xs font-bold uppercase tracking-wide text-text-muted bg-surface-raised border-b border-border"><span>{title}</span><span>Amount (₹)</span></div>
-    <ul>
-      {rows.map((r) => (
-        <li key={r.key} className={`flex items-center justify-between gap-3 px-4 py-1.5 text-sm ${r.level === 0 ? 'font-semibold text-text' : 'text-text-muted pl-9'} ${r.tone === 'good' ? 'text-success' : r.tone === 'bad' ? 'text-error' : ''} ${r.tone === 'total' ? 'border-t border-border bg-surface-raised' : ''}`}>
-          {r.drill ? (
-            <button type="button" onClick={() => onDrill(r.drill!)} aria-label={`Vouchers of ${r.drill}`} className="flex items-center gap-1 text-left hover:text-primary hover:underline min-w-0">
-              <span className="truncate">{r.label}</span><ChevronRight className="w-3 h-3 shrink-0 opacity-50" /></button>
-          ) : <span className="truncate">{r.label}</span>}
-          <span className="font-mono tabular-nums shrink-0">{formatINR(r.amount)}</span>
-        </li>
-      ))}
-      {rows.length === 0 && <li className="px-4 py-3 text-sm text-text-muted">Nothing in this period.</li>}
-    </ul>
-    {total != null && <div className="flex justify-between px-4 py-2 text-sm font-bold border-t border-border bg-surface-raised"><span>Total</span><span className="font-mono tabular-nums" data-testid={`total-${title}`}>{formatINR(total)}</span></div>}
-  </div>
-);
-
 const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name: string; onClose: () => void }> = ({ company, from, to, name, onClose }) => {
   const q = useQuery<{ vouchers: Vch[]; total: number; ledgers: number }>({
     queryKey: ['pl-vouchers', company, from, to, name],
@@ -105,17 +85,20 @@ const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name
 };
 
 /** Trading and Profit & Loss A/c as Tally prints it, read from Tally's own report. */
+const PRESETS: { key: Preset; label: string }[] = [{ key: 'fy', label: 'This FY' }, { key: 'this', label: 'This month' }, { key: 'last', label: 'Last month' }, { key: 'quarter', label: 'This quarter' }];
+
 export const ProfitLossPage: React.FC = () => {
   const { hasPermission } = useAuth();
   const { companies, company, setCompany } = useCompanies();
   const [preset, setPreset] = useState<Preset | 'custom'>('fy');
   const [[from, to], setRange] = useState<[string, string]>(() => period('fy'));
   const [showZero, setShowZero] = useState(false);
-  const stored = (k: string, ok: string[], dflt: string) => { try { const v = localStorage.getItem(k); return v && ok.includes(v) ? v : dflt; } catch { return dflt; } };
-  const [view, setViewState] = useState<'t' | 'vertical'>(() => stored('tf_pl_view', ['t', 'vertical'], 't') as 't' | 'vertical');
-  const [detail, setDetailState] = useState<'detailed' | 'condensed'>(() => stored('tf_pl_detail', ['detailed', 'condensed'], 'detailed') as 'detailed' | 'condensed');
-  const setView = (v: 't' | 'vertical') => { setViewState(v); try { localStorage.setItem('tf_pl_view', v); } catch { /* ok */ } };
-  const setDetail = (v: 'detailed' | 'condensed') => { setDetailState(v); try { localStorage.setItem('tf_pl_detail', v); } catch { /* ok */ } };
+  const [view, setViewState] = useState<'t' | 'vertical'>(() => stored('tf_pl_view', ['t', 'vertical'] as const, 't'));
+  const [lines, setLinesState] = useState<'closed' | 'open'>(() => stored('tf_pl_lines', ['closed', 'open'] as const, 'closed'));
+  const setView = (v: 't' | 'vertical') => { setViewState(v); remember('tf_pl_view', v); };
+  const setLines = (v: 'closed' | 'open') => { setLinesState(v); remember('tf_pl_lines', v); closeAll(); };
+  const [open, toggle, closeAll] = useOpenSet();
+  const [ledgers, setLedgers] = useState(true);
   const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
   const { error } = useToast();
   const [drill, setDrill] = useState<string | null>(null);
@@ -127,55 +110,34 @@ export const ProfitLossPage: React.FC = () => {
     enabled: allowed && !!company && !!from && !!to && from <= to, retry: false,
   });
   const d = q.data;
-  const t = useMemo(() => (d ? tFormat(d, showZero, detail === 'detailed') : null), [d, showZero, detail]);
-  const choose = (k: Preset) => { setPreset(k); setRange(period(k)); };
+  const t = useMemo(() => (d ? tFormat(d, showZero, true) : null), [d, showZero]);
+  const choose = (k: string) => { setPreset(k as Preset); setRange(period(k as Preset)); };
   const exportAs = async (format: 'xlsx' | 'pdf') => {
     setBusy(format);
-    try { await downloadFile('/reports/profit-loss', { company, date_from: from, date_to: to, format, view, detail, show_zero: showZero }, `Profit_Loss.${format}`); }
+    try { await downloadFile('/reports/profit-loss', { company, date_from: from, date_to: to, format, view, detail: ledgers ? 'detailed' : 'condensed', show_zero: showZero }, `Profit_Loss.${format}`); }
     catch (e) { error('Download failed', await downloadError(e, `Could not make the ${format === 'xlsx' ? 'Excel file' : 'PDF'}.`)); }
     finally { setBusy(''); }
   };
   if (!allowed) return <div className="p-8 text-center text-text-muted">The Profit & Loss account needs the Reports permission.</div>;
   const net = d?.cards.net ?? 0;
+  const checks: ReportCheck[] = d ? [d.check.checked
+    ? { key: 'tally', label: "Agrees with Tally's Balance Sheet", short: "agrees with Tally's Balance Sheet", ok: !!d.check.match,
+        detail: `Nett ${net >= 0 ? 'profit' : 'loss'} ${formatINR(Math.abs(net))} ${d.check.match ? '=' : '≠'} the Profit & Loss A/c line of Tally's Balance Sheet (${formatINR(Math.abs(d.check.tally_net_profit ?? 0))}).` }
+    : { key: 'tally', label: "Nett profit not compared with Tally's Balance Sheet", short: "nett profit vs Tally's Balance Sheet", ok: null, detail: 'There is no Balance Sheet line to compare with for this period.' }] : [];
+  const openAll = lines === 'open';
+  const drillProps = { open, openAll, onToggle: toggle, onDrill: setDrill };
   return (
-    <div className="space-y-5">
-      <PageHeader icon={TrendingUp} tone="info" title="Profit & Loss A/c"
-        subtitle={`Trading and Profit & Loss account as in Tally Prime${d ? ` (${dmy(d.date_from)} to ${dmy(d.date_to)})` : ''}. Read from Tally, never worked out again here.`}
-        actions={
-          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
-            className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
-            {companies.length === 0 && <option value="">No company open in Tally</option>}
-            <CompanyOptions companies={companies} />
-          </select>} />
-
-      <div className="flex flex-wrap items-end gap-3 text-sm">
-        <div className="grid grid-cols-2 sm:flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Period">
-          {([['fy', 'This FY'], ['this', 'This month'], ['last', 'Last month'], ['quarter', 'This quarter']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={preset === k} onClick={() => choose(k)}
-              className={`px-4 py-2.5 font-semibold ${preset === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">From
-          <input type="date" aria-label="From" value={from} onChange={(e) => { setPreset('custom'); setRange([e.target.value, to]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
-        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">To
-          <input type="date" aria-label="To" value={to} onChange={(e) => { setPreset('custom'); setRange([from, e.target.value]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
-        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Layout">
-          {([['t', 'T-Format (Tally)'], ['vertical', 'Vertical']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}
-              className={`px-3 py-2.5 font-semibold ${view === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Detail">
-          {([['detailed', 'Detailed'], ['condensed', 'Condensed']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={detail === k} onClick={() => setDetail(k)}
-              className={`px-3 py-2.5 font-semibold ${detail === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <label className="flex items-center gap-2 pb-2.5 text-text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} /> Show ₹0 ledgers</label>
-        <div className="flex gap-2 sm:ml-auto">
-          <button type="button" onClick={() => exportAs('xlsx')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface font-semibold text-text hover:bg-surface-raised disabled:opacity-50">
-            <Download className="w-4 h-4" /> {busy === 'xlsx' ? 'Making...' : 'Excel'}</button>
-          <button type="button" onClick={() => exportAs('pdf')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50">
-            <FileText className="w-4 h-4" /> {busy === 'pdf' ? 'Making...' : 'PDF'}</button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <ReportHeader icon={TrendingUp} title="Profit & Loss A/c" companies={companies} company={company} onCompany={setCompany}
+        subtitle={`As in Tally Prime${d ? ` · ${dmy(d.date_from)} to ${dmy(d.date_to)}` : ''}`}>
+        <DateMenu title="Period" valueLabel={preset === 'custom' ? `${dmy(from)} – ${dmy(to)}` : PRESETS.find((p) => p.key === preset)!.label}
+          options={PRESETS} selected={preset} onPick={choose}
+          dates={[{ label: 'From', value: from, onChange: (v) => { setPreset('custom'); setRange([v, to]); } }, { label: 'To', value: to, onChange: (v) => { setPreset('custom'); setRange([from, v]); } }]} />
+        <ViewMenu showZero={showZero} onShowZero={setShowZero} choices={[
+          { title: 'Layout', value: view, onPick: (k) => setView(k as 't' | 'vertical'), options: [{ key: 't', label: "Tally's T-format" }, { key: 'vertical', label: 'One column (vertical)' }] },
+          { title: 'Groups', value: lines, onPick: (k) => setLines(k as 'closed' | 'open'), options: [{ key: 'closed', label: 'Closed (click to open)' }, { key: 'open', label: 'All open (with ledgers)' }] }]} />
+        <DownloadMenu busy={busy} disabled={!d} ledgers={ledgers} onLedgers={setLedgers} onExport={exportAs} />
+      </ReportHeader>
       {from > to && <div className="text-sm text-error">The From date must be on or before the To date.</div>}
 
       {q.isFetching && !d && <div className="text-sm text-text-muted p-8 text-center">Reading the Profit & Loss from Tally Prime...</div>}
@@ -189,34 +151,33 @@ export const ProfitLossPage: React.FC = () => {
           {d.warnings.map((w, i) => (
             <div key={i} role="status" className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-text"><AlertTriangle className="w-4 h-4 text-warn shrink-0" /> {w}</div>))}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            <StatCard label="Total revenue" value={formatINR(d.cards.revenue)} sub="Sales and other income" />
-            <StatCard label="Gross profit" value={formatINR(d.cards.gross)} tone={d.cards.gross < 0 ? 'error' : 'default'} sub={d.cards.gross_pct == null ? 'No sales in this period' : `${d.cards.gross_pct}% of ${Number(d.sections.direct_income.amount) ? 'sales & direct income' : 'sales'}`} />
-            <StatCard label="Total expenses" value={formatINR(d.cards.expenses)} sub="Purchases and expenses" />
-            <StatCard label={net >= 0 ? 'Nett profit' : 'Nett loss'} value={formatINR(Math.abs(net))} tone={net >= 0 ? 'success' : 'error'}
-              sub={d.check.checked ? (d.check.match ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" /> Matches Tally's Balance Sheet</span> : <span className="text-error">Does not match Tally's Balance Sheet</span>) : 'For this period'} />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <StatCard label="Revenue" value={formatINR(d.cards.revenue)} sub="Sales and other income" />
+            <StatCard label="Expenses" value={formatINR(d.cards.expenses)} sub="Purchases and expenses" />
+            <StatCard label={net >= 0 ? 'Nett profit' : 'Nett loss'} value={formatINR(Math.abs(net))} tone={net >= 0 ? 'success' : 'error'} sub="For this period" />
           </div>
+          <ChecksStrip checks={checks} alertTestId="pl-warning" advice="Compare with Tally's Profit & Loss before relying on these figures." />
 
           {view === 't' ? (
             <>
               <section aria-label="Trading account" className="bg-surface border border-border rounded-xl overflow-hidden">
                 <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Trading Account</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
-                  <Column title="Particulars (Dr)" rows={t.tradingDr} total={d.trading.debit_total} onDrill={setDrill} />
-                  <Column title="Particulars (Cr)" rows={t.tradingCr} total={d.trading.credit_total} onDrill={setDrill} />
+                  <StatementColumn title="Particulars (Dr)" rows={t.tradingDr} total={d.trading.debit_total} totalTestId="total-Particulars (Dr)" empty="Nothing in this period." {...drillProps} />
+                  <StatementColumn title="Particulars (Cr)" rows={t.tradingCr} total={d.trading.credit_total} totalTestId="total-Particulars (Cr)" empty="Nothing in this period." {...drillProps} />
                 </div>
               </section>
               <section aria-label="Profit and Loss account" className="bg-surface border border-border rounded-xl overflow-hidden">
                 <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Profit &amp; Loss Account</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
-                  <Column title="Particulars (Dr) " rows={t.plDr} total={d.profit_loss.debit_total} onDrill={setDrill} />
-                  <Column title="Particulars (Cr) " rows={t.plCr} total={d.profit_loss.credit_total} onDrill={setDrill} />
+                  <StatementColumn title="Particulars (Dr) " rows={t.plDr} total={d.profit_loss.debit_total} totalTestId="total-Particulars (Dr) " empty="Nothing in this period." {...drillProps} />
+                  <StatementColumn title="Particulars (Cr) " rows={t.plCr} total={d.profit_loss.credit_total} totalTestId="total-Particulars (Cr) " empty="Nothing in this period." {...drillProps} />
                 </div>
               </section>
             </>
           ) : (
             <section aria-label="Profit and Loss, vertical" className="bg-surface border border-border rounded-xl overflow-hidden max-w-3xl">
-              <Column title="Particulars" rows={t.vertical} onDrill={setDrill} />
+              <StatementColumn title="Particulars" rows={t.vertical} empty="Nothing in this period." {...drillProps} />
             </section>
           )}
         </>

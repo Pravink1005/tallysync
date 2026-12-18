@@ -21,7 +21,8 @@ const unbalanced = () => structuredClone(unbalancedJson) as unknown as BalanceSh
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BalanceSheetPage /></QueryClientProvider>);
 
-beforeEach(() => { m.get.mockReset(); m.dl.mockReset(); m.err.mockReset(); m.perms = true; });
+beforeEach(() => { m.get.mockReset(); m.dl.mockReset(); m.err.mockReset(); m.perms = true; localStorage.clear(); });
+const pick = (menu: string, item: string | RegExp) => { fireEvent.click(screen.getByTestId(menu)); fireEvent.click(screen.getByRole('button', { name: item })); };
 
 describe('asOn (the quick dates)', () => {
   const day = (y: number, mo: number, d: number) => new Date(y, mo - 1, d);
@@ -67,14 +68,17 @@ describe('Balance Sheet page', () => {
     expect(screen.getByTestId('total-assets').textContent).toContain('2,79,534.56');
     for (const k of ['sides', 'profit', 'groups']) expect(screen.getByTestId(`check-${k}`).dataset.ok).toBe('true');
     expect(screen.queryByTestId('bs-warning')).toBeNull();
-    expect(screen.getByText('Sundry Creditors')).toBeTruthy();
+    expect(screen.getByText('Current Liabilities')).toBeTruthy();                // groups start closed: their ledgers are one click away
+    expect(screen.queryByText('Sundry Creditors')).toBeNull();
     expect(screen.getByText('Profit & Loss A/c')).toBeTruthy();                // Demo made a loss: it is printed with the assets
   });
 
   it('turns red and says so when the sides do not add up', async () => {
     m.get.mockResolvedValue({ data: unbalanced() });
     show();
-    expect((await screen.findByTestId('bs-warning')).textContent).toContain('Compare with Tally');
+    expect((await screen.findByTestId('bs-warning')).textContent).toContain('1 check needs attention');
+    expect(screen.getByTestId('checks-strip').textContent).toContain('Compare with Tally');
+    expect(screen.getByTestId('checks-strip').dataset.state).toBe('bad');
     expect(screen.getByTestId('check-sides').dataset.ok).toBe('false');
     expect(screen.getByTestId('check-sides').textContent).toContain('difference 49882.41');
     expect(screen.getByTestId('check-groups').dataset.ok).toBe('true');
@@ -92,20 +96,52 @@ describe('Balance Sheet page', () => {
     m.get.mockResolvedValue({ data: balanced() });
     show();
     await screen.findByTestId('total-assets');
-    fireEvent.click(screen.getByRole('button', { name: 'FY end' }));
+    pick('menu-as-on', 'FY end');
     await waitFor(() => expect(m.get).toHaveBeenCalledWith('/reports/balance-sheet', { params: { company: 'Demo', as_on: asOn('fy') } }));
+    fireEvent.click(screen.getByTestId('menu-as-on'));
     fireEvent.change(screen.getByLabelText('As on date'), { target: { value: '2026-09-30' } });
     await waitFor(() => expect(m.get).toHaveBeenCalledWith('/reports/balance-sheet', { params: { company: 'Demo', as_on: '2026-09-30' } }));
   });
 
-  it('condensed hides the ledger lines', async () => {
+  it('groups start closed; a click opens one; View opens all or closes all', async () => {
+    m.get.mockResolvedValue({ data: balanced() });
+    show();
+    await screen.findByTestId('total-assets');
+    expect(screen.queryByText('Goods/Services')).toBeNull();
+    expect(screen.getByText('Fixed Assets')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Fixed Assets' }));
+    expect(screen.getByText('Goods/Services')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Fixed Assets' }));
+    expect(screen.queryByText('Goods/Services')).toBeNull();
+    pick('menu-view', /All open/);
+    expect(screen.getByText('Goods/Services')).toBeTruthy();
+    expect(localStorage.getItem('tf_bs_lines')).toBe('open');
+    pick('menu-view', /Closed/);
+    expect(screen.queryByText('Goods/Services')).toBeNull();
+  });
+
+  it('remembers that the user wants every group open', async () => {
+    localStorage.setItem('tf_bs_lines', 'open');
     m.get.mockResolvedValue({ data: balanced() });
     show();
     await screen.findByTestId('total-assets');
     expect(screen.getByText('Goods/Services')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
-    expect(screen.queryByText('Goods/Services')).toBeNull();
-    expect(screen.getByText('Fixed Assets')).toBeTruthy();
+  });
+
+  it('the checks are one line, and open by themselves only when something is wrong', async () => {
+    m.get.mockResolvedValue({ data: balanced() });
+    const { unmount } = show();
+    const strip = await screen.findByTestId('checks-strip');
+    expect(strip.dataset.state).toBe('ok');
+    expect(strip.textContent).toContain('All checks passed');
+    expect((screen.getByLabelText('Checks') as HTMLElement).hidden).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
+    expect((screen.getByLabelText('Checks') as HTMLElement).hidden).toBe(false);
+    unmount();
+    m.get.mockResolvedValue({ data: unbalanced() });
+    show();
+    await screen.findByTestId('bs-warning');
+    expect((screen.getByLabelText('Checks') as HTMLElement).hidden).toBe(false);
   });
 
   it('counts entries still waiting in Pending', async () => {
@@ -138,37 +174,39 @@ describe('Opening difference', () => {
     show();
     const row = await screen.findByText('Difference in Opening Balances');
     expect((row.closest('li') as HTMLElement).className).toContain('text-warn');
+    expect((row.closest('li') as HTMLElement).textContent).toContain('explained');
     expect(screen.queryByTestId('bs-warning')).toBeNull();
-    expect(screen.getByText(/difference in opening balances of 49,882.41/)).toBeTruthy();
+    expect(screen.queryByText(/difference in opening balances of 49,882.41/)).toBeNull();     // said once, as the amber row
   });
 });
 
 
 describe('Downloads', () => {
-  it('Excel and PDF ask for what is on screen: date, detail and zero switch', async () => {
+  it('Excel and PDF ask for what is on screen: date, ledger lines and zero switch', async () => {
     m.get.mockResolvedValue({ data: balanced() }); m.dl.mockResolvedValue(undefined);
     show();
-    await screen.findByTestId('bs-sides-ok').catch(() => null);
-    await waitFor(() => expect((screen.getByRole('button', { name: /Excel/ }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    await waitFor(() => expect((screen.getByTestId('menu-download') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('menu-download'));
+    fireEvent.click(screen.getByLabelText('Include ledger lines'));
     fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
     await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(1));
     expect(m.dl.mock.calls[0][0]).toBe('/reports/balance-sheet');
     expect(m.dl.mock.calls[0][1]).toMatchObject({ company: 'Demo', format: 'xlsx', detail: 'condensed', show_zero: false });
-    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    fireEvent.click(screen.getByTestId('menu-view')); fireEvent.click(screen.getByLabelText(/₹0/));
+    pick('menu-download', /PDF/);
     await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(2));
-    expect(m.dl.mock.calls[1][1]).toMatchObject({ format: 'pdf' });
+    expect(m.dl.mock.calls[1][1]).toMatchObject({ format: 'pdf', detail: 'condensed' });
   });
   it('a failed download says so', async () => {
     m.get.mockResolvedValue({ data: balanced() }); m.dl.mockRejectedValue(new Error('x'));
     show();
-    await waitFor(() => expect((screen.getByRole('button', { name: /PDF/ }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    await waitFor(() => expect((screen.getByTestId('menu-download') as HTMLButtonElement).disabled).toBe(false));
+    pick('menu-download', /PDF/);
     await waitFor(() => expect(m.err).toHaveBeenCalledWith('Download failed', 'Could not make the PDF.'));
   });
-  it('the buttons wait until the report is there', () => {
+  it('the Download menu waits until the report is there', () => {
     m.get.mockReturnValue(new Promise(() => {}));
     show();
-    expect((screen.getByRole('button', { name: /Excel/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('menu-download') as HTMLButtonElement).disabled).toBe(true);
   });
 });

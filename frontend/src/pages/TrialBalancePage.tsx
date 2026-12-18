@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Download, FileText, MinusCircle, Search, Sigma, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Search, Sigma, X } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompanies } from '../components/Common/useCompanies';
-import { CompanyOptions } from '../components/Common/CompanyOptions';
-import { PageHeader } from '../components/Common/PageHeader';
-import { StatCard } from '../components/Common/StatCard';
+import { ChecksStrip, DateMenu, DownloadMenu, ReportHeader, ViewMenu, remember, stored, useOpenSet, type ReportCheck } from '../components/Reports/ReportParts';
 import { useToast } from '../context/ToastContext';
 import { downloadError, downloadFile } from '../utils/download';
 import { formatINR } from '../utils/formatters';
@@ -79,30 +77,30 @@ export function tbChecks(d: TrialBalanceReport): TbCheck[] {
   ];
 }
 
-const CheckChip: React.FC<{ c: TbCheck }> = ({ c }) => {
-  const [Icon, cls] = c.ok === true ? [CheckCircle2, 'border-success/40 bg-success/10 text-success'] : c.ok === false ? [XCircle, 'border-error/40 bg-error/10 text-error'] : [MinusCircle, 'border-border bg-surface-raised text-text-muted'];
-  return (
-    <li data-testid={`check-${c.key}`} data-ok={String(c.ok)} className={`rounded-xl border px-4 py-3 text-sm ${cls}`}>
-      <div className="flex items-center gap-2 font-semibold"><Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> {c.label}</div>
-      <div className="mt-1 text-xs opacity-90 break-words">{c.detail}</div>
-    </li>
-  );
-};
+const Toggle: React.FC<{ name: string; open: boolean; onClick: () => void }> = ({ name, open, onClick }) => (
+  <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${name}`} onClick={onClick} className="mr-1 shrink-0 rounded p-0.5 align-middle text-text-muted hover:bg-surface-raised hover:text-text">
+    {open ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronRight className="w-4 h-4" aria-hidden="true" />}
+  </button>);
 
-const Row: React.FC<{ label: string; dr: number; cr: number; level: 0 | 1; tone?: string }> = ({ label, dr, cr, level, tone }) => (
+const Row: React.FC<{ label: string; dr: number; cr: number; level: 0 | 1; tone?: string; tag?: string; kids?: boolean; isOpen?: boolean; onToggle?: () => void }> = ({ label, dr, cr, level, tone, tag, kids, isOpen, onToggle }) => (
   <tr className={`${level === 0 ? 'font-semibold text-text' : 'text-text-muted'} ${tone ?? ''}`}>
-    <td className={`py-1.5 pr-3 ${level === 0 ? 'pl-4' : 'pl-9'}`}>{label}</td>
+    <td className={`py-1.5 pr-3 ${level === 0 ? 'pl-3' : 'pl-11'}`}>
+      {level === 0 && (kids ? <Toggle name={label} open={!!isOpen} onClick={onToggle!} /> : <span className="inline-block w-6" />)}
+      {label}{tag && <span className="ml-2 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{tag}</span>}
+    </td>
     <td className="py-1.5 px-3 text-right font-mono tabular-nums w-40">{amt(dr)}</td>
     <td className="py-1.5 pl-3 pr-4 text-right font-mono tabular-nums w-40">{amt(cr)}</td>
   </tr>
 );
 
-const FullRow: React.FC<{ r: TbFullLine; level: 0 | 1; tone?: string; onOpen?: (r: TbFullLine) => void; active?: boolean }> = ({ r, level, tone, onOpen, active }) => {
+const FullRow: React.FC<{ r: TbFullLine; level: 0 | 1; tone?: string; onOpen?: (r: TbFullLine) => void; active?: boolean; tag?: string; kids?: boolean; isOpen?: boolean; onToggle?: () => void }> = ({ r, level, tone, onOpen, active, tag, kids, isOpen, onToggle }) => {
   const cells = [r.opening.dr, r.opening.cr, r.mov_dr, r.mov_cr, r.closing.dr, r.closing.cr];
   return (
     <tr className={`${level === 0 ? 'font-semibold text-text' : 'text-text-muted'} ${tone ?? ''} ${active ? 'bg-primary/10' : ''}`}>
-      <td className={`py-1.5 pr-3 ${level === 0 ? 'pl-4' : 'pl-9'}`}>
+      <td className={`py-1.5 pr-3 ${level === 0 ? 'pl-3' : 'pl-11'}`}>
+        {level === 0 && (kids ? <Toggle name={r.name} open={!!isOpen} onClick={onToggle!} /> : <span className="inline-block w-6" />)}
         {onOpen ? <button type="button" onClick={() => onOpen(r)} aria-label={`Vouchers of ${r.name}`} className="text-left hover:text-primary hover:underline">{r.name}</button> : r.name}
+        {tag && <span className="ml-2 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{tag}</span>}
       </td>
       {cells.map((v, i) => <td key={i} className={`py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${i % 2 === 0 ? 'border-l border-border' : ''}`}>{amt(v)}</td>)}
     </tr>
@@ -146,6 +144,9 @@ const Drill: React.FC<{ line: TbFullLine; company: string; from: string; to: str
   );
 };
 
+const SHORT: Record<string, string> = { balanced: 'Debit = Credit', groups: 'groups add up', profit: 'profit agrees', movement: 'every voucher line is in a group', opening: 'opening adds up' };
+const PRESETS: { key: Preset; label: string }[] = [{ key: 'fy', label: 'This FY' }, { key: 'this', label: 'This month' }, { key: 'last', label: 'Last month' }, { key: 'quarter', label: 'This quarter' }];
+
 /** The Trial Balance (closing Debit / Credit) as in Tally Prime, read from Tally's own report, with self-checks. */
 export const TrialBalancePage: React.FC = () => {
   const { hasPermission } = useAuth();
@@ -153,9 +154,13 @@ export const TrialBalancePage: React.FC = () => {
   const [preset, setPreset] = useState<Preset | 'custom'>('fy');
   const [[from, to], setRange] = useState<[string, string]>(() => period('fy'));
   const [showZero, setShowZero] = useState(false);
-  const [detail, setDetail] = useState<'detailed' | 'condensed'>('detailed');
+  const [lines, setLinesState] = useState<'closed' | 'open'>(() => stored('tf_tb_lines', ['closed', 'open'] as const, 'closed'));
+  const [ledgers, setLedgers] = useState(true);
+  const [openGroups, toggleGroup, closeAll] = useOpenSet();
+  const setLines = (v: 'closed' | 'open') => { setLinesState(v); remember('tf_tb_lines', v); closeAll(); };
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'closing' | 'full'>('closing');
+  const [view, setViewState] = useState<'closing' | 'full'>(() => stored('tf_tb_view', ['closing', 'full'] as const, 'closing'));
+  const setView = (v: 'closing' | 'full') => { setViewState(v); remember('tf_tb_view', v); setOpen(null); };
   const [open, setOpen] = useState<TbFullLine | null>(null);
   const allowed = hasPermission('reports');
   const { error } = useToast();
@@ -170,61 +175,33 @@ export const TrialBalancePage: React.FC = () => {
   const checks = useMemo(() => (d ? tbChecks(d) : []), [d]);
   const exportAs = async (format: 'xlsx' | 'pdf') => {
     setBusy(format);
-    try { await downloadFile('/reports/trial-balance', { company, date_from: from, date_to: to, format, view, detail, show_zero: showZero }, `Trial_Balance.${format}`); }
+    try { await downloadFile('/reports/trial-balance', { company, date_from: from, date_to: to, format, view, detail: ledgers ? 'detailed' : 'condensed', show_zero: showZero }, `Trial_Balance.${format}`); }
     catch (e) { error('Download failed', await downloadError(e, `Could not make the ${format === 'xlsx' ? 'Excel file' : 'PDF'}.`)); }
     finally { setBusy(''); }
   };
-  const choose = (k: Preset) => { setPreset(k); setRange(period(k)); };
+  const choose = (k: string) => { setPreset(k as Preset); setRange(period(k as Preset)); };
   if (!allowed) return <div className="p-8 text-center text-text-muted">The Trial Balance needs the Reports permission.</div>;
-  const failed = checks.filter((c) => c.ok === false);
+  const strip: ReportCheck[] = checks.map((c) => ({ ...c, short: SHORT[c.key] }));
   const searching = search.trim() !== '';
   const found = d ? findLines(d.groups, search) : [];
   const foundFull = d?.full ? findLines(d.full.groups, search) : [];
   const nameHit = (n: string) => n.toLowerCase().includes(search.trim().toLowerCase());
+  const openAll = lines === 'open' || searching;                      // a search shows the matching ledgers inside their groups
+  const isOpen = (name: string) => openAll || openGroups.has(name);
   const keep = (l: TbLine) => showZero || l.dr !== 0 || l.cr !== 0;
   return (
-    <div className="space-y-5">
-      <PageHeader icon={Sigma} tone="info" title="Trial Balance"
-        subtitle={`Closing Debit and Credit as in Tally Prime${d ? `, ${dmy(d.date_from)} to ${dmy(d.date_to)}` : ''}. Read from Tally, never worked out again here.`}
-        actions={
-          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company"
-            className="bg-surface border border-border rounded-lg px-3 py-2 text-sm font-bold text-text focus:outline-none focus:border-primary">
-            {companies.length === 0 && <option value="">No company open in Tally</option>}
-            <CompanyOptions companies={companies} />
-          </select>} />
-
-      <div className="flex flex-wrap items-end gap-3 text-sm">
-        <div className="grid grid-cols-2 sm:flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Period">
-          {([['fy', 'This FY'], ['this', 'This month'], ['last', 'Last month'], ['quarter', 'This quarter']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={preset === k} onClick={() => choose(k)}
-              className={`px-4 py-2.5 font-semibold ${preset === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">From
-          <input type="date" aria-label="From" value={from} onChange={(e) => { setPreset('custom'); setRange([e.target.value, to]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
-        <label className="flex flex-col gap-1 text-xs font-bold text-text-muted">To
-          <input type="date" aria-label="To" value={to} onChange={(e) => { setPreset('custom'); setRange([from, e.target.value]); }} className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text" /></label>
-        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="View">
-          {([['closing', 'Closing only'], ['full', 'Full CA view']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); setOpen(null); }}
-              className={`px-3 py-2.5 font-semibold ${view === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="Detail">
-          {([['detailed', 'Detailed'], ['condensed', 'Condensed']] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={detail === k} onClick={() => setDetail(k)}
-              className={`px-3 py-2.5 font-semibold ${detail === k ? 'bg-primary text-white' : 'bg-surface text-text-muted hover:text-text'}`}>{label}</button>))}
-        </div>
-        <label className="flex items-center gap-2 pb-2.5 text-text-muted"><input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} /> Show ₹0 ledgers</label>
-        <label className="relative flex flex-col gap-1 text-xs font-bold text-text-muted">Find
-          <Search className="w-4 h-4 absolute left-3 bottom-3 text-text-muted pointer-events-none" aria-hidden="true" />
-          <input type="search" aria-label="Find a ledger" placeholder="Ledger or group name" value={search} onChange={(e) => setSearch(e.target.value)}
-            className="bg-surface border border-border rounded-lg pl-9 pr-3 py-2 text-sm text-text w-56 focus:outline-none focus:border-primary" /></label>
-        <div className="flex gap-2 sm:ml-auto">
-          <button type="button" onClick={() => exportAs('xlsx')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-border bg-surface font-semibold text-text hover:bg-surface-raised disabled:opacity-50">
-            <Download className="w-4 h-4" /> {busy === 'xlsx' ? 'Making...' : 'Excel'}</button>
-          <button type="button" onClick={() => exportAs('pdf')} disabled={!!busy || !d} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50">
-            <FileText className="w-4 h-4" /> {busy === 'pdf' ? 'Making...' : 'PDF'}</button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <ReportHeader icon={Sigma} title="Trial Balance" companies={companies} company={company} onCompany={setCompany}
+        subtitle={`Closing Debit and Credit as in Tally Prime${d ? ` · ${dmy(d.date_from)} to ${dmy(d.date_to)}` : ''}`}>
+        <DateMenu title="Period" valueLabel={preset === 'custom' ? `${dmy(from)} – ${dmy(to)}` : PRESETS.find((x) => x.key === preset)!.label}
+          options={PRESETS} selected={preset} onPick={choose}
+          dates={[{ label: 'From', value: from, onChange: (v) => { setPreset('custom'); setRange([v, to]); } }, { label: 'To', value: to, onChange: (v) => { setPreset('custom'); setRange([from, v]); } }]} />
+        <ViewMenu showZero={showZero} onShowZero={setShowZero} choices={[
+          { title: 'Layout', value: view, onPick: (k) => setView(k as 'closing' | 'full'), options: [{ key: 'closing', label: 'Closing only' }, { key: 'full', label: 'Full CA view (Opening, Transactions, Closing)' }] },
+          { title: 'Groups', value: lines, onPick: (k) => setLines(k as 'closed' | 'open'), options: [{ key: 'closed', label: 'Closed (click to open)' }, { key: 'open', label: 'All open (with ledgers)' }] }]} />
+        <DownloadMenu busy={busy} disabled={!d} ledgers={ledgers} onLedgers={setLedgers} onExport={exportAs} />
+      </ReportHeader>
+      {from > to && <div className="text-sm text-error">The From date must be on or before the To date.</div>}
 
       {q.isFetching && !d && <div className="text-sm text-text-muted p-8 text-center">Reading the Trial Balance from Tally Prime...</div>}
       {q.isError && <div role="alert" className="text-sm text-error p-4 border border-error/30 rounded-xl bg-error/5">{(q.error as any)?.response?.data?.detail || 'Could not read the Trial Balance from Tally Prime.'}</div>}
@@ -234,18 +211,19 @@ export const TrialBalancePage: React.FC = () => {
           {d.pending_count > 0 && (
             <div role="status" data-testid="tb-pending" className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-text">
               <AlertTriangle className="w-4 h-4 text-warn shrink-0" /> {d.pending_count} {d.pending_count === 1 ? 'entry is' : 'entries are'} in Pending and not in Tally yet, so {d.pending_count === 1 ? 'it is' : 'they are'} left out of this Trial Balance.</div>)}
-          {failed.length > 0 && (
-            <div role="alert" data-testid="tb-warning" className="flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 px-4 py-2.5 text-sm text-text">
-              <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" /> <span>Something does not add up. Compare with Tally's Trial Balance before relying on these figures.</span></div>)}
           {d.warnings.map((w, i) => (
             <div key={i} role="status" className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-text"><AlertTriangle className="w-4 h-4 text-warn shrink-0" /> {w}</div>))}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            <StatCard label="Total debit" value={formatINR(d.cards.debit)} sub="All debit balances" />
-            <StatCard label="Total credit" value={formatINR(d.cards.credit)} sub="All credit balances" />
-            <StatCard label="Difference" value={formatINR(Math.abs(d.cards.difference))} tone={d.cards.difference === 0 ? 'success' : 'error'} sub={d.cards.difference === 0 ? 'Debit and Credit agree' : 'Debit less Credit, not explained'} />
-            <StatCard label={d.cards.profit >= 0 ? 'Profit' : 'Loss'} value={formatINR(Math.abs(d.cards.profit))} tone={d.cards.profit >= 0 ? 'success' : 'error'} sub="Income less expenses in these ledgers" />
+          <div className="flex flex-wrap items-stretch gap-3">
+            <label className="relative flex min-w-[14rem] flex-1 items-center">
+              <Search className="w-4 h-4 absolute left-3 text-text-muted pointer-events-none" aria-hidden="true" />
+              <input type="search" aria-label="Find a ledger" placeholder="Find a ledger or group" value={search} onChange={(e) => setSearch(e.target.value)}
+                className="w-full bg-surface border border-border rounded-xl pl-9 pr-3 py-3 text-sm text-text focus:outline-none focus:border-primary" /></label>
+            {([['Debit total', d.cards.debit], ['Credit total', d.cards.credit]] as const).map(([label, v]) => (
+              <div key={label} className={`rounded-xl border bg-surface px-5 py-2 ${d.cards.difference === 0 ? 'border-border' : 'border-error/50'}`}>
+                <div className="text-xs text-text-muted">{label}</div><div className={`font-mono text-xl font-bold tabular-nums ${d.cards.difference === 0 ? 'text-text' : 'text-error'}`}>{formatINR(v)}</div></div>))}
           </div>
+          <ChecksStrip checks={strip} alertTestId="tb-warning" advice="Compare with Tally's Trial Balance before relying on these figures." />
 
           {view === 'full' && d.full ? (
             <section aria-label="Trial Balance (Opening, Transactions, Closing)" className="bg-surface border border-border rounded-xl overflow-x-auto">
@@ -262,11 +240,11 @@ export const TrialBalancePage: React.FC = () => {
                 <tbody>
                   {foundFull.filter((g) => showZero || g.opening.dr || g.opening.cr || g.mov_dr || g.mov_cr || g.closing.dr || g.closing.cr).map((g) => (
                     <React.Fragment key={g.name}>
-                      <FullRow r={g} level={0} onOpen={setOpen} active={open?.name === g.name} />
-                      {detail === 'detailed' && (g.children ?? []).filter((c) => showZero || c.opening.dr || c.opening.cr || c.mov_dr || c.mov_cr || c.closing.dr || c.closing.cr)
+                      <FullRow r={g} level={0} onOpen={setOpen} active={open?.name === g.name} kids={(g.children ?? []).length > 0} isOpen={isOpen(g.name)} onToggle={() => toggleGroup(g.name)} />
+                      {isOpen(g.name) && (g.children ?? []).filter((c) => showZero || c.opening.dr || c.opening.cr || c.mov_dr || c.mov_cr || c.closing.dr || c.closing.cr)
                         .map((c) => <FullRow key={`${g.name}/${c.name}`} r={c} level={1} onOpen={setOpen} active={open?.name === c.name} />)}
                     </React.Fragment>))}
-                  {d.full.extra && (!searching || nameHit(d.full.extra.name)) && <FullRow r={d.full.extra} level={0} tone={d.full.extra.explained ? 'text-warn' : 'text-error'} />}
+                  {d.full.extra && (!searching || nameHit(d.full.extra.name)) && <FullRow r={d.full.extra} level={0} tone={d.full.extra.explained ? 'text-warn' : 'text-error'} tag={d.full.extra.explained ? 'explained' : undefined} />}
                 </tbody>
                 <tfoot><tr className="font-bold border-t border-border bg-surface-raised">
                   <td className="py-2 pl-4">Grand Total</td>
@@ -284,10 +262,10 @@ export const TrialBalancePage: React.FC = () => {
               <tbody>
                 {found.filter(keep).map((g) => (
                   <React.Fragment key={g.name}>
-                    <Row label={g.name} dr={g.dr} cr={g.cr} level={0} />
-                    {detail === 'detailed' && g.children.filter(keep).map((c) => <Row key={`${g.name}/${c.name}`} label={c.name} dr={c.dr} cr={c.cr} level={1} />)}
+                    <Row label={g.name} dr={g.dr} cr={g.cr} level={0} kids={g.children.filter(keep).length > 0} isOpen={isOpen(g.name)} onToggle={() => toggleGroup(g.name)} />
+                    {isOpen(g.name) && g.children.filter(keep).map((c) => <Row key={`${g.name}/${c.name}`} label={c.name} dr={c.dr} cr={c.cr} level={1} />)}
                   </React.Fragment>))}
-                {d.extra && (!searching || nameHit(d.extra.name)) && <Row label={d.extra.name} dr={d.extra.dr} cr={d.extra.cr} level={0} tone={d.extra.explained ? 'text-warn' : 'text-error'} />}
+                {d.extra && (!searching || nameHit(d.extra.name)) && <Row label={d.extra.name} dr={d.extra.dr} cr={d.extra.cr} level={0} tone={d.extra.explained ? 'text-warn' : 'text-error'} tag={d.extra.explained ? 'explained' : undefined} />}
               </tbody>
               <tfoot><tr className="font-bold border-t border-border bg-surface-raised">
                 <td className="py-2 pl-4">Grand Total</td>
@@ -306,9 +284,6 @@ export const TrialBalancePage: React.FC = () => {
               {' '}Tally lists a group's own lines; a ledger inside a sub-group appears under that sub-group.
             </p>)}
 
-          <ul aria-label="Checks" className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            {checks.map((c) => <CheckChip key={c.key} c={c} />)}
-          </ul>
         </>
       )}
     </div>

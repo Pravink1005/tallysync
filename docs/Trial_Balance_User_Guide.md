@@ -8,25 +8,28 @@ TallyFlow only reads: it never changes anything in Tally.
 Left menu, **Reports, Trial Balance** (between Profit & Loss and Balance Sheet). You need the **Reports** permission, the same as
 Profit & Loss. Choose the company at the top right. Only companies open in Tally Prime are listed.
 
-## 2. Choose the period and the view
+## 2. The header: Period, View, Download
 
-- **Period:** This FY (the default), This month, Last month, This quarter, or type any From and To dates. The financial year runs April to March.
+Three small menus sit next to the company name, the same on Profit & Loss, Trial Balance and Balance Sheet.
+
+- **Period:** This FY (the default), This month, Last month, This quarter, or custom From and To dates. The financial year runs April to March.
   If the From date is after the To date, the screen says so. If the books began later than From, the report starts from that day, and a note says so.
-- **Closing only:** Tally's own layout: every group with its ledgers, and a **Debit** and a **Credit** column.
-- **Full CA view:** **Opening**, **Transactions** and **Closing**, each with Debit and Credit, with grand totals. One balance per line
-  (its net Debit or Credit), so a group that holds both debit and credit ledgers shows its net. For that reason the Closing totals of
-  the Full CA view can differ from the Closing only totals; both balance.
-- **Detailed / Condensed:** Condensed shows group totals only. **Show ₹0 ledgers** also lists lines with nothing.
+- **View:**
+  - **Layout.** *Closing only* is Tally's own layout: a **Debit** and a **Credit** column. *Full CA view* adds **Opening**, **Transactions** and **Closing**, each
+    with Debit and Credit, and grand totals. It shows one net balance per line (Debit or Credit), so a group that holds both shows its net, and the Closing totals
+    of the Full CA view can differ from Closing only; both balance.
+  - **Groups.** *Closed* (the default) shows each group with its total: click a group, or its arrow, to open its ledgers. *All open* lists every ledger.
+    Both choices are remembered.
+  - **Show Rs.0 ledgers** also lists lines with nothing.
+- **Download:** Excel or PDF. The file follows the layout and the Rs.0 choice you made in View. **Include ledger lines** (on by default) puts the ledgers in
+  the file; switch it off for group totals only.
+- **Find:** the box on the left of the totals. A search opens the groups that hold a match.
 
-## 3. The four cards
+## 3. The two totals
 
-| Card | Meaning |
-|---|---|
-| Total debit / Total credit | All debit balances and all credit balances. |
-| Difference | Must be 0.00. Green when Debit and Credit agree. |
-| Profit or Loss | Income less expenses in these ledgers. |
+Next to Find: **Debit total** and **Credit total**. They must agree; if they do not they turn red.
 
-## 4. The checks (always shown under the table)
+## 4. The checks (one line above the table)
 
 | Check | What it proves |
 |---|---|
@@ -36,7 +39,7 @@ Profit & Loss. Choose the company at the top right. Only companies open in Tally
 | **Transactions: every voucher line is in a group** (Full CA view) | The period's vouchers balance and each ledger they touch sits in one of the groups above. |
 | **Closing = Opening + Debit − Credit** (Full CA view) | Each line adds up. Income and expense lines must start nil. When the period starts after the books began, Opening is also compared with Tally's own balance on the day before. |
 
-A red check turns the screen red with a warning. TallyFlow never hides or quietly fixes a difference: compare with Tally's Trial Balance.
+When all is well the checks are **one green line** (click **Details** to see each). If any check fails, the line turns **red and opens by itself** and says which check and by how much. TallyFlow never hides or quietly fixes a difference: compare with Tally's Trial Balance.
 
 ## 5. Two lines you may see
 
@@ -58,7 +61,7 @@ Click a group or ledger name. Its vouchers for the period appear below the table
 
 ## 8. Excel and PDF
 
-Both follow what is on screen: the view, Detailed or Condensed, and the ₹0 switch.
+Both follow what is on screen: the layout, the ₹0 switch and, in the Download menu, whether ledger lines are included.
 
 - **Excel** has three sheets: **Trial Balance**, **Ledger-wise** (one flat line per ledger with its group, for filtering) and **Checks**. Amounts are numbers, so you can add and filter them.
 - **PDF**: Closing only prints portrait, the Full CA view prints landscape. The checks are printed under the table.

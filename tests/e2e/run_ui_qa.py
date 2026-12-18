@@ -80,6 +80,12 @@ def pick_bank(page):
 def goto(page, path):
     page.goto(A.base + path); page.wait_for_load_state("networkidle"); page.wait_for_timeout(800); pick_company(page)
 
+def rmenu(page, menu, item=None):
+    """The report screens keep their choices in small menus (Period / As on, View, Download). Open one, and pick an item if given."""
+    b = page.get_by_test_id(menu)
+    if b.get_attribute("aria-expanded") != "true": b.click()
+    if item: b.locator("xpath=following-sibling::div").get_by_role("button", name=item).click()
+
 def combo(page, box, value):
     """Type into a combo box, accept with Enter and click the page title to close its pop-up."""
     box.click(); box.fill(value); page.wait_for_timeout(500); page.keyboard.press("Enter"); page.mouse.click(700, 95); page.wait_for_timeout(300)
@@ -269,11 +275,11 @@ def run(page):
     def pl_open():
         goto(page, "/"); page.get_by_role("link", name="Profit & Loss").click(); page.wait_for_url("**/profit-loss", timeout=10000)
         page.get_by_text("Trading Account").first.wait_for(timeout=40000)
-        assert "Gross profit" in page.inner_text("body") and "Total revenue" in page.inner_text("body")
-        return "Opened from the menu; cards, Trading Account and Profit & Loss Account shown"
+        txt = page.inner_text("body"); assert "Revenue" in txt and "Expenses" in txt and page.get_by_test_id("checks-strip").count() == 1
+        return "Opened from the menu; three cards, one checks line, Trading Account and Profit & Loss Account shown"
     step("Profit & Loss", "Opens from the Reports menu", pl_open, page)
     def pl_matches_tally():
-        page.get_by_text("Matches Tally's Balance Sheet").wait_for(timeout=20000)
+        expect(page.get_by_test_id("checks-strip")).to_contain_text("agrees with Tally's Balance Sheet", timeout=20000)
         j = pl_api(); assert j["check"]["match"] is True, j["check"]
         return f"{j['profit_loss']['net_label']} {abs(j['profit_loss']['net']):,.2f} equals the Profit & Loss A/c line of Tally's Balance Sheet"
     step("Profit & Loss", "Nett profit matches Tally's own Balance Sheet", pl_matches_tally, page)
@@ -292,6 +298,8 @@ def run(page):
         r = api("POST", "/bills", json={"company": A.company, "vendor": VENDOR, "ref": PL_REF, "date": LATER_DATE, "amount": 777.0, "item": f"QA PL Expense {UID}", "group": "Indirect Expenses"})
         assert r.status_code == 201, r.text
         page.reload(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        assert page.get_by_text(f"QA PL Expense {UID}").count() == 0, "groups should start closed"
+        page.get_by_role("button", name="Show Indirect Expenses").click()                   # groups open on a click
         after = pl_api()["sections"]["indirect_expense"]["amount"]
         assert round(after - before, 2) == 777.0, f"indirect expenses moved {after - before}"
         assert f"QA PL Expense {UID}" in page.inner_text("body"), "new ledger line missing on screen"
@@ -309,31 +317,35 @@ def run(page):
         return f"Ledger opens its voucher (Rs.777.00); the Indirect Expenses group opens {n} vouchers"
     step("Profit & Loss", "Click a ledger / group to see its vouchers", pl_drill, page)
     def pl_dates():
+        rmenu(page, "menu-period")
         page.get_by_label("From", exact=True).fill("2030-01-01"); page.wait_for_timeout(800)
         assert "From date must be on or before" in page.inner_text("body"); page.get_by_label("From", exact=True).fill(FY_START); page.wait_for_timeout(800)
-        page.get_by_role("button", name="This month").click(); page.wait_for_timeout(500)
+        rmenu(page, "menu-period", "This month"); page.wait_for_timeout(500)
         page.get_by_text("Trading Account").first.wait_for(timeout=40000)
-        page.get_by_role("button", name="This FY").click(); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
-        return "Backwards dates refused; This month and This FY presets reload the account"
+        rmenu(page, "menu-period", "This FY"); page.get_by_text("Trading Account").first.wait_for(timeout=40000)
+        return "Backwards dates refused; This month and This FY (from the Period menu) reload the account"
     step("Profit & Loss", "Period: bad dates blocked, presets work", pl_dates, page)
     def pl_toggles():
-        page.get_by_role("button", name="Vertical").click(); page.get_by_text("Total cost (trading)").wait_for(timeout=10000)
+        rmenu(page, "menu-view", "One column"); page.get_by_text("Total cost (trading)").wait_for(timeout=10000)
         assert page.get_by_text("Trading Account").count() == 0, "T-format still shown"
         txt = page.inner_text("body"); assert "Gross Profit" in txt or "Gross Loss" in txt
         page.reload(); page.get_by_text("Total cost (trading)").wait_for(timeout=40000)          # remembered after reload
-        page.get_by_role("button", name="Condensed").click(); page.wait_for_timeout(500)
-        assert page.get_by_text(f"QA PL Expense {UID}").count() == 0, "ledger lines still shown when condensed"
+        assert page.get_by_text(f"QA PL Expense {UID}").count() == 0, "ledger lines shown although groups are closed"
         assert page.get_by_role("button", name="Vouchers of Indirect Expenses").count() == 1
-        page.get_by_role("button", name="Detailed").click(); page.get_by_text(f"QA PL Expense {UID}").wait_for(timeout=10000)
-        page.get_by_role("button", name="T-Format (Tally)").click(); page.get_by_text("Trading Account").first.wait_for(timeout=10000)
-        return "Vertical view (remembered after reload), Condensed hides ledger lines, Detailed and T-Format bring them back"
-    step("Profit & Loss", "Vertical and Condensed views", pl_toggles, page)
+        rmenu(page, "menu-view", "All open"); page.get_by_text(f"QA PL Expense {UID}").wait_for(timeout=10000)
+        page.reload(); page.get_by_text(f"QA PL Expense {UID}").wait_for(timeout=40000)             # "all open" is remembered too
+        rmenu(page, "menu-view", "Closed"); page.wait_for_timeout(500)
+        assert page.get_by_text(f"QA PL Expense {UID}").count() == 0
+        rmenu(page, "menu-view", "T-format"); page.get_by_text("Trading Account").first.wait_for(timeout=10000)
+        page.get_by_role("button", name="Show Indirect Expenses").click(); page.get_by_text(f"QA PL Expense {UID}").wait_for(timeout=10000)
+        return "One column (remembered after reload); groups closed by default, All open / Closed from View (remembered); a click on a group opens it"
+    step("Profit & Loss", "View menu: layout and groups", pl_toggles, page)
     def pl_excel():
         import io
         from openpyxl import load_workbook
         j = pl_api()
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="Excel").click()
+            rmenu(page, "menu-download", "Excel")
         d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
         rows = list(load_workbook(io.BytesIO(Path(d.path()).read_bytes())).active.iter_rows(values_only=True))
         tot = [r for r in rows if r[0] == "Total"]
@@ -347,7 +359,7 @@ def run(page):
         import io
         j = pl_api()
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="PDF").click()
+            rmenu(page, "menu-download", "PDF")
         d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
         note = ""
         try:
@@ -361,9 +373,10 @@ def run(page):
         return f"{d.suggested_filename} ({len(data)//1024} KB){note}"
     step("Profit & Loss", "PDF download matches the screen", pl_pdf, page)
     def pl_pdf_vertical_condensed():
-        page.get_by_role("button", name="Vertical").click(); page.get_by_role("button", name="Condensed").click(); page.wait_for_timeout(500)
+        rmenu(page, "menu-view", "One column"); page.wait_for_timeout(500)
+        rmenu(page, "menu-download"); page.get_by_label("Include ledger lines").uncheck()
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="PDF").click()
+            rmenu(page, "menu-download", "PDF")
         data = Path(dl.value.path()).read_bytes(); assert data[:5] == b"%PDF-"
         try:
             import pypdfium2
@@ -371,8 +384,9 @@ def run(page):
             text = doc[0].get_textpage().get_text_range(); assert f"QA PL Expense {UID}" not in text, "condensed PDF still lists ledgers"
         except ImportError:
             pass
-        page.get_by_role("button", name="T-Format (Tally)").click(); page.get_by_role("button", name="Detailed").click()
-        return "Vertical + Condensed PDF is portrait and has group totals only"
+        rmenu(page, "menu-download"); page.get_by_label("Include ledger lines").check(); page.keyboard.press("Escape")
+        rmenu(page, "menu-view", "T-format")
+        return "One column PDF without ledger lines is portrait and has group totals only"
     step("Profit & Loss", "PDF follows the chosen view", pl_pdf_vertical_condensed, page)
     def pl_mobile():
         phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
@@ -386,10 +400,10 @@ def run(page):
             left, right = cols.nth(0).bounding_box(), cols.nth(1).bounding_box()
             assert over <= 2, f"page is {over}px too wide on a phone"
             assert right["y"] > left["y"], "columns did not stack"
-            assert m.get_by_role("button", name="This FY").is_visible()
+            assert m.get_by_test_id("menu-period").is_visible() and m.get_by_test_id("menu-download").is_visible()
         finally:
             phone.close()
-        return "At 390px wide: no sideways scroll; the Dr and Cr columns stack; period buttons visible"
+        return "At 390px wide: no sideways scroll; the Dr and Cr columns stack; Period, View and Download menus visible"
     step("Profit & Loss", "Phone width (390px) is usable", pl_mobile, page)
     try:
         api("DELETE", f"/bills/{PL_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Profit and Loss test bill"})
@@ -442,12 +456,14 @@ def run(page):
         assert round(a_dr - b_dr, 2) == 888.0 and round(after["totals"]["credit"] - before["totals"]["credit"], 2) == 888.0, (b_dr, a_dr)
         ie = lambda j: next(g["dr"] for g in j["groups"] if g["name"] == "Indirect Expenses")
         assert round(ie(after) - ie(before), 2) == 888.0
+        assert page.get_by_text(TB_ITEM).count() == 0, "groups should start closed"
+        page.get_by_role("button", name="Show Indirect Expenses").click()
         assert TB_ITEM in page.inner_text("body"), "new ledger line missing on screen"
         assert page.get_by_test_id("check-balanced").get_attribute("data-ok") == "true"
         return f"A Rs.888 bill posted to Tally raised Debit and Credit by exactly 888.00 ({b_dr:,.2f} -> {a_dr:,.2f}); still balanced"
     step("Trial Balance", "New voucher in Tally shows up (exact paise)", tb_live_update, page)
     def tb_full():
-        page.get_by_role("button", name="Full CA view").click(); page.get_by_test_id("full-total-0").wait_for(timeout=60000)
+        rmenu(page, "menu-view", "Full CA view"); page.get_by_test_id("full-total-0").wait_for(timeout=60000)
         t = [money(page.get_by_test_id(f"full-total-{i}").inner_text()) for i in range(6)]
         assert t[0] == t[1] and t[2] == t[3] and t[4] == t[5], t
         j = tb_api("full")["full"]; assert t[2] == round(j["totals"]["mov"]["dr"], 2) and t[2] >= 888.0, (t, j["totals"])
@@ -477,7 +493,7 @@ def run(page):
         from openpyxl import load_workbook
         j = tb_api("full")
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="Excel").click()
+            rmenu(page, "menu-download", "Excel")
         d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
         wb = load_workbook(io.BytesIO(Path(d.path()).read_bytes())); assert wb.sheetnames == ["Trial Balance", "Ledger-wise", "Checks"], wb.sheetnames
         rows = list(wb["Trial Balance"].iter_rows(values_only=True)); tot = next(r for r in rows if r[0] == "Grand Total")
@@ -490,7 +506,7 @@ def run(page):
     def tb_pdf():
         j = tb_api("full")
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="PDF").click()
+            rmenu(page, "menu-download", "PDF")
         d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
         note = ""
         try:
@@ -505,12 +521,13 @@ def run(page):
         return f"{d.suggested_filename} ({len(data)//1024} KB){note}"
     step("Trial Balance", "PDF download matches the screen", tb_pdf, page)
     def tb_dates():
-        page.get_by_role("button", name="Closing only").click()
+        rmenu(page, "menu-view", "Closing only")
+        rmenu(page, "menu-period")
         page.get_by_label("From", exact=True).fill("2030-01-01"); page.wait_for_timeout(1500)
         page.get_by_text("From date must be on or before").first.wait_for(timeout=10000)
         page.get_by_label("From", exact=True).fill(FY_START)
-        page.get_by_role("button", name="This month").click(); tb_ready(); page.get_by_role("button", name="This FY").click(); tb_ready()
-        return "Backwards dates are refused with a clear message; This month and This FY presets reload the Trial Balance"
+        rmenu(page, "menu-period", "This month"); tb_ready(); rmenu(page, "menu-period", "This FY"); tb_ready()
+        return "Backwards dates are refused with a clear message; This month and This FY (Period menu) reload the Trial Balance"
     step("Trial Balance", "Period: bad dates refused, presets work", tb_dates, page)
     def tb_mobile():
         phone = page.context.browser.new_context(viewport={"width": 390, "height": 800}); m = phone.new_page(); m.set_default_timeout(40000)
@@ -521,10 +538,10 @@ def run(page):
             m.screenshot(path=str(SHOTS / "phone_tb.png"), full_page=False)
             over = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
             assert over <= 2, f"page is {over}px too wide on a phone"
-            assert m.get_by_role("button", name="This FY").is_visible()
+            assert m.get_by_test_id("menu-period").is_visible() and m.get_by_test_id("menu-download").is_visible()
         finally:
             phone.close()
-        return "At 390px wide: no sideways scroll on the page (the table scrolls inside its own box); period buttons visible"
+        return "At 390px wide: no sideways scroll on the page (the table scrolls inside its own box); Period, View and Download menus visible"
     step("Trial Balance", "Phone width (390px) is usable", tb_mobile, page)
     try:
         api("DELETE", f"/bills/{TB_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Trial Balance test bill"})
@@ -553,9 +570,11 @@ def run(page):
         return r.json()
     def bs_ready(timeout=60000):
         page.get_by_test_id("total-liabilities").wait_for(timeout=timeout)
+    def bs_set_date(day):
+        rmenu(page, "menu-as-on"); page.get_by_label("As on date").fill(day); page.wait_for_timeout(500); page.keyboard.press("Escape")
     def bs_open():
         goto(page, "/"); page.get_by_role("link", name="Balance Sheet").click(); page.wait_for_url("**/balance-sheet", timeout=10000)
-        bs_ready(); page.get_by_label("As on date").fill(PAY_DATE); page.wait_for_timeout(500); bs_ready()
+        bs_ready(); bs_set_date(PAY_DATE)
         assert "Liabilities" in page.inner_text("body") and "Assets" in page.inner_text("body")
         return "Opened from the Reports menu; Liabilities | Assets and three checks shown"
     step("Balance Sheet", "Opens from the Reports menu", bs_open, page)
@@ -576,7 +595,7 @@ def run(page):
         assert round(sc(after) - sc(before), 2) == 777.0, (sc(before), sc(after))
         assert round(before["cards"]["net_profit"] - after["cards"]["net_profit"], 2) == 777.0, (before["cards"], after["cards"])
         assert round(after["totals"]["liabilities"], 2) == round(after["totals"]["assets"], 2)
-        page.reload(); bs_ready(); page.get_by_label("As on date").fill(PAY_DATE); page.wait_for_timeout(500); bs_ready()
+        page.reload(); bs_ready(); bs_set_date(PAY_DATE); bs_ready()
         assert page.get_by_test_id("check-sides").get_attribute("data-ok") == "true"
         return "A Rs.777 bill raised Sundry Creditors by 777.00 and lowered profit by 777.00; both sides still equal"
     step("Balance Sheet", "New voucher in Tally shows up (exact paise)", bs_live_update, page)
@@ -585,7 +604,7 @@ def run(page):
         from openpyxl import load_workbook
         j = bs_api()
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="Excel").click()
+            rmenu(page, "menu-download", "Excel")
         d = dl.value; assert d.suggested_filename.endswith(".xlsx"), d.suggested_filename
         wb = load_workbook(io.BytesIO(Path(d.path()).read_bytes())); assert wb.sheetnames == ["Balance Sheet", "Checks"], wb.sheetnames
         tot = next(r for r in wb["Balance Sheet"].iter_rows(values_only=True) if r[0] == "Total")
@@ -595,7 +614,7 @@ def run(page):
     step("Balance Sheet", "Excel download matches the screen", bs_excel, page)
     def bs_pdf():
         with page.expect_download(timeout=60000) as dl:
-            page.get_by_role("button", name="PDF").click()
+            rmenu(page, "menu-download", "PDF")
         d = dl.value; data = Path(d.path()).read_bytes(); assert data[:5] == b"%PDF-" and d.suggested_filename.endswith(".pdf")
         note = ""
         try:
@@ -612,10 +631,20 @@ def run(page):
     try:
         api("DELETE", f"/bills/{BS_REF}", json={"company": A.company, "vendor": VENDOR, "reason": "QA cleanup of the Balance Sheet test bill"})
     except Exception: pass
+    def bs_menus_and_groups():
+        assert page.get_by_test_id("checks-strip").get_attribute("data-state") == "ok", "checks line should be green"
+        assert page.get_by_label("Checks").is_hidden(), "checks list should be folded away when all is well"
+        page.get_by_role("button", name="Details").click(); assert page.get_by_label("Checks").is_visible()
+        assert page.get_by_role("button", name="Show Current Assets").count() == 1
+        page.get_by_role("button", name="Show Current Assets").click(); assert page.get_by_role("button", name="Hide Current Assets").count() == 1
+        rmenu(page, "menu-view"); assert page.get_by_role("button", name="Closed").is_visible(); page.keyboard.press("Escape")
+        assert page.get_by_role("button", name="Closed").count() == 0, "View menu did not close on Escape"
+        return "Checks are one green line (Details opens them); a click opens a group; the View menu opens and closes on Escape"
+    step("Balance Sheet", "One checks line, closed groups, menus", bs_menus_and_groups, page)
     def bs_date():
-        page.get_by_label("As on date").fill("1990-01-01"); page.wait_for_timeout(2500)
+        bs_set_date("1990-01-01"); page.wait_for_timeout(2500)
         txt = page.inner_text("body"); assert "books of" in txt and "begin" in txt, txt[:300]
-        page.get_by_role("button", name="Today").click(); bs_ready()
+        rmenu(page, "menu-as-on", "Today"); bs_ready()
         return "A date before the books begin is refused with a clear message; Today brings the sheet back"
     step("Balance Sheet", "Date before the books is refused", bs_date, page)
     def bs_mobile():
@@ -629,7 +658,7 @@ def run(page):
             assert over <= 2, f"page is {over}px too wide on a phone"
         finally:
             phone.close()
-        return "At 390px wide: no sideways scroll; Liabilities and Assets stack one under the other"
+        return "At 390px wide: no sideways scroll; Liabilities and Assets stack one under the other; the menus are reachable"
     step("Balance Sheet", "Phone width (390px) is usable", bs_mobile, page)
     def bs_other_companies():
         out = []

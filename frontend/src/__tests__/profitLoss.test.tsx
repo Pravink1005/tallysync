@@ -75,15 +75,21 @@ describe('period presets', () => {
   });
 });
 
+const pickItem = (menu: string, item: string | RegExp) => { fireEvent.click(screen.getByTestId(menu)); fireEvent.click(screen.getByRole('button', { name: item })); };
+
 describe('Profit & Loss page', () => {
   beforeEach(() => { get.mockReset(); m.perms = true; dl.downloadFile.mockClear(); dl.error.mockClear(); localStorage.clear(); });
 
   it('shows the cards, both accounts, and that it matches Tally', async () => {
     get.mockResolvedValue({ data: base() });
     show();
-    expect(await screen.findByText(/Matches Tally's Balance Sheet/)).toBeTruthy();
+    expect((await screen.findByTestId('checks-strip')).textContent).toContain("agrees with Tally's Balance Sheet");
+    expect(screen.getByTestId('checks-strip').dataset.state).toBe('ok');
     expect(screen.getByText('Nett loss')).toBeTruthy();
-    expect(screen.getByText('Course Fees')).toBeTruthy();
+    expect(screen.getAllByText('Revenue').length + screen.getAllByText('Expenses').length).toBe(2);     // three cards now: Revenue, Expenses, Nett loss
+    expect(screen.queryByText('Gross profit')).toBeNull();
+    expect(screen.getByText('Sales Accounts')).toBeTruthy();                       // groups start closed
+    expect(screen.queryByText('Course Fees')).toBeNull();
     expect(screen.getByText('Gross Profit c/o')).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/reports/profit-loss', { params: expect.objectContaining({ company: 'Pratice' }) });
   });
@@ -97,7 +103,9 @@ describe('Profit & Loss page', () => {
   it('shows a mismatch with Tally and any warning', async () => {
     get.mockResolvedValue({ data: base({ check: { checked: true, tally_net_profit: 1, match: false }, warnings: ['Check this'] }) });
     show();
-    expect(await screen.findByText("Does not match Tally's Balance Sheet")).toBeTruthy();
+    expect((await screen.findByTestId('pl-warning')).textContent).toContain('1 check needs attention');
+    expect(screen.getByTestId('check-tally').dataset.ok).toBe('false');
+    expect(screen.getByTestId('checks-strip').textContent).toContain("Compare with Tally's Profit & Loss");
     expect(screen.getByText('Check this')).toBeTruthy();
   });
 
@@ -106,6 +114,7 @@ describe('Profit & Loss page', () => {
       ? { vouchers: [{ date: '2026-05-02', type: 'Payment', number: '7', party: 'Landlord', ref: '', narration: '', amount: -24000 }], total: -24000, ledgers: 1 }
       : base() }));
     show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Indirect Expenses' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Vouchers of Rent' }));
     expect(await screen.findByRole('dialog', { name: 'Vouchers of Rent' })).toBeTruthy();
     expect(await screen.findByText('Landlord')).toBeTruthy();
@@ -123,8 +132,9 @@ describe('Profit & Loss page', () => {
   it('refuses a backwards period without asking Tally', async () => {
     get.mockResolvedValue({ data: base() });
     show();
-    await screen.findByText(/Matches Tally/);
+    await screen.findByTestId('checks-strip');
     get.mockClear();
+    fireEvent.click(screen.getByTestId('menu-period'));
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2030-01-01' } });
     expect(await screen.findByText(/From date must be on or before/)).toBeTruthy();
     expect(get).not.toHaveBeenCalled();
@@ -134,7 +144,7 @@ describe('Profit & Loss page', () => {
     get.mockResolvedValue({ data: grossLoss() });
     const view = show();
     await screen.findByText('Trading Account');
-    fireEvent.click(screen.getByRole('button', { name: 'Vertical' }));
+    pickItem('menu-view', /One column/);
     expect(screen.queryByText('Trading Account')).toBeNull();
     expect(screen.getByText('Total cost (trading)')).toBeTruthy();
     expect(screen.getByText('Gross Loss')).toBeTruthy();
@@ -142,35 +152,66 @@ describe('Profit & Loss page', () => {
     view.unmount();
     show();                                                              // reopened: still vertical
     await screen.findByText('Total cost (trading)');
-    fireEvent.click(screen.getByRole('button', { name: 'T-Format (Tally)' }));
+    pickItem('menu-view', /T-format/);
     expect(await screen.findByText('Trading Account')).toBeTruthy();
   });
 
-  it('Condensed hides the ledger lines and Detailed brings them back', async () => {
+  it('groups start closed; a click opens one; View opens all or closes all and remembers it', async () => {
     get.mockResolvedValue({ data: profit() });
     show();
-    expect(await screen.findByText('Salaries and Fees Paid')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    expect(await screen.findByText('Indirect Expenses')).toBeTruthy();
     expect(screen.queryByText('Salaries and Fees Paid')).toBeNull();
-    expect(screen.getByText('Indirect Expenses')).toBeTruthy();
-    expect(localStorage.getItem('tf_pl_detail')).toBe('condensed');
-    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }));
-    expect(await screen.findByText('Salaries and Fees Paid')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Indirect Expenses' }));
+    expect(screen.getByText('Salaries and Fees Paid')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Indirect Expenses' }));
+    expect(screen.queryByText('Salaries and Fees Paid')).toBeNull();
+    pickItem('menu-view', /All open/);
+    expect(screen.getByText('Salaries and Fees Paid')).toBeTruthy();
+    expect(localStorage.getItem('tf_pl_lines')).toBe('open');
+    pickItem('menu-view', /Closed/);
+    expect(screen.queryByText('Salaries and Fees Paid')).toBeNull();
+    expect(localStorage.getItem('tf_pl_lines')).toBe('closed');
   });
 
   it('Excel and PDF ask for the same period and layout that is on screen', async () => {
     get.mockResolvedValue({ data: profit() });
     show();
     await screen.findByText('Trading Account');
-    fireEvent.click(screen.getByRole('button', { name: 'Vertical' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
-    fireEvent.click(screen.getByRole('checkbox'));
+    pickItem('menu-view', /One column/);
+    fireEvent.click(screen.getByTestId('menu-view')); fireEvent.click(screen.getByLabelText(/₹0/));
+    fireEvent.click(screen.getByTestId('menu-download'));
+    fireEvent.click(screen.getByLabelText('Include ledger lines'));
     fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
     await waitFor(() => expect(dl.downloadFile).toHaveBeenCalledTimes(1));
     expect(dl.downloadFile.mock.calls[0]).toMatchObject(['/reports/profit-loss', { company: 'Pratice', format: 'xlsx', view: 'vertical', detail: 'condensed', show_zero: true }, 'Profit_Loss.xlsx']);
-    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    pickItem('menu-download', /PDF/);
     await waitFor(() => expect(dl.downloadFile).toHaveBeenCalledTimes(2));
     expect(dl.downloadFile.mock.calls[1][1]).toMatchObject({ format: 'pdf', view: 'vertical' });
+  });
+
+  it('the Period menu offers the presets and custom dates, and shows the choice', async () => {
+    get.mockResolvedValue({ data: base() });
+    show();
+    await screen.findByTestId('checks-strip');
+    expect(screen.getByTestId('menu-period').textContent).toContain('This FY');
+    pickItem('menu-period', 'This month');
+    expect(screen.getByTestId('menu-period').textContent).toContain('This month');
+    fireEvent.click(screen.getByTestId('menu-period'));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-30' } });
+    expect(screen.getByTestId('menu-period').textContent).toMatch(/\d\d-\d\d-\d{4} – 30-12-2026/);
+  });
+
+  it('a menu closes on Escape and when the user clicks elsewhere', async () => {
+    get.mockResolvedValue({ data: base() });
+    show();
+    await screen.findByTestId('checks-strip');
+    fireEvent.click(screen.getByTestId('menu-view'));
+    expect(screen.getByRole('button', { name: /Closed/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: /Closed/ })).toBeNull();
+    fireEvent.click(screen.getByTestId('menu-view'));
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('button', { name: /Closed/ })).toBeNull();
   });
 
   it('tells the user when a download fails', async () => {
@@ -178,7 +219,7 @@ describe('Profit & Loss page', () => {
     dl.downloadFile.mockRejectedValueOnce(new Error('x'));
     show();
     await screen.findByText('Trading Account');
-    fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+    pickItem('menu-download', /Excel/);
     await waitFor(() => expect(dl.error).toHaveBeenCalledWith('Download failed', 'Could not make the Excel file.'));
   });
 

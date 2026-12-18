@@ -22,7 +22,8 @@ const full = () => structuredClone(fullJson) as unknown as TrialBalanceReport;
 const unbalanced = () => structuredClone(unbalancedJson) as unknown as TrialBalanceReport;
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TrialBalancePage /></QueryClientProvider>);
 
-beforeEach(() => { m.get.mockReset(); m.dl.mockReset(); m.err.mockReset(); m.perms = true; });
+beforeEach(() => { m.get.mockReset(); m.dl.mockReset(); m.err.mockReset(); m.perms = true; localStorage.clear(); });
+const pick = (menu: string, item: string | RegExp) => { fireEvent.click(screen.getByTestId(menu)); fireEvent.click(screen.getByRole('button', { name: item })); };
 
 describe('tbChecks', () => {
   it('all green when explained; profit compared', () => {
@@ -50,6 +51,9 @@ describe('Trial Balance page', () => {
     expect(screen.getByText('Indirect Expenses')).toBeTruthy();
     expect(['balanced', 'groups', 'profit'].map((k) => screen.getByTestId(`check-${k}`).getAttribute('data-ok'))).toEqual(['true', 'true', 'true']);
     expect(screen.queryByTestId('tb-warning')).toBeNull();
+    expect(screen.getByTestId('checks-strip').dataset.state).toBe('ok');
+    expect(screen.getByText('explained')).toBeTruthy();                                  // the opening difference is one amber row with a tag
+    expect(screen.queryByText('Course Fees')).toBeNull();                                // groups start closed
     expect(m.get.mock.calls[0][0]).toBe('/reports/trial-balance');
   });
   it('an unexplained difference turns the page red with a warning', async () => {
@@ -57,14 +61,31 @@ describe('Trial Balance page', () => {
     show();
     await waitFor(() => expect(screen.getByTestId('tb-warning')).toBeTruthy());
     expect(screen.getByTestId('check-balanced').getAttribute('data-ok')).toBe('false');
+    expect(screen.getByTestId('checks-strip').dataset.state).toBe('bad');
+    expect((screen.getByLabelText('Checks') as HTMLElement).hidden).toBe(false);          // a failed check opens by itself
   });
-  it('condensed hides the lines under each group', async () => {
+  it('groups start closed; a click opens one; View opens all or closes all and remembers it', async () => {
     m.get.mockResolvedValue({ data: explained() });
     show();
-    await waitFor(() => expect(screen.getByText('Course Fees')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    await waitFor(() => expect(screen.getByText('Sales Accounts')).toBeTruthy());
     expect(screen.queryByText('Course Fees')).toBeNull();
-    expect(screen.getByText('Sales Accounts')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Sales Accounts' }));
+    expect(screen.getByText('Course Fees')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Sales Accounts' }));
+    expect(screen.queryByText('Course Fees')).toBeNull();
+    pick('menu-view', /All open/);
+    expect(screen.getByText('Course Fees')).toBeTruthy();
+    expect(localStorage.getItem('tf_tb_lines')).toBe('open');
+    pick('menu-view', /Closed/);
+    expect(screen.queryByText('Course Fees')).toBeNull();
+  });
+  it('shows Find and the two totals beside it, with the totals red when they differ', async () => {
+    m.get.mockResolvedValue({ data: unbalanced() });
+    show();
+    await waitFor(() => expect(screen.getByText('Debit total')).toBeTruthy());
+    expect(screen.getByLabelText('Find a ledger')).toBeTruthy();
+    expect(screen.getByText('Credit total')).toBeTruthy();
+    expect(screen.queryByText('Total debit')).toBeNull();                                // the old four cards are gone
   });
   it('pending entries are counted', async () => {
     const r = explained(); r.pending_count = 2; m.get.mockResolvedValue({ data: r });
@@ -88,9 +109,10 @@ describe('Full CA view', () => {
     m.get.mockResolvedValue({ data: full() });
     show();
     await waitFor(() => expect(screen.getByTestId('total-debit')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Full CA view' }));
+    pick('menu-view', /Full CA view/);
     await waitFor(() => expect(screen.getByTestId('full-total-0')).toBeTruthy());
     expect(m.get.mock.calls.at(-1)?.[1].params.view).toBe('full');
+    expect(localStorage.getItem('tf_tb_view')).toBe('full');
     for (const [a, b] of [[0, 1], [2, 3], [4, 5]]) expect(screen.getByTestId(`full-total-${a}`).textContent).toBe(screen.getByTestId(`full-total-${b}`).textContent);
     expect(screen.getByText('Opening')).toBeTruthy(); expect(screen.getByText('Transactions')).toBeTruthy();
     expect(screen.getAllByText('Profit & Loss A/c').length).toBeGreaterThan(0);
@@ -110,7 +132,7 @@ describe('Full CA view', () => {
       : { vouchers: [{ date: '2026-10-05', type: 'Receipt', number: '7', party: 'Customer A', narration: '', amount: -1500 }] } }));
     show();
     await waitFor(() => expect(screen.getByTestId('total-debit')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Full CA view' }));
+    pick('menu-view', /Full CA view/);
     fireEvent.click(await screen.findByRole('button', { name: 'Vouchers of Current Assets' }));
     await waitFor(() => expect(screen.getByText('Customer A')).toBeTruthy());
     expect(screen.getByTestId('proof').textContent).toMatch(/Closing ₹1,75,923.13 Dr/);
@@ -121,18 +143,19 @@ describe('Full CA view', () => {
 });
 
 describe('Downloads', () => {
-  it('Excel and PDF ask for what is on screen: the view, detail and zero switch', async () => {
+  it('Excel and PDF ask for what is on screen: the view, ledger lines and zero switch', async () => {
     m.get.mockResolvedValue({ data: full() }); m.dl.mockResolvedValue(undefined);
     show();
     await waitFor(() => expect(screen.getByTestId('total-debit')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Full CA view' }));
+    pick('menu-view', /Full CA view/);
     await waitFor(() => expect(screen.getByTestId('full-total-0')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Condensed' }));
+    fireEvent.click(screen.getByTestId('menu-download'));
+    fireEvent.click(screen.getByLabelText('Include ledger lines'));
     fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
     await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(1));
     expect(m.dl.mock.calls[0][0]).toBe('/reports/trial-balance');
     expect(m.dl.mock.calls[0][1]).toMatchObject({ company: 'Pratice', format: 'xlsx', view: 'full', detail: 'condensed', show_zero: false });
-    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    pick('menu-download', /PDF/);
     await waitFor(() => expect(m.dl).toHaveBeenCalledTimes(2));
     expect(m.dl.mock.calls[1][1]).toMatchObject({ format: 'pdf', view: 'full' });
   });
@@ -140,13 +163,13 @@ describe('Downloads', () => {
     m.get.mockResolvedValue({ data: explained() }); m.dl.mockRejectedValue(new Error('x'));
     show();
     await waitFor(() => expect(screen.getByTestId('total-debit')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /PDF/ }));
+    pick('menu-download', /PDF/);
     await waitFor(() => expect(m.err).toHaveBeenCalledWith('Download failed', 'Could not make the PDF.'));
   });
-  it('the buttons wait until the report is there', () => {
+  it('the Download menu waits until the report is there', () => {
     m.get.mockReturnValue(new Promise(() => {}));
     show();
-    expect((screen.getByRole('button', { name: /Excel/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('menu-download') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -166,19 +189,19 @@ describe('Find a ledger by name', () => {
   it('filters the screen in both views and says when nothing matches', async () => {
     m.get.mockResolvedValue({ data: full() });
     show();
-    await waitFor(() => expect(screen.getByText('Course Fees')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Find a ledger'), { target: { value: 'rent' } });
+    await waitFor(() => expect(screen.getByText('Sales Accounts')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Find a ledger'), { target: { value: 'rent' } });     // a search opens the groups that hold a match
     expect(screen.getByText('Rent')).toBeTruthy();
     expect(screen.queryByText('Course Fees')).toBeNull();
     expect(screen.getByTestId('tb-found').textContent).toContain('Showing only the matches');
     expect(screen.getByTestId('total-debit')).toBeTruthy();                                    // totals stay for the whole report
-    fireEvent.click(screen.getByRole('button', { name: 'Full CA view' }));
+    pick('menu-view', /Full CA view/);
     await waitFor(() => expect(screen.getByTestId('full-total-0')).toBeTruthy());
     expect(screen.queryByText('Course Fees')).toBeNull();
     fireEvent.change(screen.getByLabelText('Find a ledger'), { target: { value: 'nothing like this' } });
     expect(screen.getByTestId('tb-found').textContent).toContain('Nothing named "nothing like this"');
     fireEvent.change(screen.getByLabelText('Find a ledger'), { target: { value: '' } });
-    expect(screen.getByText('Course Fees')).toBeTruthy();
+    expect(screen.getByText('Sales Accounts')).toBeTruthy();
   });
   it('can find the opening-difference line', async () => {
     m.get.mockResolvedValue({ data: explained() });
