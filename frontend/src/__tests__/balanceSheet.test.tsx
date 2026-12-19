@@ -235,4 +235,18 @@ describe('Downloads', () => {
     await screen.findByText('Profit & Loss A/c');
     expect(screen.queryByRole('button', { name: 'Vouchers of Profit & Loss A/c' })).toBeNull();
   });
+
+  it('a big group shows its vouchers a page at a time, but the proof uses all of them', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({ date: '2026-05-02', type: 'Receipt', number: String(i + 1), party: `Customer ${i + 1}`, ref: '', narration: '', amount: 10 }));
+    m.get.mockImplementation((url: string) => Promise.resolve({ data: url.endsWith('/vouchers') ? { vouchers: many, total: 10000, ledgers: 1000 } : balanced() }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Current Liabilities' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Vouchers of Sundry Creditors' }));
+    await screen.findByText('Customer 1');
+    expect(screen.queryByText('Customer 301')).toBeNull();
+    expect(screen.getByTestId('more-vouchers').textContent).toContain('Showing 300 of 1,000');
+    expect(screen.getByTestId('proof').textContent).toMatch(/Credit ₹?10,000\.00/);        // all 1,000, not the 300 drawn
+    fireEvent.click(screen.getByTestId('more-vouchers'));
+    expect(await screen.findByText('Customer 600')).toBeTruthy();
+  });
 });

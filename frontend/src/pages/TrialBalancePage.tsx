@@ -8,7 +8,7 @@ import { ChecksStrip, DateMenu, DownloadMenu, ReportHeader, ViewMenu, remember, 
 import { useToast } from '../context/ToastContext';
 import { downloadError, downloadFile } from '../utils/download';
 import { formatINR } from '../utils/formatters';
-import { period, type Preset } from './ProfitLossPage';
+import { period, VOUCHERS_AT_A_TIME, type Preset } from './ProfitLossPage';
 
 export interface TbLine { name: string; dr: number; cr: number; is_group?: boolean }
 export interface TbGroup extends TbLine { children: TbLine[] }
@@ -114,6 +114,7 @@ const Drill: React.FC<{ line: TbFullLine; company: string; from: string; to: str
     queryFn: async () => (await api.get('/reports/profit-loss/vouchers', { params: { company, date_from: from, date_to: to, name: line.name } })).data,
     retry: false,
   });
+  const [shown, setShown] = useState(VOUCHERS_AT_A_TIME);                  // a big group has tens of thousands: draw them in pages
   const side = (p: { dr: number; cr: number }) => (p.dr ? `${formatINR(p.dr)} Dr` : p.cr ? `${formatINR(p.cr)} Cr` : '0.00');
   return (
     <section aria-label={`Vouchers of ${line.name}`} className="bg-surface border border-border rounded-xl overflow-x-auto">
@@ -129,7 +130,7 @@ const Drill: React.FC<{ line: TbFullLine; company: string; from: string; to: str
             <th className="text-left py-2 pl-4">Date</th><th className="text-left py-2">Type</th><th className="text-left py-2">No.</th><th className="text-left py-2">Party / narration</th>
             <th className="text-right py-2 px-3">Debit (₹)</th><th className="text-right py-2 pl-3 pr-4">Credit (₹)</th></tr></thead>
           <tbody>
-            {q.data.vouchers.map((v, i) => (
+            {q.data.vouchers.slice(0, shown).map((v, i) => (
               <tr key={i} className="text-text-muted">
                 <td className="py-1.5 pl-4 whitespace-nowrap">{dmy(v.date)}</td><td className="py-1.5">{v.type}</td><td className="py-1.5">{v.number}</td><td className="py-1.5">{v.party || v.narration}</td>
                 <td className="py-1.5 px-3 text-right font-mono tabular-nums">{v.amount < 0 ? formatINR(-v.amount) : ''}</td>
@@ -137,6 +138,11 @@ const Drill: React.FC<{ line: TbFullLine; company: string; from: string; to: str
             {q.data.vouchers.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-text-muted">No vouchers in this period.</td></tr>}
           </tbody>
         </table>)}
+      {q.data && q.data.vouchers.length > shown && (
+        <button type="button" data-testid="more-vouchers" onClick={() => setShown((n) => n + VOUCHERS_AT_A_TIME)} className="m-3 rounded-lg border border-border px-4 py-2 text-sm text-text-muted hover:text-text">
+          Showing {shown.toLocaleString('en-IN')} of {q.data.vouchers.length.toLocaleString('en-IN')} vouchers · show {Math.min(VOUCHERS_AT_A_TIME, q.data.vouchers.length - shown).toLocaleString('en-IN')} more
+        </button>
+      )}
       <p data-testid="proof" className="px-4 py-2.5 text-xs text-text-muted border-t border-border">
         Proof: Opening {side(line.opening)} + Debit {formatINR(line.mov_dr)} − Credit {formatINR(line.mov_cr)} = <b className="text-text">Closing {side(line.closing)}</b>
       </p>

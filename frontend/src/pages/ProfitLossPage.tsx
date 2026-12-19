@@ -66,6 +66,8 @@ const Proof: React.FC<{ vouchers: Vch[]; total: number; closingDr: number }> = (
   );
 };
 
+export const VOUCHERS_AT_A_TIME = 300;
+
 /** The vouchers behind one line. With `closingDr` (the line's closing balance, Debit positive) it also proves Opening + Debit - Credit = Closing. */
 export const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name: string; onClose: () => void; closingDr?: number; note?: string }> = ({ company, from, to, name, onClose, closingDr, note }) => {
   const q = useQuery<{ vouchers: Vch[]; total: number; ledgers: number }>({
@@ -73,6 +75,7 @@ export const VouchersDrawer: React.FC<{ company: string; from: string; to: strin
     queryFn: async () => (await api.get('/reports/profit-loss/vouchers', { params: { company, date_from: from, date_to: to, name } })).data,
     retry: false,
   });
+  const [shown, setShown] = useState(VOUCHERS_AT_A_TIME);                  // a big group has tens of thousands: draw them in pages, the net and the proof still use all
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
       <aside role="dialog" aria-label={`Vouchers of ${name}`} className="w-full max-w-2xl h-full bg-surface border-l border-border overflow-y-auto" onClick={(e) => e.stopPropagation()}>
@@ -86,10 +89,15 @@ export const VouchersDrawer: React.FC<{ company: string; from: string; to: strin
           <div className="p-4">
             {q.data.vouchers.length === 0 ? <p className="text-sm text-text-muted">No vouchers in this period.</p> : (
               <table className="w-full text-sm"><thead><tr className="text-left text-xs text-text-muted"><th className="py-1.5">Date</th><th>Type</th><th>No.</th><th>Party / note</th><th className="text-right">Amount (₹)</th></tr></thead>
-                <tbody>{q.data.vouchers.map((v, i) => (
+                <tbody>{q.data.vouchers.slice(0, shown).map((v, i) => (
                   <tr key={i} className="border-t border-border"><td className="py-1.5 whitespace-nowrap">{dmy(v.date)}</td><td>{v.type}</td><td>{v.number}</td>
                     <td className="max-w-[14rem] truncate" title={v.narration}>{v.party || v.narration || v.ref}</td><td className="text-right font-mono tabular-nums">{formatINR(Math.abs(v.amount))} <span className="text-3xs text-text-muted">{v.amount < 0 ? 'Dr' : 'Cr'}</span></td></tr>))}</tbody>
                 <tfoot><tr className="border-t border-border font-bold"><td colSpan={4} className="py-2">Net of these vouchers ({q.data.vouchers.length})</td><td className="text-right font-mono">{formatINR(Math.abs(q.data.total))} <span className="text-3xs text-text-muted">{q.data.total < 0 ? 'Dr' : 'Cr'}</span></td></tr></tfoot></table>
+            )}
+            {q.data.vouchers.length > shown && (
+              <button type="button" data-testid="more-vouchers" onClick={() => setShown((n) => n + VOUCHERS_AT_A_TIME)} className="mt-2 w-full rounded-lg border border-border py-2 text-sm text-text-muted hover:text-text">
+                Showing {shown.toLocaleString('en-IN')} of {q.data.vouchers.length.toLocaleString('en-IN')} vouchers · show {Math.min(VOUCHERS_AT_A_TIME, q.data.vouchers.length - shown).toLocaleString('en-IN')} more
+              </button>
             )}
             {closingDr != null && <Proof vouchers={q.data.vouchers} total={q.data.total} closingDr={closingDr} />}
           </div>

@@ -102,7 +102,10 @@ def build(company: str, date_from: str, date_to: str, tb_xml: str, groups: List[
     # check 3: each group equals what is listed under it
     bad = []
     for g in rows:
-        if g["children"] and (_sum(g["children"], "dr") != g["dr"] or _sum(g["children"], "cr") != g["cr"]):
+        # Tally lists groups inside groups one after another: only the lines directly under this group add up to it
+        # (a group inside a sub-group is already part of that sub-group)
+        direct = [c for c in g["children"] if not c.get("is_group") or tree.get(c["name"].strip().lower(), "") == g["name"].strip().lower()]
+        if direct and (_sum(direct, "dr") != g["dr"] or _sum(direct, "cr") != g["cr"]):
             bad.append(g["name"])
     c3 = {"ok": not bad, "bad": bad}
     if bad:

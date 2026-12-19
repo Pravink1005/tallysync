@@ -348,3 +348,21 @@ def test_full_view_stays_fast_with_fifty_thousand_vouchers():
     took = time.perf_counter() - t0
     assert took < 5, f"Full view took {took:.1f}s for 50,000 vouchers"
     assert r["full"]["checks"]["movement"]["ok"] is not None
+
+
+def test_groups_inside_groups_are_not_counted_twice():
+    """A big company has groups inside sub-groups. Tally lists them one after another under the main group; each line adds up
+    only to the group it sits in, so the 'group equals its lines' check must stay green."""
+    groups = [("Current Assets", "Primary"), ("Sundry Debtors", "Current Assets"), ("Region 1", "Sundry Debtors"), ("Region 2", "Sundry Debtors"),
+              ("Bank Accounts", "Current Assets"), ("Capital Account", "Primary")]
+
+    def row(n, dr="", cr=""):
+        return (f"<DSPACCNAME><DSPDISPNAME>{n}</DSPDISPNAME></DSPACCNAME><DSPACCINFO><DSPCLDRAMT><DSPCLDRAMTA>{dr}</DSPCLDRAMTA></DSPCLDRAMT>"
+                f"<DSPCLCRAMT><DSPCLCRAMTA>{cr}</DSPCLCRAMTA></DSPCLCRAMT></DSPACCINFO>")
+    xml = "<ENVELOPE>" + row("Current Assets", "-1000.00") + row("Sundry Debtors", "-700.00") + row("Region 1", "-400.00") + row("Region 2", "-300.00") \
+        + row("Bank Accounts", "-300.00") + row("Capital Account", "", "1000.00") + "</ENVELOPE>"
+    r = tb.build("Big", FROM, TO, xml, groups, "2026-04-01")
+    assert r["checks"]["groups"] == {"ok": True, "bad": []}
+    # and a group that really does not equal its direct lines is still caught
+    bad = xml.replace("<DSPCLDRAMTA>-300.00</DSPCLDRAMTA></DSPCLDRAMT><DSPCLCRAMT><DSPCLCRAMTA></DSPCLCRAMTA></DSPCLCRAMT></DSPACCINFO><DSPACCNAME><DSPDISPNAME>Capital", "<DSPCLDRAMTA>-250.00</DSPCLDRAMTA></DSPCLDRAMT><DSPCLCRAMT><DSPCLCRAMTA></DSPCLCRAMTA></DSPCLCRAMT></DSPACCINFO><DSPACCNAME><DSPDISPNAME>Capital")
+    assert tb.build("Big", FROM, TO, bad, groups, "2026-04-01")["checks"]["groups"]["bad"] == ["Current Assets"]

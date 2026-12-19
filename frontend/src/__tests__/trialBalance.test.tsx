@@ -140,6 +140,20 @@ describe('Full CA view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close vouchers' }));
     expect(screen.queryByTestId('proof')).toBeNull();
   });
+  it('a line with thousands of vouchers draws them a page at a time; the proof does not change', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({ date: '2026-10-05', type: 'Receipt', number: String(i + 1), party: `Customer ${i + 1}`, narration: '', amount: -10 }));
+    m.get.mockImplementation((url: string) => Promise.resolve({ data: url === '/reports/trial-balance' ? full() : { vouchers: many } }));
+    show();
+    await waitFor(() => expect(screen.getByTestId('total-debit')).toBeTruthy());
+    pick('menu-view', /Full CA view/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vouchers of Current Assets' }));
+    await screen.findByText('Customer 1');
+    expect(screen.queryByText('Customer 301')).toBeNull();
+    expect(screen.getByTestId('more-vouchers').textContent).toContain('Showing 300 of 1,000');
+    fireEvent.click(screen.getByTestId('more-vouchers'));
+    expect(await screen.findByText('Customer 600')).toBeTruthy();
+    expect(screen.getByTestId('proof').textContent).toMatch(/Closing ₹1,75,923.13 Dr/);
+  });
 });
 
 describe('Downloads', () => {
