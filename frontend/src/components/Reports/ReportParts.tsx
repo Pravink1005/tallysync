@@ -190,7 +190,7 @@ export const Chevron: React.FC<{ open: boolean; label: string; onClick: () => vo
 /** One side of a statement (Profit & Loss, Balance Sheet): its rows, groups that open on a click, and the total. */
 export const StatementColumn: React.FC<{
   title: string; rows: Row[]; total?: number; totalTestId?: string; amountHeading?: string; empty?: string;
-  open: ReadonlySet<string>; openAll: boolean; onToggle: (key: string) => void; onDrill?: (name: string) => void; tags?: Record<string, string>;
+  open: ReadonlySet<string>; openAll: boolean; onToggle: (key: string) => void; onDrill?: (name: string, row: Row) => void; tags?: Record<string, string>;
 }> = ({ title, rows, total, totalTestId, amountHeading = 'Amount (₹)', empty = 'Nothing here.', open, openAll, onToggle, onDrill, tags }) => {
   const shown = collapseRows(rows, open, openAll);
   return (
@@ -202,7 +202,7 @@ export const StatementColumn: React.FC<{
             <span className="flex min-w-0 items-center gap-1">
               {r.level === 0 && (hasKids ? <Chevron open={isOpen} label={r.label} onClick={() => onToggle(r.key)} /> : <span className="w-5 shrink-0" />)}
               {r.drill && onDrill ? (
-                <button type="button" onClick={() => onDrill(r.drill!)} aria-label={`Vouchers of ${r.drill}`} className="flex items-center gap-1 text-left hover:text-primary hover:underline min-w-0">
+                <button type="button" onClick={() => onDrill(r.drill!, r)} aria-label={`Vouchers of ${r.drill}`} className="flex items-center gap-1 text-left hover:text-primary hover:underline min-w-0">
                   <span className="truncate">{r.label}</span><ChevronRight className="w-3 h-3 shrink-0 opacity-50" aria-hidden="true" /></button>
               ) : <span className="truncate">{r.label}</span>}
               {tags?.[r.key] && <span className="ml-1 shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{tags[r.key]}</span>}

@@ -45,7 +45,7 @@
     "label": "Capital Account",
     "amount": 457700.0,
     "level": 0,
-    "drill": null,
+    "drill": "Capital Account",
     "zero": false
    },
    {
@@ -53,7 +53,7 @@
     "label": "Capital Account Funds",
     "amount": 457700.0,
     "level": 1,
-    "drill": null,
+    "drill": "Capital Account Funds",
     "zero": false,
     "is_group": false
    },
@@ -62,7 +62,7 @@
     "label": "Loans (Liability)",
     "amount": 0.0,
     "level": 0,
-    "drill": null,
+    "drill": "Loans (Liability)",
     "zero": true
    },
    {
@@ -70,7 +70,7 @@
     "label": "Current Liabilities",
     "amount": 61130.73,
     "level": 0,
-    "drill": null,
+    "drill": "Current Liabilities",
     "zero": false
    },
    {
@@ -78,7 +78,7 @@
     "label": "Duties & Taxes",
     "amount": 61130.73,
     "level": 1,
-    "drill": null,
+    "drill": "Duties & Taxes",
     "zero": false,
     "is_group": true
    },
@@ -87,7 +87,7 @@
     "label": "Sundry Creditors",
     "amount": 0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Sundry Creditors",
     "zero": true,
     "is_group": true
    }
@@ -98,7 +98,7 @@
     "label": "Current Assets",
     "amount": 175923.13,
     "level": 0,
-    "drill": null,
+    "drill": "Current Assets",
     "zero": false
    },
    {
@@ -115,7 +115,7 @@
     "label": "Sundry Debtors",
     "amount": 183698.07,
     "level": 1,
-    "drill": null,
+    "drill": "Sundry Debtors",
     "zero": false,
     "is_group": true
    },
@@ -124,7 +124,7 @@
     "label": "Cash-in-Hand",
     "amount": -0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Cash-in-Hand",
     "zero": true,
     "is_group": true
    },
@@ -133,7 +133,7 @@
     "label": "Bank Accounts",
     "amount": -7774.94,
     "level": 1,
-    "drill": null,
+    "drill": "Bank Accounts",
     "zero": false,
     "is_group": true
    },

@@ -641,6 +641,14 @@ def run(page):
         assert page.get_by_role("button", name="Closed").count() == 0, "View menu did not close on Escape"
         return "Checks are one green line (Details opens them); a click opens a group; the View menu opens and closes on Escape"
     step("Balance Sheet", "One checks line, closed groups, menus", bs_menus_and_groups, page)
+    def bs_click_through():
+        page.get_by_role("button", name="Vouchers of Bank Accounts").first.click()
+        dlg = page.get_by_role("dialog"); dlg.wait_for(); page.get_by_test_id("proof").wait_for(timeout=60000)
+        proof = page.get_by_test_id("proof").inner_text(); assert "Opening" in proof and "Closing" in proof, proof
+        assert page.get_by_role("button", name="Vouchers of Profit & Loss A/c").count() == 0, "the Profit & Loss line must not be clickable"
+        page.get_by_role("button", name="Close").click(); dlg.wait_for(state="hidden")
+        return "A group opens its vouchers with the Opening + Debit - Credit = Closing proof; the Profit & Loss line is not clickable. " + proof[:110]
+    step("Balance Sheet", "Click a line to see its vouchers", bs_click_through, page)
     def bs_date():
         bs_set_date("1990-01-01"); page.wait_for_timeout(2500)
         txt = page.inner_text("body"); assert "books of" in txt and "begin" in txt, txt[:300]

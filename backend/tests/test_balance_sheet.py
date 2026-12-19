@@ -410,3 +410,35 @@ def test_pdf_is_landscape_and_holds_the_title(api, superadmin_headers):
 def test_download_needs_the_reports_permission_and_a_valid_format(api, superadmin_headers):
     assert api.get(f"/api/reports/balance-sheet?{Q}&format=docx", headers=superadmin_headers).status_code == 422
     assert api.get(f"/api/reports/balance-sheet?{Q}&format=pdf").status_code in (401, 403)
+
+
+# ---- click-through: which lines open their vouchers ----
+def _rows(r):
+    return r["layout"]["liabilities"] + r["layout"]["assets"]
+
+
+def test_groups_and_ledger_lines_can_be_opened_for_their_vouchers():
+    d = load("demo_nested")
+    r = bs.build(d["company"], AS_ON, FY, d["bs_xml"], d["pl_xml"], d["groups"], d["books_from"], 0)
+    heads = [x for x in _rows(r) if x["level"] == 0 and x["drill"]]
+    assert heads and all(x["drill"] == x["label"] for x in heads)
+    fixed = next(x for x in _rows(r) if x["label"] == "Fixed Assets")
+    assert fixed["drill"] == "Fixed Assets"
+    lines = [x for x in _rows(r) if x["level"] == 1 and x["label"].lower() not in bs.NO_DRILL]
+    assert lines and all(x["drill"] == x["label"] for x in lines)
+
+
+def test_lines_that_are_not_built_from_vouchers_cannot_be_opened():
+    d = load("demo_nested")
+    r = bs.build(d["company"], AS_ON, FY, d["bs_xml"], d["pl_xml"], d["groups"], d["books_from"], 0)
+    for x in _rows(r):
+        if x["label"].lower() in ("profit & loss a/c", "closing stock"):
+            assert not x["drill"], x
+    r = build_tb(D("49882.41"))
+    diff = next(x for x in _rows(r) if x["label"] == "Difference in Opening Balances")
+    assert not diff["drill"]
+
+
+def test_api_rows_carry_the_drill_name(api, superadmin_headers):
+    j = api.get(f"/api/reports/balance-sheet?{Q}", headers=superadmin_headers).json()
+    assert any(x["drill"] for x in j["layout"]["assets"]) and j["fy_from"] and j["as_on"] == "2026-12-31"

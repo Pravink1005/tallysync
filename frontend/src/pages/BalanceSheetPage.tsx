@@ -9,7 +9,7 @@ import { StatCard } from '../components/Common/StatCard';
 import { ChecksStrip, DateMenu, DownloadMenu, ReportHeader, StatementColumn, ViewMenu, remember, stored, useOpenSet, type ReportCheck } from '../components/Reports/ReportParts';
 import { formatINR } from '../utils/formatters';
 import { downloadError, downloadFile } from '../utils/download';
-import { pick, type Row } from './ProfitLossPage';
+import { pick, VouchersDrawer, type Row } from './ProfitLossPage';
 
 export interface BalanceSheetCheck { key: 'sides' | 'profit' | 'groups'; label: string; ok: boolean | null; detail: string }
 export interface BalanceSheetReport {
@@ -56,6 +56,7 @@ export const BalanceSheetPage: React.FC = () => {
   const setLines = (v: 'closed' | 'open') => { setLinesState(v); remember('tf_bs_lines', v); closeAll(); };
   const [open, toggle, closeAll] = useOpenSet();
   const [ledgers, setLedgers] = useState(true);
+  const [drill, setDrill] = useState<{ name: string; closingDr: number } | null>(null);
   const allowed = hasPermission('reports');
   const { error } = useToast();
   const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
@@ -80,6 +81,7 @@ export const BalanceSheetPage: React.FC = () => {
     ...c, short: c.key === 'sides' ? `both sides equal ${formatINR(d!.totals.liabilities)}` : c.key === 'profit' ? 'profit agrees with Profit & Loss' : 'groups add up' }));
   const warnings = (d?.warnings ?? []).filter((w) => !w.startsWith('Tally keeps a difference in opening balances'));   // shown once, as the amber row
   const openAll = lines === 'open';
+  const sideDrill = (side: 'L' | 'A') => (name: string, row: Row) => setDrill({ name, closingDr: side === 'A' ? row.amount : -row.amount });   // assets are Debit balances, liabilities Credit
   return (
     <div className="space-y-4">
       <ReportHeader icon={Layers} title="Balance Sheet" companies={companies} company={company} onCompany={setCompany}
@@ -111,12 +113,13 @@ export const BalanceSheetPage: React.FC = () => {
           <section aria-label="Balance Sheet" className="bg-surface border border-border rounded-xl overflow-hidden">
             <h2 className="px-4 py-2.5 text-sm font-bold text-text border-b border-border">Balance Sheet <span className="ml-2 text-xs font-semibold text-text-muted">as on {dmy(d.as_on)}</span></h2>
             <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border">
-              <StatementColumn title="Liabilities" rows={s.liabilities} total={d.totals.liabilities} totalTestId="total-liabilities" empty="Nothing on this side." open={open} openAll={openAll} onToggle={toggle} tags={OPENING_DIFF_TAGS} />
-              <StatementColumn title="Assets" rows={s.assets} total={d.totals.assets} totalTestId="total-assets" empty="Nothing on this side." open={open} openAll={openAll} onToggle={toggle} tags={OPENING_DIFF_TAGS} />
+              <StatementColumn title="Liabilities" rows={s.liabilities} total={d.totals.liabilities} totalTestId="total-liabilities" empty="Nothing on this side." open={open} openAll={openAll} onToggle={toggle} onDrill={sideDrill('L')} tags={OPENING_DIFF_TAGS} />
+              <StatementColumn title="Assets" rows={s.assets} total={d.totals.assets} totalTestId="total-assets" empty="Nothing on this side." open={open} openAll={openAll} onToggle={toggle} onDrill={sideDrill('A')} tags={OPENING_DIFF_TAGS} />
             </div>
           </section>
         </>
       )}
+      {drill && d && <VouchersDrawer company={company} from={d.fy_from} to={d.as_on} name={drill.name} closingDr={drill.closingDr} note="this financial year, to the date chosen" onClose={() => setDrill(null)} />}
     </div>
   );
 };

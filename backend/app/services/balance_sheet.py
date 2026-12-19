@@ -29,6 +29,7 @@ LIABILITY_GROUPS = {"capital account", "loans (liability)", "current liabilities
 ASSET_GROUPS = {"fixed assets", "investments", "current assets", "misc. expenses (asset)"}
 PL_NAME = "profit & loss a/c"
 DIFF_NAME = "difference in opening balances"
+NO_DRILL = {PL_NAME, DIFF_NAME, "closing stock"}                   # not built from vouchers: the Profit & Loss line, the opening difference, stock valuation
 CURRENT_ASSETS, CURRENT_LIABILITIES = "current assets", "current liabilities"
 
 
@@ -117,8 +118,13 @@ def build(company: str, as_on: str, fy_from: str, bs_xml: str, pl_xml: str = "",
             bad_groups.append(f"{g['name']}: Tally's total {disp} but its lines add up to {lines_sum}")
         is_zero = disp == ZERO and not any(ln["amount"] != ZERO for ln in lines)
         block = [_row(f"{side}{i}", label, disp, 0, is_zero, tone)]
+        if low not in NO_DRILL:
+            block[0]["drill"] = g["name"]                              # click a group: the vouchers of every ledger in it
         for j, ln in enumerate(lines):
-            block.append({**_row(f"{side}{i}-{j}", ln["name"], ln["amount"], 1, ln["amount"] == ZERO), "is_group": ln["is_group"]})
+            row = {**_row(f"{side}{i}-{j}", ln["name"], ln["amount"], 1, ln["amount"] == ZERO), "is_group": ln["is_group"]}
+            if ln["name"].strip().lower() not in NO_DRILL:
+                row["drill"] = ln["name"]
+            block.append(row)
         if low == PL_NAME:
             pl_blocks[side] = block
         else:

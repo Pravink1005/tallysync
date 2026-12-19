@@ -209,4 +209,30 @@ describe('Downloads', () => {
     show();
     expect((screen.getByTestId('menu-download') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('clicking a ledger opens its vouchers with the Opening + Debit - Credit = Closing proof', async () => {
+    m.get.mockImplementation((url: string) => Promise.resolve({ data: url.endsWith('/vouchers')
+      ? { vouchers: [{ date: '2026-05-02', type: 'Payment', number: '7', party: 'Landlord', ref: '', narration: '', amount: -1000 }, { date: '2026-05-09', type: 'Receipt', number: '8', party: 'Buyer', ref: '', narration: '', amount: 400 }], total: -600, ledgers: 1 }
+      : balanced() }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Current Liabilities' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Vouchers of Sundry Creditors' }));
+    expect(await screen.findByRole('dialog', { name: 'Vouchers of Sundry Creditors' })).toBeTruthy();
+    expect(await screen.findByText('Landlord')).toBeTruthy();
+    const b = balanced();
+    expect(m.get).toHaveBeenCalledWith('/reports/profit-loss/vouchers', { params: expect.objectContaining({ name: 'Sundry Creditors', date_from: b.fy_from, date_to: b.as_on }) });
+    const proof = screen.getByTestId('proof').textContent!;               // a liability: closing is a Credit balance
+    expect(proof).toMatch(/Debit ₹?1,000\.00/);
+    expect(proof).toMatch(/Credit ₹?400\.00/);
+    expect(proof).toMatch(/Closing ₹?[\d,.]+ Cr/);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the Profit & Loss line is not clickable', async () => {
+    m.get.mockResolvedValue({ data: balanced() });
+    show();
+    await screen.findByText('Profit & Loss A/c');
+    expect(screen.queryByRole('button', { name: 'Vouchers of Profit & Loss A/c' })).toBeNull();
+  });
 });

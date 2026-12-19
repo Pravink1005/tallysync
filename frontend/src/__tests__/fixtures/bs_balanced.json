@@ -43,7 +43,7 @@
     "label": "Capital Account",
     "amount": 0.0,
     "level": 0,
-    "drill": null,
+    "drill": "Capital Account",
     "zero": true
    },
    {
@@ -51,7 +51,7 @@
     "label": "Loans (Liability)",
     "amount": 0.0,
     "level": 0,
-    "drill": null,
+    "drill": "Loans (Liability)",
     "zero": true
    },
    {
@@ -59,7 +59,7 @@
     "label": "Current Liabilities",
     "amount": 279534.56,
     "level": 0,
-    "drill": null,
+    "drill": "Current Liabilities",
     "zero": false
    },
    {
@@ -67,7 +67,7 @@
     "label": "Sundry Creditors",
     "amount": 279534.56,
     "level": 1,
-    "drill": null,
+    "drill": "Sundry Creditors",
     "zero": false,
     "is_group": true
    }
@@ -78,7 +78,7 @@
     "label": "Fixed Assets",
     "amount": 516000.0,
     "level": 0,
-    "drill": null,
+    "drill": "Fixed Assets",
     "zero": false
    },
    {
@@ -86,7 +86,7 @@
     "label": "Forbidden Edit",
     "amount": 44000.0,
     "level": 1,
-    "drill": null,
+    "drill": "Forbidden Edit",
     "zero": false,
     "is_group": false
    },
@@ -95,7 +95,7 @@
     "label": "Goods/Services",
     "amount": 10000.0,
     "level": 1,
-    "drill": null,
+    "drill": "Goods/Services",
     "zero": false,
     "is_group": false
    },
@@ -104,7 +104,7 @@
     "label": "QA-Concur-Part-2262",
     "amount": 30500.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Concur-Part-2262",
     "zero": false,
     "is_group": false
    },
@@ -113,7 +113,7 @@
     "label": "QA-Concur-Part-2382",
     "amount": 30500.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Concur-Part-2382",
     "zero": false,
     "is_group": false
    },
@@ -122,7 +122,7 @@
     "label": "QA-Concur-Part-2414",
     "amount": 30500.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Concur-Part-2414",
     "zero": false,
     "is_group": false
    },
@@ -131,7 +131,7 @@
     "label": "QA-Concur-Part-2449",
     "amount": 30500.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Concur-Part-2449",
     "zero": false,
     "is_group": false
    },
@@ -140,7 +140,7 @@
     "label": "QA-Hardware-Updated-Alpha2375",
     "amount": 18000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Hardware-Updated-Alpha2375",
     "zero": false,
     "is_group": false
    },
@@ -149,7 +149,7 @@
     "label": "QA-Hardware-Updated-Alpha2407",
     "amount": 18000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Hardware-Updated-Alpha2407",
     "zero": false,
     "is_group": false
    },
@@ -158,7 +158,7 @@
     "label": "QA-Hardware-Updated-Alpha2442",
     "amount": 18000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Hardware-Updated-Alpha2442",
     "zero": false,
     "is_group": false
    },
@@ -167,7 +167,7 @@
     "label": "QA-Parity-Item-2274",
     "amount": 29000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Parity-Item-2274",
     "zero": false,
     "is_group": false
    },
@@ -176,7 +176,7 @@
     "label": "QA-Parity-Item-2394",
     "amount": 29000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Parity-Item-2394",
     "zero": false,
     "is_group": false
    },
@@ -185,7 +185,7 @@
     "label": "QA-Parity-Item-2425",
     "amount": 29000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Parity-Item-2425",
     "zero": false,
     "is_group": false
    },
@@ -194,7 +194,7 @@
     "label": "QA-Parity-Item-2461",
     "amount": 29000.0,
     "level": 1,
-    "drill": null,
+    "drill": "QA-Parity-Item-2461",
     "zero": false,
     "is_group": false
    },
@@ -203,7 +203,7 @@
     "label": "Split AC 2.0 Ton 3C1A28",
     "amount": 42500.0,
     "level": 1,
-    "drill": null,
+    "drill": "Split AC 2.0 Ton 3C1A28",
     "zero": false,
     "is_group": false
    },
@@ -212,7 +212,7 @@
     "label": "Split AC 2.0 Ton 76D244",
     "amount": 42500.0,
     "level": 1,
-    "drill": null,
+    "drill": "Split AC 2.0 Ton 76D244",
     "zero": false,
     "is_group": false
    },
@@ -221,7 +221,7 @@
     "label": "Split AC 2.0 Ton B9B36E",
     "amount": 42500.0,
     "level": 1,
-    "drill": null,
+    "drill": "Split AC 2.0 Ton B9B36E",
     "zero": false,
     "is_group": false
    },
@@ -230,7 +230,7 @@
     "label": "Split AC 2.0 Ton DDB66E",
     "amount": 42500.0,
     "level": 1,
-    "drill": null,
+    "drill": "Split AC 2.0 Ton DDB66E",
     "zero": false,
     "is_group": false
    },
@@ -239,7 +239,7 @@
     "label": "Test Cassette AC 2.0 Ton 19DF7F",
     "amount": -0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Test Cassette AC 2.0 Ton 19DF7F",
     "zero": true,
     "is_group": false
    },
@@ -248,7 +248,7 @@
     "label": "Test Cassette AC 2.0 Ton CB6BF9",
     "amount": -0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Test Cassette AC 2.0 Ton CB6BF9",
     "zero": true,
     "is_group": false
    },
@@ -257,7 +257,7 @@
     "label": "Test Electrical Substation 536A3C",
     "amount": -0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Test Electrical Substation 536A3C",
     "zero": true,
     "is_group": false
    },
@@ -266,7 +266,7 @@
     "label": "Test Electrical Substation 839EE9",
     "amount": -0.0,
     "level": 1,
-    "drill": null,
+    "drill": "Test Electrical Substation 839EE9",
     "zero": true,
     "is_group": false
    },
@@ -275,7 +275,7 @@
     "label": "Current Assets",
     "amount": -297200.0,
     "level": 0,
-    "drill": null,
+    "drill": "Current Assets",
     "zero": false
    },
    {
@@ -292,7 +292,7 @@
     "label": "Sundry Debtors",
     "amount": 10000.0,
     "level": 1,
-    "drill": null,
+    "drill": "Sundry Debtors",
     "zero": false,
     "is_group": true
    },
@@ -301,7 +301,7 @@
     "label": "Bank Accounts",
     "amount": -307200.0,
     "level": 1,
-    "drill": null,
+    "drill": "Bank Accounts",
     "zero": false,
     "is_group": true
    },

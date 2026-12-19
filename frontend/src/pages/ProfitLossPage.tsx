@@ -53,7 +53,21 @@ export function tFormat(d: ProfitLossReport, showZero = false, detailed = true) 
     plDr: pick(t.pl_dr, showZero, detailed), plCr: pick(t.pl_cr, showZero, detailed), vertical: pick(d.layout.vertical, showZero, detailed) };
 }
 
-const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name: string; onClose: () => void }> = ({ company, from, to, name, onClose }) => {
+const dc = (x: number) => (x >= 0 ? `${formatINR(x)} Dr` : `${formatINR(-x)} Cr`);
+/** Opening + Debit - Credit = Closing for one balance sheet line. Opening is brought forward: the closing balance less these vouchers. */
+const Proof: React.FC<{ vouchers: Vch[]; total: number; closingDr: number }> = ({ vouchers, total, closingDr }) => {
+  const debit = vouchers.reduce((a, v) => a + (v.amount < 0 ? -v.amount : 0), 0);
+  const credit = vouchers.reduce((a, v) => a + (v.amount > 0 ? v.amount : 0), 0);
+  return (
+    <p data-testid="proof" className="mt-3 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs text-text-muted">
+      Proof: Opening {dc(closingDr + total)} + Debit {formatINR(debit)} − Credit {formatINR(credit)} = <b className="text-text">Closing {dc(closingDr)}</b>
+      <span className="block mt-0.5">Opening is brought forward from earlier years: the closing balance less the vouchers above.</span>
+    </p>
+  );
+};
+
+/** The vouchers behind one line. With `closingDr` (the line's closing balance, Debit positive) it also proves Opening + Debit - Credit = Closing. */
+export const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name: string; onClose: () => void; closingDr?: number; note?: string }> = ({ company, from, to, name, onClose, closingDr, note }) => {
   const q = useQuery<{ vouchers: Vch[]; total: number; ledgers: number }>({
     queryKey: ['pl-vouchers', company, from, to, name],
     queryFn: async () => (await api.get('/reports/profit-loss/vouchers', { params: { company, date_from: from, date_to: to, name } })).data,
@@ -63,7 +77,7 @@ const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
       <aside role="dialog" aria-label={`Vouchers of ${name}`} className="w-full max-w-2xl h-full bg-surface border-l border-border overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 p-4 border-b border-border">
-          <div><h2 className="font-bold text-text">{name}</h2><p className="text-xs text-text-muted">{dmy(from)} to {dmy(to)} · vouchers in Tally</p></div>
+          <div><h2 className="font-bold text-text">{name}</h2><p className="text-xs text-text-muted">{dmy(from)} to {dmy(to)} · vouchers in Tally{note ? ` · ${note}` : ''}</p></div>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-text-muted hover:text-text"><X className="w-4 h-4" /></button>
         </div>
         {q.isFetching && <div className="p-6 text-sm text-text-muted">Reading the vouchers from Tally Prime...</div>}
@@ -77,6 +91,7 @@ const VouchersDrawer: React.FC<{ company: string; from: string; to: string; name
                     <td className="max-w-[14rem] truncate" title={v.narration}>{v.party || v.narration || v.ref}</td><td className="text-right font-mono tabular-nums">{formatINR(Math.abs(v.amount))} <span className="text-3xs text-text-muted">{v.amount < 0 ? 'Dr' : 'Cr'}</span></td></tr>))}</tbody>
                 <tfoot><tr className="border-t border-border font-bold"><td colSpan={4} className="py-2">Net of these vouchers ({q.data.vouchers.length})</td><td className="text-right font-mono">{formatINR(Math.abs(q.data.total))} <span className="text-3xs text-text-muted">{q.data.total < 0 ? 'Dr' : 'Cr'}</span></td></tr></tfoot></table>
             )}
+            {closingDr != null && <Proof vouchers={q.data.vouchers} total={q.data.total} closingDr={closingDr} />}
           </div>
         )}
       </aside>

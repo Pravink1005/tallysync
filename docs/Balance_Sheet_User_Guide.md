@@ -33,6 +33,10 @@ Working capital (current assets less current liabilities) and Nett profit or los
 
 When all is well they are **one green line** (click **Details** to see each). A failed check turns the line **red and opens it by itself**: compare with Tally's own Balance Sheet before relying on the figures.
 
+## 5a. Click a line to see its vouchers
+
+Every group and ledger on the statement (except the **Profit & Loss A/c** line, **Closing Stock** and the **Difference in Opening Balances** row, which are not built from vouchers) has a small list button. Click it to open the vouchers behind that figure: this financial year, up to the **As on** date. Under the list a proof line shows **Opening + Debit - Credit = Closing**. Opening is brought forward from earlier years, worked out as the closing balance less these vouchers, so the proof always ties to the figure on the sheet.
+
 ## 5. "Difference in Opening Balances"
 
 If the opening balances of the ledgers do not agree, Tally keeps the amount as a **Difference in opening balances**, but leaves it out of
