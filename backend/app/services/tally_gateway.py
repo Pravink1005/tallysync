@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -752,8 +753,26 @@ def forget_company_reads(company: str) -> None:
 def fetch_gst_vouchers(company: str, date_from: str, date_to: str) -> List[Dict[str, Any]]:
     """Vouchers with their ledger lines for the GST summary (see tally_service.get_gst_vouchers)."""
     from src.tally_service import get_gst_vouchers
-    return execute_cached_read(f"gst_{company}_{date_from}_{date_to}", get_gst_vouchers, ttl=10.0, company=company,
-                               date_from=date_from, date_to=date_to, host=_tally_host(), port=_tally_port())
+    out: List[Dict[str, Any]] = []
+    this_month = datetime.date.today().replace(day=1).isoformat()
+    for a, b in month_chunks(date_from, date_to):
+        # A big company: Tally sends about 1,000 vouchers a second, so a whole year in one request can run past any time limit
+        # and keeps Tally busy the whole while. One month at a time each has its own limit; months already over are kept for two
+        # minutes (posting through TallyFlow clears them), the month in progress for ten seconds.
+        out += execute_cached_read(f"gst_{company}_{a}_{b}", get_gst_vouchers, ttl=(120.0 if b < this_month else 10.0), company=company,
+                                   date_from=a, date_to=b, host=_tally_host(), port=_tally_port())
+    return out
+
+
+def month_chunks(date_from: str, date_to: str) -> List[Tuple[str, str]]:
+    """YYYY-MM-DD period -> [(first, last)] one pair for each calendar month it touches (the first and last cut to the period)."""
+    start, end = datetime.date.fromisoformat(date_from), datetime.date.fromisoformat(date_to)
+    out: List[Tuple[str, str]] = []
+    while start <= end:
+        nxt = (start.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+        out.append((start.isoformat(), min(end, nxt - datetime.timedelta(days=1)).isoformat()))
+        start = nxt
+    return out
 
 
 _pl_locks: Dict[str, threading.Lock] = {}

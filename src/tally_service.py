@@ -2993,7 +2993,7 @@ def _gst_vouchers_query(company: str, date_from: str, date_to: str) -> bytes:
     ).encode("utf-8")
 
 
-def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None) -> list[dict]:
+def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | None = None, port: int | None = None, timeout: int = 300) -> list[dict]:
     """Vouchers dated date_from..date_to (YYYY-MM-DD) as {date, type, number, master_id, ref, party, lines: [(ledger, amount)]}.
     Tally's sign is kept: a debit is negative, a credit positive. Raises ConnectionError (offline) or LookupError (not open)."""
     if not check_tally_online(host, port):
@@ -3001,7 +3001,7 @@ def get_gst_vouchers(company: str, date_from: str, date_to: str, host: str | Non
     if company not in get_open_companies(host, port):
         raise LookupError(f"Company '{company}' is not open in Tally Prime")
     f, t = date_from.replace("-", ""), date_to.replace("-", "")
-    root = ET.fromstring(send_tally_xml(_gst_vouchers_query(company, f, t), host, port, timeout=60))
+    root = ET.fromstring(send_tally_xml(_gst_vouchers_query(company, f, t), host, port, timeout=timeout))
     out: list[dict] = []
     for v in root.findall(".//VOUCHER"):
         d = (v.findtext("DATE") or "").strip()

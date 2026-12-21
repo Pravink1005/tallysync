@@ -28,3 +28,27 @@ def test_large_company_a_group_click_equals_its_sub_groups():
     subs = [g for g, p in big.groups if p == "Sundry Debtors"]
     total = sum(sum(r["amount"] for r in pl.ledger_vouchers(vs, pl.group_ledgers(g, big.parents, big.groups))) for g in subs)
     assert total == sum(r["amount"] for r in rows)
+
+
+def test_vouchers_are_read_one_month_at_a_time(monkeypatch):
+    """A year of vouchers in one request can outrun Tally's time limit; the gateway asks month by month and joins the answers."""
+    from backend.app.services import tally_gateway as gw
+    assert gw.month_chunks("2026-04-01", "2026-12-19")[0] == ("2026-04-01", "2026-04-30")
+    assert gw.month_chunks("2026-04-01", "2026-12-19")[-1] == ("2026-12-01", "2026-12-19")
+    assert len(gw.month_chunks("2026-04-01", "2027-03-31")) == 12 and gw.month_chunks("2026-02-10", "2026-02-20") == [("2026-02-10", "2026-02-20")]
+    assert gw.month_chunks("2026-12-15", "2027-01-05") == [("2026-12-15", "2026-12-31"), ("2027-01-01", "2027-01-05")]
+    asked = []
+
+    def fake(company, date_from, date_to, host=None, port=None, timeout=300):
+        asked.append((date_from, date_to))
+        return [{"date": date_from, "number": date_from}]
+    import src.tally_service as ts
+    monkeypatch.setattr(ts, "get_gst_vouchers", fake)
+    monkeypatch.setattr(gw, "ensure_tally_online", lambda: None)
+    gw.clear_read_cache()
+    out = gw.fetch_gst_vouchers("Big", "2026-04-01", "2026-06-15")
+    assert asked == [("2026-04-01", "2026-04-30"), ("2026-05-01", "2026-05-31"), ("2026-06-01", "2026-06-15")]
+    assert [v["number"] for v in out] == ["2026-04-01", "2026-05-01", "2026-06-01"]
+    gw.fetch_gst_vouchers("Big", "2026-04-01", "2026-06-15")                      # months already over are kept: Tally is not asked again
+    assert len(asked) == 3
+    gw.clear_read_cache()
