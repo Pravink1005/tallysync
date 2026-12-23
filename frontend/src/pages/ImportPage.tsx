@@ -168,7 +168,7 @@ export const ImportPage: React.FC = () => {
     finally { setBusy(''); }
   };
 
-  const docs = batch?.docs || [];
+  const docs = useMemo(() => batch?.docs || [], [batch]);
   const shown = useMemo(() => docs.filter((d) => filter === 'all' || (filter === 'done' ? d.status !== 'waiting' : d.label === filter && ['waiting', 'failed'].includes(d.status))), [docs, filter]);
   const c = batch?.counts || {};
   const done = (c.posted || 0) + (c.pending || 0) + (c.failed || 0);
@@ -334,9 +334,27 @@ export const ImportPage: React.FC = () => {
                         {open_ && d.messages.filter((m) => m.level !== 'info' || d.label !== 'ready').map((m, i) => (
                           <div key={i} className={`text-xs mt-1 ${m.level === 'problem' ? 'text-error' : m.level === 'check' ? 'text-warn' : m.level === 'new' ? 'text-info' : 'text-text-muted'}`}>• {m.text}</div>))}
                       </td>
-                      <td className="px-3 py-2 text-right">{open_ && (
-                        <button type="button" onClick={() => setEditing(d)} aria-label={`Edit ${d.data.ref || 'row ' + d.rows[0]}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised"><Edit2 className="w-3 h-3" /> Edit</button>)}</td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {open_ && d.label === 'problem' && (
+                            <button type="button" onClick={() => change(d, { skip: true })} aria-label={`Skip ${d.data.ref || 'row ' + d.rows[0]}`}
+                              title="Skip this row (e.g. already in Tally)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-text-muted text-xs font-bold hover:text-text hover:bg-surface-raised">
+                              Skip
+                            </button>
+                          )}
+                          {open_ && (
+                            <button type="button" onClick={() => setEditing(d)} aria-label={`Edit ${d.data.ref || 'row ' + d.rows[0]}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised"><Edit2 className="w-3 h-3" /> Edit</button>
+                          )}
+                          {d.status === 'skipped' && batch.status !== 'undone' && (
+                            <button type="button" onClick={() => change(d, { skip: false })} aria-label={`Restore ${d.data.ref || 'row ' + d.rows[0]}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs font-bold hover:bg-surface-raised">
+                              <RotateCcw className="w-3 h-3" /> Restore
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>);
                 })}
                 {shown.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-text-muted">Nothing here.</td></tr>}
@@ -346,7 +364,7 @@ export const ImportPage: React.FC = () => {
             <div className="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 p-3 text-sm font-semibold" role="status">
               <CheckCircle2 className="w-4 h-4 text-success" /> Finished. The {word}s are in Tally and in TallyFlow's records, the same as typed ones.</div>)}
           {(c.problem || 0) > 0 && batch.status !== 'undone' && (
-            <p className="flex items-center gap-1.5 text-xs text-text-muted"><AlertTriangle className="w-3.5 h-3.5 text-warn" /> Problem rows are never posted. Fix them with Edit, or correct the Excel and upload it again: what is already posted is recognised and not posted twice.</p>)}
+            <p className="flex items-center gap-1.5 text-xs text-text-muted"><AlertTriangle className="w-3.5 h-3.5 text-warn" /> Problem rows are never posted. Fix them with Edit, click Skip to ignore a duplicate, or correct the Excel and upload it again.</p>)}
         </>
       )}
     </div>

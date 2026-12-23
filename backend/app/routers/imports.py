@@ -82,6 +82,7 @@ def one(batch_id: str, current_user: User = Depends(get_current_active_user), db
 class DocChange(BaseModel):
     data: Optional[Dict[str, Any]] = Field(None, description="Changed fields of the bill / invoice (date, party, ref, gst_kind, credit_days, tds, lines ...)")
     include: Optional[bool] = Field(None, description="False = skip this one")
+    skip: Optional[bool] = Field(None, description="True = ignore/skip a flagged duplicate or problem row; False = restore a skipped row")
     accept_new: Optional[bool] = Field(None, description="True = the new customer / ledger may be created in Tally")
 
 

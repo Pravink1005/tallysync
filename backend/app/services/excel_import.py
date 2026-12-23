@@ -507,6 +507,18 @@ def _check_bill(ctx: Context, data, others, P, C, N, I, preview) -> None:
     preview["party"] = name or (data.get("party") if new_ok else "")
     if not name and new_ok:
         name = data["party"]                     # a new supplier: the checks below (bill number, TDS) use its name
+    seen_lines: Dict[Tuple[str, str, float, float], List[Any]] = {}
+    for idx, ln in enumerate(data.get("lines") or [], start=1):
+        amt = float(ln.get("amount") or 0)
+        item = _key(ln.get("item"))
+        if item and amt > 0:
+            sig = (item, _key(ln.get("group") or "Fixed Assets"), round(amt, 2), round(float(ln.get("gst_rate") or 0), 2))
+            seen_lines.setdefault(sig, []).append((ln.get("row") or idx, ln.get("item") or item, amt))
+    for entries in seen_lines.values():
+        if len(entries) > 1:
+            row_list = ", ".join(str(r) for r, _, _ in entries)
+            _, item_label, amt_val = entries[0]
+            C(f"Rows {row_list} repeat the same item and amount ({item_label}, Rs. {amt_val:,.2f}): check it was not copied twice in Excel.")
     ref = data.get("ref") or ""
     if not ref:
         P("The bill number is missing.")
@@ -608,21 +620,51 @@ def _check_invoice(ctx: Context, data, others, accept_new, P, C, N, I, preview) 
         I("No invoice number: the next number is given when it is posted.")
 
 
+def _party_match_key(ctx: Context, doc_data: Dict[str, Any]) -> str:
+    resolved = ctx.resolve(doc_data.get("party"))[0]
+    return (resolved or _norm(doc_data.get("party"))).strip().lower()
+
+
+def _duplicate_in_batch_msg(ctx: Context, kind: str, target_data: Dict[str, Any], others: List[Tuple[ImportDoc, Dict[str, Any]]]) -> str:
+    ref = target_data.get("ref") or ""
+    ref_k = _ref_key(ref)
+    if not ref_k:
+        return ""
+    if kind == "invoice":
+        dups = [(o, od) for o, od in others if _ref_key(od.get("ref")) == ref_k]
+        if not dups:
+            return ""
+        if any(o.status in ("posted", "pending") for o, _ in dups):
+            return f"Invoice number {ref} was already posted in this import."
+        return f"Invoice number {ref} is used twice in this file."
+    p_key = _party_match_key(ctx, target_data)
+    if not p_key:
+        return ""
+    dups = [(o, od) for o, od in others if _ref_key(od.get("ref")) == ref_k and _party_match_key(ctx, od) == p_key]
+    if not dups:
+        return ""
+    who = ctx.resolve(target_data.get("party"))[0] or target_data.get("party") or ""
+    if any(o.status in ("posted", "pending") for o, _ in dups):
+        return f"Bill {ref} from {who} was already posted in this import."
+    rows_txt = ", ".join(str(r) for o, _ in dups for r in json.loads(o.rows or "[]"))
+    return f"Bill {ref} from {who} is used on another line of this file (row {rows_txt})."
+
+
 def check_batch(db: Session, batch: ImportBatch, only: Optional[int] = None) -> None:
     """Check every waiting bill / invoice of the import again (or just one) and save the labels."""
     docs = db.query(ImportDoc).filter(ImportDoc.batch_id == batch.id).order_by(ImportDoc.seq).all()
     datas = {d.id: json.loads(d.data) for d in docs}
     ctx = Context(db, batch.company, batch.kind, list(datas.values()), batch.id)
+    active = [(o, datas[o.id]) for o in docs if o.status not in ("skipped", "undone")]
     for d in docs:
         if d.status not in ("waiting", "failed") or (only is not None and d.id != only):
             continue
-        earlier = [datas[o.id] for o in docs if o.seq < d.seq and o.include]
+        earlier = [datas[o.id] for o in docs if o.seq < d.seq and o.include and o.status != "skipped"]
         label, msgs, preview = check_doc(ctx, datas[d.id], earlier, bool(d.accept_new))
-        if batch.kind == "invoice" and datas[d.id].get("ref"):     # one typed invoice number, used by two invoices of the file
-            dup = [o for o in docs if o.id != d.id and _ref_key(datas[o.id].get("ref")) == _ref_key(datas[d.id]["ref"])]
-            if dup:
-                label = "problem"
-                msgs.append({"level": "problem", "text": f"Invoice number {datas[d.id]['ref']} is used twice in this file."})
+        dup_msg = _duplicate_in_batch_msg(ctx, batch.kind, datas[d.id], [(o, od) for o, od in active if o.id != d.id])
+        if dup_msg:
+            label = "problem"
+            msgs.append({"level": "problem", "text": dup_msg})
         d.label, d.messages = label, json.dumps(msgs)
         res = json.loads(d.result or "{}")
         res["preview"] = preview
@@ -850,6 +892,24 @@ def edit_doc(db: Session, user: User, b: ImportBatch, doc_id: int, changes: Dict
     d = db.get(ImportDoc, doc_id)
     if d is None or d.batch_id != b.id:
         raise _err(404, "This row of the import was not found.")
+    if "skip" in changes:
+        want_skip = bool(changes["skip"])
+        if want_skip:
+            if d.status not in ("waiting", "failed"):
+                raise _err(409, f"This {WORD[b.kind]} is already {d.status}; it cannot be skipped.")
+            d.status = "skipped"
+            d.include = 0
+        else:
+            if d.status != "skipped":
+                raise _err(409, f"This {WORD[b.kind]} is {d.status}, not skipped.")
+            d.status = "waiting"
+            d.include = 1
+        db.commit()
+        check_batch(db, b)
+        _audit(user, "IMPORT_ROW_SKIPPED" if want_skip else "IMPORT_ROW_RESTORED", b.company, b.id,
+               f"Import {b.id}: {WORD[b.kind]} on rows {', '.join(map(str, json.loads(d.rows)))} "
+               + ("skipped (ignored)" if want_skip else "restored for checking"))
+        return
     if d.status not in ("waiting", "failed"):
         raise _err(409, f"This {WORD[b.kind]} is already {d.status}; it cannot be changed here.")
     data = json.loads(d.data)
@@ -877,7 +937,7 @@ def edit_doc(db: Session, user: User, b: ImportBatch, doc_id: int, changes: Dict
             remember(db, b.company, b.kind, typed_party, new["party"])
         d.data = json.dumps(data)
     db.commit()
-    check_batch(db, b, only=None if ("party" in new or "ref" in new or "date" in new) else d.id)
+    check_batch(db, b, only=None if ("party" in new or "ref" in new or "date" in new or "include" in changes) else d.id)
     _audit(user, "IMPORT_ROW_EDITED", b.company, b.id, f"Import {b.id}: {WORD[b.kind]} on rows {', '.join(map(str, json.loads(d.rows)))} changed",
            old=json.loads(old), new={**data, **{k: changes[k] for k in ("include", "accept_new") if k in changes}})
 

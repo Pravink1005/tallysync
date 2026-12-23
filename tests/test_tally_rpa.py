@@ -119,3 +119,132 @@ def test_create_company_stops_if_creation_screen_does_not_open(local_tally, monk
     assert success is False and "Company Creation screen" in msg
     # tried twice; each time the menu is closed again and nothing but "C" was typed
     assert [s[2:] for s in local_tally] == [("alt", "K"), ("C",), (rpa.VK_ESCAPE,), (rpa.VK_ESCAPE,)] * 2
+
+
+def test_create_company_stops_when_menu_dismisses_back_to_original_screen(local_tally, monkeypatch):
+    """If Alt+K opens the menu and 'C' only dismisses it back to `before`, never type name or pincode."""
+    from PIL import Image
+
+    before_img = Image.new("RGB", (200, 100), "white")
+    menu_img = Image.new("RGB", (200, 100), "navy")
+    # _clear_blocking_popup -> before_img; each attempt: before=before_img,
+    # _wait_screen(menu): 2 identical menu_img frames, _wait_screen(form): 2 identical before_img frames
+    frames = iter([before_img, before_img, menu_img, menu_img, before_img, before_img,
+                   before_img, menu_img, menu_img, before_img, before_img])
+    monkeypatch.setattr(rpa, "_capture", lambda h: next(frames, before_img))
+    monkeypatch.setattr(rpa, "_read_screen_text", lambda img: "Select Company")
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co", state="Tamil Nadu", pincode="625009")
+    assert success is False and "Company Creation screen" in msg
+    steps = [s[2:] for s in local_tally]
+    assert ("Test Co",) not in steps
+    assert ("625009",) not in steps
+    assert ("ctrl", "A") not in steps
+
+
+def test_create_company_stops_when_ocr_sees_specify_path_or_select_company(local_tally, monkeypatch):
+    """Even when screenshots differ from both `before` and `menu`, wrong screens must abort before typing."""
+    from PIL import Image
+
+    gateway_img = Image.new("RGB", (200, 100), "white")
+    menu_img = Image.new("RGB", (200, 100), "navy")
+    specify_img = Image.new("RGB", (200, 100), "gray")
+
+    wait_imgs = iter([menu_img, specify_img, menu_img, specify_img])
+    monkeypatch.setattr(rpa, "_capture", lambda h: gateway_img)
+    monkeypatch.setattr(rpa, "_wait_screen", lambda h, ref, timeout: next(wait_imgs))
+    monkeypatch.setattr(
+        rpa,
+        "_read_screen_text",
+        lambda img: (
+            "Specify Path K: Company Specify Company/Folder Path Error Oops! Incorrect File/Folder Path"
+            if img is specify_img
+            else "Gateway of Tally"
+        ),
+    )
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co", state="Tamil Nadu", pincode="625009")
+    assert success is False and "Company Creation screen" in msg
+    steps = [s[2:] for s in local_tally]
+    assert ("Test Co",) not in steps
+    assert ("625009",) not in steps
+    assert ("ctrl", "A") not in steps
+
+
+def test_create_company_stops_before_pincode_if_screen_leaves_creation(local_tally, monkeypatch):
+    """Re-verify Tally is still on Company Creation right before typing Pincode or Ctrl+A."""
+    from PIL import Image
+
+    gateway_img = Image.new("RGB", (200, 100), "white")
+    menu_img = Image.new("RGB", (200, 100), "navy")
+    creation_img = Image.new("RGB", (200, 100), "teal")
+    specify_img = Image.new("RGB", (200, 100), "gray")
+
+    cap_imgs = iter([gateway_img, gateway_img, specify_img, specify_img])
+    wait_imgs = iter([menu_img, creation_img])
+    monkeypatch.setattr(rpa, "_capture", lambda h: next(cap_imgs, specify_img))
+    monkeypatch.setattr(rpa, "_wait_screen", lambda h, ref, timeout: next(wait_imgs))
+
+    def fake_ocr(img):
+        if img is creation_img:
+            return "Company Creation Company Name Mailing Name State Pincode"
+        if img is specify_img:
+            return "Specify Path Select Company Specify Company/Folder Path"
+        return "Gateway of Tally"
+
+    monkeypatch.setattr(rpa, "_read_screen_text", fake_ocr)
+    with patch("src.tally_service.get_open_companies", return_value=["Demo"]):
+        success, msg = create_company_via_rpa("Test Co", state="Tamil Nadu", pincode="625009")
+    assert success is False and "left the Company Creation screen" in msg
+    steps = [s[2:] for s in local_tally]
+    assert ("Test Co",) in steps
+    assert ("Tamil Nadu",) in steps
+    assert ("625009",) not in steps
+    assert ("ctrl", "A") not in steps
+
+
+def test_clear_blocking_popup_dismisses_stale_specify_path_before_alt_k(local_tally, monkeypatch):
+    """Leftover Oops / Specify Company/Folder Path popups are escaped before starting Alt+K."""
+    from PIL import Image
+
+    err_img = Image.new("RGB", (200, 100), "red")
+    gateway_img = Image.new("RGB", (200, 100), "white")
+    menu_img = Image.new("RGB", (200, 100), "navy")
+    creation_img = Image.new("RGB", (200, 100), "teal")
+
+    caps = iter([err_img, err_img, gateway_img, gateway_img, creation_img])
+    waits = iter([menu_img, creation_img])
+    monkeypatch.setattr(rpa, "_capture", lambda h: next(caps, creation_img))
+    monkeypatch.setattr(rpa, "_wait_screen", lambda h, ref, timeout: next(waits))
+
+    def fake_ocr(img):
+        if img is err_img:
+            return "Specify Path Specify Company/Folder Path 625009 Error Oops! Incorrect File/Folder Path"
+        if img is creation_img:
+            return "Company Creation Company Name Mailing Name State Pincode"
+        return "Gateway of Tally"
+
+    monkeypatch.setattr(rpa, "_read_screen_text", fake_ocr)
+    open_calls = iter([["Demo"], ["Demo", "NewCo Pvt Ltd"]])
+    with patch("src.tally_service.get_open_companies", side_effect=lambda *a, **k: next(open_calls)):
+        success, msg = create_company_via_rpa("NewCo Pvt Ltd", state="Tamil Nadu", pincode="625009")
+    assert success is True
+    steps = [s[2:] for s in local_tally]
+    assert steps[:3] == [(rpa.VK_ESCAPE,), (rpa.VK_ESCAPE,), ("alt", "K")]
+    assert ("625009",) in steps and ("ctrl", "A") in steps
+
+
+def test_looks_like_company_creation_ocr_classification(monkeypatch):
+    monkeypatch.setattr(
+        rpa,
+        "_read_screen_text",
+        lambda img: "Company Creation Company Name Select Company Pvt Ltd Mailing Name State Pincode",
+    )
+    assert rpa._looks_like_company_creation(object(), company_name="Select Company Pvt Ltd") is True
+
+    monkeypatch.setattr(
+        rpa,
+        "_read_screen_text",
+        lambda img: "Specify Path Specify Company/Folder Path 625009 Error Oops! Incorrect File/Folder Path",
+    )
+    assert rpa._looks_like_company_creation(object(), company_name="Test Co") is False

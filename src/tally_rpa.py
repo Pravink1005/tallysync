@@ -6,11 +6,15 @@ front), so nothing can be typed into another program. The old helpers that
 sent global keystrokes were removed in v2.0.8.
 """
 
+import base64
 import ctypes
 import logging
-from ctypes import wintypes
-import time
+import os
 import re
+import subprocess
+import tempfile
+import time
+from ctypes import wintypes
 from pathlib import Path
 
 try:
@@ -287,6 +291,135 @@ def _wait_screen(hwnd, ref, timeout: float):
             return img
 
 
+_BLOCKING_TALLY_POPUPS = (
+    "specify company/folder path",
+    "incorrect file/folder path",
+    "incorrect file",
+    "oops!",
+    "quit?",
+    "quit yes",
+)
+
+_WRONG_CREATION_SCREENS = (
+    "specify company/folder path",
+    "incorrect file/folder path",
+    "specify path",
+    "specify company",
+    "folder path",
+    "incorrect file",
+    "oops!",
+    "select company",
+    "select remote company",
+    "select from drive",
+    "list of companies",
+    "company alteration",
+    "select company to alter",
+    "change company",
+    "gateway of tally",
+    "list of masters",
+    "master creation",
+    "quit?",
+    "quit yes",
+)
+
+_WINRT_OCR_SCRIPT = """
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+[Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+[Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime] | Out-Null
+$m = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethodDefinition
+} | Select-Object -First 1
+function Await($op, $t) {
+    $task = $m.MakeGenericMethod($t).Invoke($null, @($op))
+    $task.Wait()
+    return $task.Result
+}
+$eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if (-not $eng) {
+    $lang = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Select-Object -First 1
+    if ($lang) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang) }
+}
+if (-not $eng) { exit 0 }
+$f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:TALLY_OCR_IMG)) ([Windows.Storage.StorageFile])
+$s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$r = Await ($eng.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Write-Output $r.Text
+""".strip()
+
+_WINRT_OCR_ENCODED = base64.b64encode(_WINRT_OCR_SCRIPT.encode("utf-16-le")).decode("ascii")
+
+
+def _read_screen_text(img) -> str | None:
+    """Extract visible text from a captured Tally window image via Windows OCR, or None."""
+    if img is None or not hasattr(img, "save") or user32 is None:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_path = Path(tmpdir) / "tally_screen.png"
+            img.save(img_path, format="PNG")
+            env = dict(os.environ, TALLY_OCR_IMG=str(img_path))
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", _WINRT_OCR_ENCODED],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=6,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if res.returncode != 0:
+                return None
+            return res.stdout.strip()
+    except Exception:
+        return None
+
+
+def _has_wrong_screen(text: str, ignore: str = "") -> bool:
+    """True when recognized Tally text matches a non-Company-Creation dialog or screen."""
+    low = " ".join((text or "").lower().split())
+    if ignore:
+        ig = " ".join(ignore.lower().split())
+        if ig:
+            low = low.replace(ig, " ")
+    return any(marker in low for marker in _WRONG_CREATION_SCREENS)
+
+
+def _looks_like_company_creation(img, company_name: str = "") -> bool:
+    """Verify via OCR that Tally actually opened/stayed on Company Creation.
+
+    Returns True when OCR cannot inspect the frame (e.g. headless tests where `_capture`
+    returns None, or OCR returned no readable text) so pixel-diff checks remain authoritative.
+    """
+    text = _read_screen_text(img)
+    if not text:
+        return True
+    if _has_wrong_screen(text, ignore=company_name):
+        return False
+    low = " ".join(text.lower().split())
+    return (
+        "company creation" in low
+        or ("company name" in low and ("mailing" in low or "pincode" in low or "state" in low))
+        or ("company data path" in low and "mailing" in low)
+    )
+
+
+def _clear_blocking_popup(hwnd) -> None:
+    """Dismiss a leftover modal/error popup (e.g. Specify Path / Oops!) before Alt+K."""
+    for _ in range(3):
+        text = _read_screen_text(_capture(hwnd))
+        if not text:
+            return
+        low = " ".join(text.lower().split())
+        if not any(marker in low for marker in _BLOCKING_TALLY_POPUPS):
+            return
+        post_key(hwnd, VK_ESCAPE, pause=0.5)
+
+
 def _save_failure_picture(hwnd, company_name: str) -> str:
     """Save what the Tally window shows now; returns a short hint for the message."""
     img = _capture(hwnd)
@@ -365,6 +498,8 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
     use_state = bool(state) and state.lower() != "not applicable"
     _show_without_focus(hwnd)
 
+    _clear_blocking_popup(hwnd)
+
     # Company > Create, checking that Tally reacts before typing anything. Tally can be slow to draw the Company menu and the Company
     # Creation screen (a busy PC, a big company list): each step waits until the screen has changed AND stopped changing, and the whole
     # thing is tried twice, so a key is never sent into a screen that has not appeared yet.
@@ -380,7 +515,9 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
         menu_opened = True
         post_text(hwnd, "C", pause=0.3)
         form = _wait_screen(hwnd, menu, 8.0)
-        if _changed(menu, form):
+        # Must differ from BOTH the dropdown menu AND the screen before it (otherwise
+        # the menu merely dismissed back to `before`), AND show Company Creation via OCR.
+        if _changed(menu, form) and _changed(before, form) and _looks_like_company_creation(form):
             break
         post_key(hwnd, VK_ESCAPE, pause=0.6)   # close the menu again, then try once more
         post_key(hwnd, VK_ESCAPE, pause=0.6)
@@ -407,10 +544,18 @@ def create_company_via_rpa(company_name, state="Tamil Nadu", pincode=None, addre
     if use_state:
         post_text(hwnd, state, pause=0.8)  # filters the list
         post_key(hwnd, VK_RETURN, pause=0.8)  # picks it; cursor moves to Pincode
-        if pincode and str(pincode).strip():
-            post_text(hwnd, str(pincode).strip()[:10])
     else:
         post_key(hwnd, VK_RETURN, pause=0.8)  # keep "Not Applicable"
+
+    # Re-verify Tally is still on Company Creation before typing Pincode or saving (Ctrl+A),
+    # so a Pincode can never be entered into Select Company / Specify Path or an error popup.
+    if not _looks_like_company_creation(_capture(hwnd), company_name=company_name):
+        hint = _save_failure_picture(hwnd, company_name)
+        return False, (f"Tally Prime left the Company Creation screen before finishing '{company_name}'. "
+                       "Nothing further was typed." + hint)
+
+    if use_state and pincode and str(pincode).strip():
+        post_text(hwnd, str(pincode).strip()[:10])
 
     # Save the company (Ctrl+A accepts at once)
     post_combo(hwnd, "ctrl", "A", pause=2.0)

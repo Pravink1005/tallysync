@@ -513,3 +513,69 @@ def test_the_invoice_file_has_a_tally_group_and_an_older_file_without_it_is_stil
     assert ei.group_docs("invoice", old)[0]["lines"][0]["group"] == "Sales Accounts"
     filled = [{**old[0], "ledger_group": "Indirect Incomes"}]
     assert ei.group_docs("invoice", filled)[0]["lines"][0]["group"] == "Indirect Incomes"
+
+
+def test_edit_to_duplicate_bill_no_in_same_batch_and_skip_restore_and_repeated_line_warning(client, superadmin_headers, tally):
+    rows = [
+        bill(date(2026, 12, 2), "Blue Star", "OLD-1", "Rent", 500),            # duplicate of Tally's OLD-1 -> Problem
+        bill(date(2026, 12, 3), "Blue Star", "B-NEW", "Rent", 600),
+        bill(date(2026, 12, 3), "Blue Star", "B-NEW", "Rent", 600),            # repeated identical item + amount -> Check
+        bill(date(2026, 12, 4), "Ravi Steel Traders", "B-NEW", "Steel", 700, group="Purchase Accounts"),  # different supplier, same ref -> ok
+    ]
+    rep = upload(client, superadmin_headers, "bill", rows).json()
+    d = docs_by_ref(rep)
+    assert d["OLD-1"]["label"] == "problem" and rep["counts"]["problem"] == 1
+    assert any(doc["data"]["party"] == "Blue Star" and doc["data"]["ref"] == "B-NEW" and doc["label"] == "check"
+               and "repeat the same item and amount" in str(doc["messages"]) for doc in rep["docs"])
+    assert any(doc["data"]["party"] == "Ravi Steel Traders" and doc["data"]["ref"] == "B-NEW" and doc["label"] == "ready"
+               for doc in rep["docs"])
+
+    # Editing OLD-1 to B-NEW for Blue Star (same supplier in batch) flags both clashing waiting rows Problem
+    dup_edit = client.patch(
+        f"/api/imports/{rep['id']}/docs/{d['OLD-1']['id']}",
+        json={"data": {"ref": "B-NEW"}},
+        headers=superadmin_headers,
+    )
+    assert dup_edit.status_code == 200
+    edited_doc = next(x for x in dup_edit.json()["docs"] if x["id"] == d["OLD-1"]["id"])
+    assert edited_doc["label"] == "problem" and dup_edit.json()["counts"]["problem"] == 2
+    assert "used on another line" in str(edited_doc["messages"])
+
+    # Restore OLD-1 back to OLD-1 -> original Blue Star B-NEW becomes Check again; post the 2 valid bills
+    client.patch(f"/api/imports/{rep['id']}/docs/{d['OLD-1']['id']}", json={"data": {"ref": "OLD-1"}}, headers=superadmin_headers)
+    posted = client.post(f"/api/imports/{rep['id']}/post", headers=superadmin_headers).json()
+    assert posted["counts"]["posted"] == 2 and posted["counts"]["problem"] == 1
+
+    # Editing OLD-1 to clash with the ALREADY-POSTED Blue Star B-NEW flags it Problem ("already posted in this import")
+    still_dup = client.patch(
+        f"/api/imports/{rep['id']}/docs/{d['OLD-1']['id']}",
+        json={"data": {"ref": "B-NEW"}},
+        headers=superadmin_headers,
+    ).json()
+    still_doc = next(x for x in still_dup["docs"] if x["id"] == d["OLD-1"]["id"])
+    assert still_doc["label"] == "problem"
+    assert "already posted in this import" in str(still_doc["messages"])
+
+    # Skip clears the Problem counter cleanly and records Skipped in the Result Excel; Restore brings it back
+    skipped = client.patch(
+        f"/api/imports/{rep['id']}/docs/{d['OLD-1']['id']}",
+        json={"skip": True},
+        headers=superadmin_headers,
+    )
+    assert skipped.status_code == 200
+    sk_body = skipped.json()
+    assert sk_body["counts"]["problem"] == 0 and sk_body["counts"]["skipped"] == 1
+    assert next(x for x in sk_body["docs"] if x["id"] == d["OLD-1"]["id"])["status"] == "skipped"
+
+    wb = load_workbook(io.BytesIO(client.get(f"/api/imports/{rep['id']}/result", headers=superadmin_headers).content))
+    vals = [r for r in wb["Result"].iter_rows(values_only=True) if r and isinstance(r[0], int)]
+    assert any(r[0] == 2 and r[8] == "Skipped" for r in vals)
+
+    restored = client.patch(
+        f"/api/imports/{rep['id']}/docs/{d['OLD-1']['id']}",
+        json={"skip": False},
+        headers=superadmin_headers,
+    )
+    assert restored.status_code == 200
+    rs_body = restored.json()
+    assert rs_body["counts"]["skipped"] == 0 and rs_body["counts"]["problem"] == 1

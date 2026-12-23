@@ -143,4 +143,18 @@ describe('Import from Excel', () => {
     fireEvent.click(within(twin).getByRole('button', { name: 'Write it as “Aadhith M”' }));
     await waitFor(() => expect(api.put).toHaveBeenLastCalledWith('/imports/b1/names', { kind: 'party', name: 'AADHITH.M', action: 'merge', use: 'Aadhith M' }));
   });
+
+  it('allows skipping a Problem duplicate row and restoring it again', async () => {
+    const SKIPPED = batch('checked', [doc(1, 'B-1', 'ready'), doc(2, 'B-2', 'check'), doc(3, 'B-3', 'problem', { status: 'skipped', postable: false, include: false })], { ready: 1, check: 1, problem: 0, skipped: 1, to_post: 2 });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: CHECKED });
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: SKIPPED }).mockResolvedValueOnce({ data: CHECKED });
+    await checkFile();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip B-3' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/imports/b1/docs/3', { skip: true }));
+    expect(await screen.findByText('Skipped')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore B-3' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/imports/b1/docs/3', { skip: false }));
+  });
 });
